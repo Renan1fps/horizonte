@@ -63,6 +63,8 @@ const CENAS = {
   'F1-todos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true, amigos: true, eu: { arma: 'matraca', municao: 50 } },
   // O mesmo, com os bichos já sem chão, como o servidor manda no último minuto.
   'F1-solto': { z: 50, dx: 2, rotX: -0.13, m: bicho('atordoada', 64, 3, 0.1, 0), bichos: true, amigos: true, solto: 1, eu: { arma: 'matraca', municao: 50 } },
+  'pedras-beira': { z: 55.3, x: 21.2, rotX: -0.75 },
+  'pedras-beira-2': { z: 55.4, x: -9.1, rotX: -0.75 },
   F2: { z: 125, rotX: -0.03 },
   // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
   'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
@@ -190,6 +192,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY, rotX: s.rotX },
     mundo: {
       versao: ++versao, recargasDaNave: 2, corpos,
+      municoes: s.bichos ? Array.from({ length: Math.max(...CONFIG.municoes.pontos) }, (_, i) => ({ id: 'm' + versao + '-' + i, ...naFrente(i, 17, 4, 2) })) : [],
       itens: coisas.filter(({ tipo }) => tipo !== 'capsula'), capsulas: coisas.filter(({ tipo }) => tipo === 'capsula'),
     },
     estado: {
