@@ -1,10 +1,11 @@
 // Fotos e medidas das câmeras fixas, na build de produção e com 4 jogadores.
 //
-//   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--baixa | --media]
+//   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--filme] [--sem-balanco] [--baixa | --media]
 //
 // cenas: nomes separados por vírgula, com o minuto opcional: F1@5,F1@50,cristal. Sem nada, F1 a F6 aos
 // 5 e aos 50 minutos. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
-// pausa; --tecnicas mede também sem cada técnica. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
+// pausa; --tecnicas mede também sem cada técnica; --filme grava 15 s de cada câmera, do minuto pedido até a
+// Maré; --sem-balanco é a tecla B desligada. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -257,6 +258,33 @@ window.medir = (seg, vezes = 1) => new Promise((pronto) => {
   requestAnimationFrame(quadro);
 });
 
+/** Grava a cena enquanto o tempo do planeta corre de \`de\` até \`ate\`. @returns {Promise<string>} data URL */
+window.filmar = (seg, de, ate) => new Promise((pronto) => {
+  const tipo = ['video/mp4;codecs=avc1.640028', 'video/webm;codecs=vp9'].find((t) => MediaRecorder.isTypeSupported(t));
+  const gravador = new MediaRecorder(renderer.domElement.captureStream(30), { mimeType: tipo, videoBitsPerSecond: 9e6 });
+  const partes = [];
+  gravador.ondataavailable = ({ data }) => partes.push(data);
+  gravador.onstop = () => {
+    const leitor = new FileReader();
+    leitor.onload = () => pronto(leitor.result);
+    leitor.readAsDataURL(new Blob(partes, { type: tipo.split(';')[0] }));
+  };
+  const naHora = criarRitmo(30);
+  const comeco = performance.now();
+  const quadro = (agora) => {
+    const t = Math.max(0, agora - comeco) / 1000 / seg;
+    if (t >= 1) { gravador.stop(); return; }
+    requestAnimationFrame(quadro);
+    if (!naHora(agora)) return;
+    visao.estado.planetaMin = de + (ate - de) * t;
+    cena.atualizar(1 / 30, visao);
+    entidades.atualizar(1 / 30, visao);
+    desenhar();
+  };
+  gravador.start();
+  requestAnimationFrame(quadro);
+});
+
 window.qualidade = (nivel, opcoes) => cena.qualidade(nivel, opcoes);
 window.tecnicas = (quais) => cena.tecnicas?.(quais);
 window.placa = () => {
@@ -366,7 +394,7 @@ async function abrirChrome() {
   };
 }
 
-async function fotografar(pasta, cenas, { medir, nivel, tecnicas }) {
+async function fotografar(pasta, cenas, { medir, nivel, tecnicas, filme, semBalanco }) {
   await mkdir(pasta, { recursive: true });
   const servidor = await servir(await compilar());
   const chrome = await abrirChrome();
@@ -384,6 +412,7 @@ async function fotografar(pasta, cenas, { medir, nivel, tecnicas }) {
     for (let i = 0; i < 100 && !(await chrome.rodar('window.pronto === true')); i++) await espera(200);
     console.log('placa:', await chrome.rodar('placa()'));
     await chrome.rodar(`qualidade('${nivel}')`);
+    if (semBalanco) await chrome.rodar("localStorage.setItem('horizonte.balanco', '0')");
     for (const pedido of cenas) {
       conferirCalor();
       const [nome, min = '30'] = pedido.split('@');
@@ -391,6 +420,11 @@ async function fotografar(pasta, cenas, { medir, nivel, tecnicas }) {
       await chrome.rodar(`montar('${nome}', ${Number(min)}, false)`);
       const { data } = await chrome.comando('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(pasta, `${arquivo}.png`), Buffer.from(data, 'base64'));
+      if (filme) {
+        const url = await chrome.rodar(`filmar(15, ${Number(min)}, 60)`);
+        await writeFile(join(pasta, `${arquivo}.${url.startsWith('data:video/mp4') ? 'mp4' : 'webm'}`), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+        await espera(PAUSA_MS);
+      }
       if (medir) {
         await chrome.rodar(`montar('${nome}', ${Number(min)}, true)`);
         const medida = { cena: arquivo, ...await chrome.rodar('contar()'), ...await chrome.rodar(`medir(${MEDIR_SEG})`) };
@@ -451,11 +485,12 @@ const argumentos = process.argv.slice(2);
 if (import.meta.filename === process.argv[1]) {
   const [pasta, cenas] = argumentos.filter((a) => !a.startsWith('--'));
   if (!pasta) {
-    console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--baixa | --media]');
+    console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--filme] [--sem-balanco] [--baixa | --media]');
     process.exit(1);
   }
   await comTrava(() => fotografar(pasta, cenas?.split(',') ?? PADRAO, {
     medir: argumentos.includes('--medir'), tecnicas: argumentos.includes('--tecnicas'),
+    filme: argumentos.includes('--filme'), semBalanco: argumentos.includes('--sem-balanco'),
     nivel: ['baixa', 'media'].find((n) => argumentos.includes(`--${n}`)) ?? 'alta',
   }));
 }

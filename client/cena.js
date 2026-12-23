@@ -253,7 +253,7 @@ function geometriaDosGalhosMortos(semente) {
         crescer(pos.clone(), dir.clone().lerp(lado, 0.6).normalize(), comprimento * (0.35 + sorteio() * 0.25), raios[i] * 0.75, nivel + 1);
       }
     }
-    malha.tubo(pontos, raios, [6, 4, 3][nivel]);
+    malha.tubo(pontos, raios, [5, 3, 3][nivel]);
   };
   for (let i = 0; i < 9; i++) {
     const h = 0.33 + (i / 9) * 0.5;
@@ -502,7 +502,7 @@ function plantar() {
 }
 
 /** Um InstancedMesh por trecho do vale. */
-function espalharPecas(scene, pecas, geometria, material, { sombra = null, projeta = true, alcance = 1.4 } = {}) {
+function espalharPecas(scene, pecas, geometria, material, { sombra = null, projeta = true, alcance = 1.4, voa = false } = {}) {
   const malhas = [];
   const trechos = Map.groupBy(pecas, ({ z }) => Math.floor(z / PASTILHA));
   for (const grupo of trechos.values()) {
@@ -516,7 +516,7 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
     malha.receiveShadow = true;
     if (sombra) malha.customDepthMaterial = sombra;
     scene.add(malha);
-    malhas.push({ malha, alcance, todas: grupo.length, raio: malha.boundingSphere.radius });
+    malhas.push({ malha, alcance, voa, todas: grupo.length, raio: malha.boundingSphere.radius });
   }
   return malhas;
 }
@@ -557,17 +557,17 @@ function montarFloresta(scene, texturas, imagens) {
   const { cor: ramo, jeito } = texturasDoRamo(imagens.ramo);
   const samambaia = texturaDeSamambaia();
 
-  const sombraSolta = { sombra: criarSombra({ solta: true }) };
+  const sombraSolta = { sombra: criarSombra({ solta: true }), voa: true };
   por(lista.troncos, geometriaDoTronco(), casca, sombraSolta);
-  por(lista.troncosMortos, geometriaDoTroncoMorto(), casca, sombraSolta);
+  por(lista.troncosMortos, geometriaDoTroncoMorto(), casca, { ...sombraSolta, alcance: 1.1 }); // da Crista, só neblina
   const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, solta: true, atravessa: 3.6, lado: 1024, volume: 0.12, soNaBorda: true, jeito });
   const sombraDaCopa = criarSombra({ map: ramo, vento: ventoDaCopa, alphaTest: 0.55, solta: true });
   lista.copas.forEach((pecas, i) => {
     const { galhos, folhas } = geometriasDaCopa(100 + i);
     por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, cascaDoGalho, sombraSolta);
-    por(pecas, folhas, verdes, { sombra: sombraDaCopa });
+    por(pecas, folhas, verdes, { sombra: sombraDaCopa, voa: true });
   });
-  por(lista.mortas, geometriaDosGalhosMortos(200), cascaDoGalho, sombraSolta);
+  por(lista.mortas, geometriaDosGalhosMortos(200), cascaDoGalho, { ...sombraSolta, alcance: 1.1 });
   por(
     lista.samambaias, geometriaDaSamambaia(),
     folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.3, lado: 256, volume: 0.12 }),
@@ -580,7 +580,7 @@ function montarFloresta(scene, texturas, imagens) {
     { projeta: false, alcance: 0.55 },
   );
   const capim = malhas.slice(antesDoCapim);
-  por(lista.pedras, geometriaDaPedra(3), pedra, { alcance: 1.05 });
+  por(lista.pedras, geometriaDaPedra(3), pedra, { alcance: 1.05, voa: true });
   return { malhas, capim };
 }
 
@@ -684,9 +684,9 @@ export function criarCena({ renderer, imagens }) {
   /** O que a neblina já cobriu não é desenhado. */
   function esconderLonge() {
     const vista = Math.sqrt(3) / agora.densidade;
-    for (const { malha, alcance, raio } of malhas) {
+    for (const { malha, alcance, raio, voa } of malhas) {
       const { center } = malha.boundingSphere;
-      malha.boundingSphere.radius = raio + 30 * AR.uDesfaz.value; // o que se soltou voa para longe do lugar
+      if (voa) malha.boundingSphere.radius = raio + 45 * AR.uDesfaz.value; // o que se soltou voa para longe do lugar
       malha.visible = center.distanceTo(camera.position) - raio < vista * alcance;
     }
   }
