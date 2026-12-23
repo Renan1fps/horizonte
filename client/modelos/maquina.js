@@ -184,7 +184,7 @@ function criarOlho() {
         float halo = exp(-length(vP) * 2.4) * .16 * (1. - smoothstep(1.8, 3., length(vP)));
         float forma = mix(cheio, aro, uAnel);
         vec3 c = uCor * (forma * 1.6 + halo) + mix(uCor, vec3(1., .8, .65), .4) * exp(-r * r * 60.) * (1. - uAnel) * .22;
-        gl_FragColor = vec4(c * uForca * vFrente * exp(-vLonge * .009), 1.);
+        gl_FragColor = vec4(c * 2.2 * uForca * vFrente * exp(-vLonge * .009), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

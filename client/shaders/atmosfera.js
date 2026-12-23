@@ -1,6 +1,12 @@
 // O ar do vale: neblina com luz espalhada, usada por tudo o que a T08 desenha.
-import { Color, MeshLambertMaterial, MeshDepthMaterial, ShaderChunk, Vector3, Vector4 } from 'three';
+import {
+  Color, Matrix4, MeshDepthMaterial, MeshStandardMaterial, ShaderChunk, Vector2, Vector3, Vector4,
+} from 'three';
 import { CONFIG } from '../../shared/config.js';
+import { INCLINACAO_MAXIMA } from './texturas.js';
+
+/** O que se desenha por cima de tudo, sem passar pela curva de cor: os nomes dos amigos. */
+export const CAMADA_LIVRE = 1;
 
 /** Uniforms compartilhados. `ceu.js` cuida da luz e `cena.js`, da neblina e do vento. */
 export const AR = {
@@ -19,6 +25,13 @@ export const AR = {
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
+  uPasso: { value: 0 }, // o número do quadro: muda o grão que o antisserrilhado depois alisa
+  // O quadro anterior, para o que só se sabe olhando a tela: R luz ambiente que chega, G sombra de contato,
+  // B distância. A cor dele serve aos reflexos do chão molhado.
+  uTelaAntes: { value: null },
+  uCorAntes: { value: null },
+  uVistaAntes: { value: new Matrix4() },
+  uUsaTela: { value: new Vector2(0, 0) }, // x: oclusão e contato; y: reflexos
   // x, y, z e força das lâmpadas: duas torres do guincho, a cabine e o anel sob a nave.
   uLampadas: { value: [0, 1, 2, 3].map(() => new Vector4(0, -999, 0, 0)) },
 };
@@ -33,7 +46,11 @@ export const GLSL_AR = /* glsl */ `
 uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite, uFrio;
 uniform float uDensidade, uFechado, uVento, uNuvens, uClarao, uMirante;
 uniform sampler2D uRuido;
+uniform float uPasso;
 uniform vec4 uLampadas[4];
+
+// Grão que muda a cada quadro e não forma desenho.
+float grao(vec2 p) { return fract(52.9829189 * fract(dot(p + 5.588238 * uPasso, vec2(.06711056, .00583715)))); }
 
 vec3 luzDasLampadas(vec3 pos, vec3 n) {
   float soma = 0.;
@@ -119,16 +136,83 @@ function trocar(codigo, de, para) {
   return codigo.replace(de, para);
 }
 
+// O que o material descobre antes da luz: `cor` muda estes três.
+const SUPERFICIE = /* glsl */ `
+  float gRugoso = .9, gMetal = 0., gFresta = 1., gEspelho = 1.;
+  uniform sampler2D uTelaAntes, uCorAntes;
+  uniform mat4 uVistaAntes;
+  uniform vec2 uUsaTela;
+
+  // x: luz ambiente que chega; y: sombra de contato. Lidos do quadro anterior, no mesmo ponto do mundo.
+  vec2 vistoNaTela(vec3 pos) {
+    if (uUsaTela.x < .5) return vec2(1.);
+    vec4 c = uVistaAntes * vec4(pos, 1.);
+    vec3 uv = c.xyw / vec3(c.w, c.w, 1.) * vec3(.5, .5, 1.) + vec3(.5, .5, 0.);
+    if (c.w <= 0. || any(lessThan(uv.xy, vec2(0.))) || any(greaterThan(uv.xy, vec2(1.)))) return vec2(1.);
+    vec4 t = textureLod(uTelaAntes, uv.xy, 0.);
+    return mix(vec2(1.), t.rg, 1. - smoothstep(.03, .1, abs(t.b - c.w) / c.w));
+  }
+
+  // Reflexo do que está na tela: anda pelo raio até passar atrás de alguma coisa.
+  vec4 reflexoNaTela(vec3 pos, vec3 dir) {
+    if (uUsaTela.y < .5) return vec4(0.);
+    float passo = .35 * (.6 + .8 * grao(gl_FragCoord.xy)), anda = passo, antes = 0.;
+    for (int i = 0; i < 18; i++) {
+      vec4 c = uVistaAntes * vec4(pos + dir * anda, 1.);
+      vec2 uv = c.xy / c.w * .5 + .5;
+      if (c.w <= 0. || any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) return vec4(0.);
+      float falta = c.w - textureLod(uTelaAntes, uv, 0.).b;
+      if (falta > 0. && falta < passo * 1.5 + .3) {
+        float a = antes, b = anda;
+        for (int k = 0; k < 4; k++) {
+          float m = (a + b) * .5;
+          vec4 cm = uVistaAntes * vec4(pos + dir * m, 1.);
+          uv = cm.xy / cm.w * .5 + .5;
+          if (cm.w > textureLod(uTelaAntes, uv, 0.).b) b = m; else a = m;
+        }
+        vec2 beira = smoothstep(vec2(0.), vec2(.08), uv) * smoothstep(vec2(0.), vec2(.08), 1. - uv);
+        return vec4(min(textureLod(uCorAntes, uv, 0.).rgb, vec3(8.)), beira.x * beira.y);
+      }
+      antes = anda;
+      passo *= 1.28;
+      anda += passo;
+    }
+    return vec4(0.);
+  }
+
+  // O mapa do céu não sabe do vale: a copa tapa quase todo ele na Mata, e as paredes, parte no Fundo.
+  vec3 ceuQueChega(vec3 pos) {
+    float mata = (1. - naCrista(pos.z)) * (1. - noFundo(pos.z));
+    float acima = pos.y - alturaDoVale(pos.z);
+    vec3 sobCopa = mix(vec3(.62, .7, .5), vec3(1.), smoothstep(3., 21., acima));
+    return mix(mix(vec3(1.), sobCopa, mata), vec3(.6), noFundo(pos.z));
+  }
+`;
+
+const LUZ_QUE_CHEGA = /* glsl */ `
+  {
+    vec2 tela = vistoNaTela(vMundo);
+    float ao = min(tela.x, gFresta);
+    vec3 ceuAqui = ceuQueChega(vMundo);
+    reflectedLight.indirectDiffuse *= computeMultiBounceOcclusion(ao, diffuseColor.rgb) * ceuAqui;
+    reflectedLight.indirectSpecular *= gEspelho * computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ao, material.roughness);
+    reflectedLight.directDiffuse *= tela.y;
+    reflectedLight.directSpecular *= tela.y * gEspelho;
+  }
+`;
+
 /**
- * MeshLambertMaterial com o ar do vale.
- * @param {object} parametros  do MeshLambertMaterial
+ * MeshStandardMaterial com o ar do vale: luz do céu, reflexos, rugosidade e metal.
+ * @param {object} parametros  do MeshStandardMaterial
  * @param {{nome:string, vento?:{forca:number, altura:string}, inclina?:{forca:number, altura:string}, folhagem?:number,
- *   cor?:string, normal?:string, brilho?:string, neblina?:string, funcoes?:string, atributos?:string, vertice?:string}} partes
- *   trechos GLSL: `cor` muda diffuseColor, `normal` muda normal, `brilho` soma em outgoingLight;
+ *   cor?:string, normal?:string, brilho?:string, neblina?:string, reflexo?:string, funcoes?:string, atributos?:string, vertice?:string}} partes
+ *   trechos GLSL: `cor` muda diffuseColor, gRugoso, gMetal, gFresta e gEspelho (o brilho que se perde entre
+ *   os grãos de uma superfície áspera); `normal` muda normal; `reflexo` muda
+ *   radiance, a luz que a superfície espelha; `brilho` soma em outgoingLight;
  *   `folhagem` deixa a luz atravessar
  */
 export function criarMaterial(parametros, partes) {
-  const material = new MeshLambertMaterial({ ...parametros, fog: false });
+  const material = new MeshStandardMaterial({ ...parametros, fog: false });
   material.customProgramCacheKey = () => partes.nome;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, AR, partes.uniforms);
@@ -153,12 +237,21 @@ export function criarMaterial(parametros, partes) {
     f = trocar(f, '#include <common>', `#include <common>
       varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
       ${GLSL_AR}
+      ${SUPERFICIE}
       ${partes.funcoes ?? ''}`);
     f = trocar(f, '#include <color_fragment>', `#include <color_fragment>\n{ ${partes.cor ?? ''} }`);
+    f = trocar(f, '#include <metalnessmap_fragment>', 'float metalnessFactor = saturate(gMetal);');
+    f = trocar(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = saturate(gRugoso);');
+    f = trocar(f, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      radiance *= ceuQueChega(vMundo);
+      { ${partes.reflexo ?? ''} }`);
+    f = trocar(f, '#include <lights_fragment_end>', `#include <lights_fragment_end>\n${LUZ_QUE_CHEGA}`);
     if (partes.folhagem) {
-      f = trocar(f, '#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);');
-      f = trocar(f, '#include <lights_lambert_pars_fragment>', trocar(
-        ShaderChunk.lights_lambert_pars_fragment,
+      // A luz que atravessa a folha chega por trás, onde a conta do espelho não vale e estoura.
+      f = trocar(f, '#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular = vec3(0.);\nreflectedLight.indirectSpecular *= .5;');
+      f = trocar(f, '#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
+      f = trocar(f, '#include <lights_physical_pars_fragment>', trocar(
+        ShaderChunk.lights_physical_pars_fragment,
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float contra = saturate(dot(geometryViewDir, -directLight.direction));
          float dotNL = saturate(dot(geometryNormal, directLight.direction) * .6 + .4) * .75
@@ -204,9 +297,22 @@ vec3 comRelevo(vec3 normalDaVista, vec3 variacao) {
 }
 `;
 
-/** Longe, o recorte perde folhas nos mipmaps; isto devolve o volume. */
+/** Lê um mapa de relevo: inclinação do relevo nos eixos da textura, em metros por metro. */
+export const GLSL_INCLINACAO = /* glsl */ `
+vec2 inclinacao(vec4 mapa) { return (mapa.rg - .502) * ${(INCLINACAO_MAXIMA * 2).toFixed(1)}; }
+`;
+
+/**
+ * Longe, o recorte perde folhas nos mipmaps; isto devolve o volume. A beira some em grão, e não num corte
+ * seco: o antisserrilhado junta os quadros e ela fica macia.
+ */
 export const GLSL_RECORTE = /* glsl */ `
   vec2 passoUv = fwidth(vMapUv) * RECORTE_LADO;
   float nivel = max(0., log2(max(passoUv.x, passoUv.y)));
   diffuseColor.a *= 1. + nivel * RECORTE_VOLUME;
+  // Carta de folhas vista de quina vira um risco: ela some antes.
+  vec3 daCarta = normalize(cross(dFdx(vMundo), dFdy(vMundo)));
+  diffuseColor.a *= smoothstep(.04, .22, abs(dot(daCarta, normalize(vMundo - cameraPosition))));
+  float beiraDaFolha = max(fwidth(diffuseColor.a), .02);
+  diffuseColor.a += (grao(gl_FragCoord.xy) - .5) * min(beiraDaFolha, .5);
 `;

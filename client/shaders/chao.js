@@ -1,36 +1,61 @@
 // Chão, casca e rocha: cor e relevo por camada do vale.
-import { GLSL_RELEVO } from './atmosfera.js';
+import { GLSL_INCLINACAO, GLSL_RELEVO } from './atmosfera.js';
+
+/**
+ * Rocha vista por três lados, sem esticar em parede nenhuma. `escala` em repetições por metro.
+ * Uma cor calma por região e o detalhe no relevo: contraste de cor em manchas parece camuflagem.
+ */
+export const GLSL_ROCHA = /* glsl */ `
+  uniform sampler2D uRocha, uRochaRelevo;
+  struct Rocha { vec4 cor; vec3 variacao; float rugoso; float fresta; };
+  Rocha rochaEm(vec3 p, vec3 n, float escala) {
+    vec3 w = pow(abs(n), vec3(5.));
+    w /= w.x + w.y + w.z;
+    vec2 a = p.zy * escala, b = p.xz * escala + .37, c = p.xy * escala + .71;
+    Rocha r;
+    r.cor = texture2D(uRocha, a) * w.x + texture2D(uRocha, b) * w.y + texture2D(uRocha, c) * w.z;
+    vec4 ra = texture2D(uRochaRelevo, a), rb = texture2D(uRochaRelevo, b), rc = texture2D(uRochaRelevo, c);
+    vec2 ia = inclinacao(ra), ib = inclinacao(rb), ic = inclinacao(rc);
+    r.variacao = vec3(0., ia.y, ia.x) * w.x + vec3(ib.x, 0., ib.y) * w.y + vec3(ic.x, ic.y, 0.) * w.z;
+    vec4 media = ra * w.x + rb * w.y + rc * w.z;
+    r.rugoso = media.b;
+    r.fresta = media.a;
+    return r;
+  }
+  vec3 corDaRocha(Rocha r, float regiao, float crista, float fundo) {
+    vec3 clara = mix(vec3(.175, .172, .165), vec3(.235, .215, .185), crista);
+    vec3 c = clara * mix(.82, 1.12, regiao) * mix(.82, 1.16, r.cor.g) * mix(.88, 1.06, r.cor.r);
+    c *= 1. - .45 * r.cor.b;
+    return c * mix(vec3(1.), vec3(.2, .19, .2), fundo);
+  }
+`;
 
 export const CHAO = {
   nome: 'chao',
   funcoes: /* glsl */ `
     ${GLSL_RELEVO}
-    uniform sampler2D uFolhas;
+    ${GLSL_INCLINACAO}
+    ${GLSL_ROCHA}
+    uniform sampler2D uFolhas, uFolhasRelevo;
     float gMolhado;
     vec3 gVariacao;
     float cascalhoEm(vec2 p) {
       vec4 r = texture2D(uRuido, p * .71 + .13);
       return smoothstep(.45, .75, r.g) * .7 + r.b * .5;
     }
-    float estriasEm(vec3 p) { return texture2D(uRuido, vec2(p.x * .02 + p.z * .02, p.y * .13)).a; }
-    // Altura do que forra o chão. fundo e crista já resolvidos por quem chama.
-    float relevoEm(vec2 p, float crista, float fundo) {
-      return texture2D(uFolhas, p * .31).a * mix(mix(.03, .012, crista), .008, fundo)
-        + cascalhoEm(p) * .035 * fundo;
-    }
-    vec3 ceuRefletido(vec3 d) {
-      float alto = clamp(d.y, 0., 1.);
-      vec3 c = mix(corDoAr(d), uZenite, smoothstep(0., .6, alto));
-      float s = max(dot(d, uParaLuz), 0.);
-      return c + uLuzCor * (pow(s, 90.) * 1.6 + pow(s, 900.) * 9.);
-    }
   `,
   cor: /* glsl */ `
     vec2 p = vMundo.xz;
     float crista = naCrista(p.y), fundo = noFundo(p.y);
     vec4 r1 = texture2D(uRuido, p * .017), r2 = texture2D(uRuido, p * .093 + .37);
-    vec4 fA = texture2D(uFolhas, p * .31), fB = texture2D(uFolhas, mat2(.8, -.6, .6, .8) * p * .19 + .4);
-    vec4 folhas = mix(fA, fB, smoothstep(.42, .58, r2.r));
+    // Duas camadas de folhas, uma girada, trocam de lugar em manchas: a repetição some.
+    const mat2 GIRA = mat2(.8, -.6, .6, .8);
+    vec2 pA = p * .31, pB = GIRA * p * .19 + .4;
+    float troca = smoothstep(.42, .58, r2.r);
+    vec4 folhas = mix(texture2D(uFolhas, pA), texture2D(uFolhas, pB), troca);
+    vec4 mA = texture2D(uFolhasRelevo, pA), mB = texture2D(uFolhasRelevo, pB);
+    vec4 forro = mix(mA, mB, troca);
+    vec2 inclinaFolhas = mix(inclinacao(mA), inclinacao(mB) * GIRA, troca);
     float deitado = normalize(vNormalMundo).y;
     float parede = 1. - smoothstep(.62, .84, deitado + (r2.a - .5) * .25);
     float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);
@@ -52,34 +77,66 @@ export const CHAO = {
     preto = mix(preto, vec3(.006), poca);
 
     vec3 c = mix(mix(mata, seco, crista), preto, fundo);
-    float estrias = estriasEm(vMundo);
-    vec3 rocha = mix(vec3(.085, .088, .095), vec3(.23, .22, .21), estrias * .7 + r2.b * .4);
-    rocha = mix(rocha, vec3(.07, .09, .03), smoothstep(.55, .7, r1.g) * .5 * (1. - fundo));
-    rocha *= mix(1., .25, fundo);
+    vec3 nm = normalize(vNormalMundo);
+    Rocha larga = rochaEm(vMundo, nm, .09), fina = rochaEm(vMundo, nm, .47);
+    vec3 rocha = corDaRocha(larga, r1.g, crista, fundo) * mix(.8, 1.15, fina.cor.r);
+    rocha = mix(rocha, vec3(.06, .08, .025), smoothstep(.5, .7, r1.a * .6 + nm.y * .35) * .75 * (1. - fundo) * (1. - crista * .6));
     diffuseColor.rgb = mix(c, rocha, parede);
 
     gMolhado = fundo * mix(.09, 1., poca) * smoothstep(.9, .985, deitado);
-    // O passo cresce com a distância, para o relevo sumir antes de cintilar.
-    float e = max(.012, distance(vMundo, cameraPosition) * .0012);
-    float h = relevoEm(p, crista, fundo);
-    vec3 forrado = vec3(relevoEm(p + vec2(e, 0.), crista, fundo) - h, 0., relevoEm(p + vec2(0., e), crista, fundo) - h) / e;
-    vec3 degraus = vec3(0., estriasEm(vMundo + vec3(0., .12, 0.)) - estrias, 0.) * 4.;
-    gVariacao = mix(forrado * (1. - fundo * poca), degraus, parede);
+    vec4 pedrinha = texture2D(uRochaRelevo, p * .83);
+    vec2 inclinaChao = inclinaFolhas * mix(mix(.62, .4, crista), .12, fundo) * (1. - trilha * .35)
+      + inclinacao(pedrinha) * mix(mix(.06, .16, crista) + trilha * .2, .4, fundo);
+    vec3 forrado = vec3(inclinaChao.x, 0., inclinaChao.y) * (1. - fundo * poca);
+    gVariacao = mix(forrado, (larga.variacao * .6 + fina.variacao * .25) * (1. - .3 * fundo), parede);
+    // Folha seca é fosca, com um brilho de cera nas de cima; a terra batida é a mais fosca de todas.
+    float rugosoDoChao = mix(mix(forro.b, .95, max(trilha * .7, musgo * .8)), mix(.62, .42, r2.a), fundo);
+    rugosoDoChao = mix(rugosoDoChao, .04, gMolhado);
+    gRugoso = mix(rugosoDoChao, mix(larga.rugoso, fina.rugoso, .5) - .06 * fundo, parede);
+    gEspelho = mix(mix(.25, 1., fundo * smoothstep(.0, .5, gMolhado) * .7 + fundo * .3), .45, parede);
+    gFresta = mix(mix(forro.a, 1., fundo * poca), larga.fresta * mix(1., fina.fresta, .6), parede);
   `,
-  normal: 'normal = comRelevo(normal, gVariacao);',
-  brilho: /* glsl */ `
-    if (gMolhado > .01) {
+  normal: /* glsl */ `
+    if (gMolhado > .5) {
+      gVariacao += vec3(texture2D(uRuido, vMundo.xz * .5 + uVento * .01).b - .5, 0.,
+        texture2D(uRuido, vMundo.zx * .5 - uVento * .012).b - .5) * .035 * smoothstep(.5, 1., gMolhado);
+    }
+    normal = comRelevo(normal, gVariacao);`,
+  reflexo: /* glsl */ `
+    if (gMolhado > .25) {
       vec3 olhar = normalize(vMundo - cameraPosition);
-      vec3 n = inverseTransformDirection(normal, viewMatrix);
-      vec3 onda = vec3(texture2D(uRuido, vMundo.xz * .5 + uVento * .01).b - .5, 0.,
-                       texture2D(uRuido, vMundo.zx * .5 - uVento * .012).b - .5);
-      n = normalize(mix(n, vec3(0., 1., 0.) + onda * .03, smoothstep(.6, 1., gMolhado)));
-      vec3 refl = reflect(olhar, n);
-      refl.y = abs(refl.y);
-      float fresnel = .03 + .97 * pow(1. - saturate(-dot(olhar, n)), 5.);
-      outgoingLight += ceuRefletido(refl) * fresnel * gMolhado * .6;
+      vec3 refl = reflect(olhar, inverseTransformDirection(normal, viewMatrix));
+      refl.y = max(refl.y, .01);
+      vec4 daTela = reflexoNaTela(vMundo + vec3(0., .03, 0.), normalize(refl));
+      radiance = mix(radiance, daTela.rgb, daTela.a * smoothstep(.25, .6, gMolhado));
     }
   `,
+};
+
+/** As pedras soltas: a mesma rocha das paredes, com musgo por cima e terra no pé. */
+export const PEDRA = {
+  nome: 'pedra',
+  funcoes: CHAO.funcoes,
+  cor: /* glsl */ `
+    float crista = naCrista(vMundo.z), fundo = noFundo(vMundo.z);
+    vec3 nm = normalize(vNormalMundo);
+    vec4 r1 = texture2D(uRuido, vMundo.xz * .05), r2 = texture2D(uRuido, vMundo.xz * .43 + vMundo.y * .21);
+    Rocha larga = rochaEm(vMundo, nm, .23), fina = rochaEm(vMundo, nm, 1.1);
+    vec3 c = corDaRocha(larga, r1.a, crista, fundo) * mix(.85, 1.12, fina.cor.r);
+    // Musgo: uma capa só, por cima e do lado da sombra, com a beira comida.
+    float capa = nm.y * .75 + dot(nm, -uParaLuz) * .18 + (r2.a - .5) * .55 + (r1.g - .5) * .5 - larga.cor.b * .2;
+    float musgo = smoothstep(.42, .62, capa) * (1. - fundo) * mix(1., .22, crista);
+    c = mix(c, mix(vec3(.035, .05, .014), vec3(.085, .11, .03), r2.b), musgo);
+    // Líquen em pintas pequenas, só na luz.
+    c = mix(c, vec3(.33, .33, .26), smoothstep(.62, .68, r2.g) * smoothstep(.45, .6, r1.r) * .4 * (1. - musgo) * (1. - fundo));
+    float acima = vMundo.y - alturaDoVale(vMundo.z);
+    diffuseColor.rgb = c;
+    gVariacao = (larga.variacao * .55 + fina.variacao * .2) * (1. - musgo * .6) + musgo * vec3(r2.b - .5, 0., r1.b - .5) * .7;
+    gRugoso = mix(mix(larga.rugoso, fina.rugoso, .5) - .2 * fundo, .97, musgo);
+    gFresta = larga.fresta * mix(1., fina.fresta, .6);
+    gEspelho = .5;
+  `,
+  normal: 'normal = comRelevo(normal, gVariacao);',
 };
 
 /**
@@ -92,13 +149,13 @@ const casca = (nome, vertice) => ({
   vertice,
   funcoes: /* glsl */ `
     varying vec2 vCasca;
-    uniform sampler2D uCasca;
+    ${GLSL_INCLINACAO}
+    uniform sampler2D uCasca, uCascaRelevo;
     float gFundo, gMusgo;
-    float altoDaCasca(vec2 uv) { return texture2D(uCasca, uv).r + texture2D(uCasca, uv * vec2(3., 2.) + .37).r * .22; }
     vec3 comPlacas(vec3 pos, vec3 n, float quanto) {
       vec2 dx = dFdx(vCasca), dy = dFdy(vCasca);
-      float h = altoDaCasca(vCasca);
-      vec2 d = vec2(altoDaCasca(vCasca + dx) - h, altoDaCasca(vCasca + dy) - h) * quanto;
+      vec2 sobe = inclinacao(texture2D(uCascaRelevo, vCasca)) + inclinacao(texture2D(uCascaRelevo, vCasca * vec2(3., 2.) + .37)) * vec2(.5, .33);
+      vec2 d = vec2(dot(sobe, dx), dot(sobe, dy)) * quanto;
       vec3 sx = dFdx(pos), sy = dFdy(pos);
       vec3 r1 = cross(sy, n), r2 = cross(n, sx);
       float det = dot(sx, r1);
@@ -125,16 +182,13 @@ const casca = (nome, vertice) => ({
     c = mix(c, vec3(.02, .019, .02) * (.4 + placa), gFundo * .92);
     c *= mix(.45, 1., smoothstep(-.1, .7, acima)); // escurece no encontro com o chão
     diffuseColor.rgb = c;
+    vec4 rel = texture2D(uCascaRelevo, vCasca);
+    // Madeira queimada do Fundo brilha úmida; o musgo não brilha nada.
+    gRugoso = mix(mix(rel.b, .97, gMusgo), rel.b * .62, gFundo);
+    gFresta = rel.a;
+    gEspelho = mix(.35, 1., gFundo);
   `,
-  normal: `normal = comPlacas(-vViewPosition, normal, ${nome === 'casca' ? '.03' : '.012'} * (1. - .5 * gMusgo));`,
-  brilho: /* glsl */ `
-    vec3 olhar = normalize(vMundo - cameraPosition);
-    vec3 n = normalize(vNormalMundo); // a borda usa a forma, não as placas: senão ela serrilha
-    float f = pow(1. - saturate(-dot(olhar, n)), 4.);
-    outgoingLight += corDoAr(reflect(olhar, n)) * f * mix(.02, .3, gFundo);
-    float contra = max(dot(olhar, uParaLuz), 0.);
-    outgoingLight += uLuzCor * f * (.003 + .012 * contra) * smoothstep(-.3, .6, dot(n, uParaLuz)) * (1. - gFundo);
-  `,
+  normal: `normal = comPlacas(-vViewPosition, normal, ${nome === 'casca' ? '.5' : '.2'} * (1. - .5 * gMusgo));`,
 });
 /** No tronco, a volta e a altura dependem da escala de cada árvore. */
 export const CASCA = casca('casca', /* glsl */ `

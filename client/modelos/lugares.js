@@ -40,7 +40,7 @@ function criarLuz({ largura, alto, giraSo = false, desenho, uniforms = {} }) {
         vec2 p = vUv2 * 2. - 1.;
         vec3 c;
         ${desenho}
-        gl_FragColor = vec4(c, 1.);
+        gl_FragColor = vec4(c * 2.2, 1.); // luz de verdade: na imagem HDR ela precisa vencer a névoa
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -163,6 +163,7 @@ export function criarNave({ scene }) {
   // Lá dentro não bate sol: a luz vem das lâmpadas e do que entra pela porta.
   const dentro = malhaFixa(geometriaDaCabineDaNave(), criarTinta('cabine', { metal: 0.25, ferrugem: 0.6, claro: 0.5, neblina: 'gl_FragColor.rgb' }));
   dentro.castShadow = dentro.receiveShadow = false;
+  malha.userData.anda = rampa.userData.anda = dentro.userData.anda = true; // pos.js mede a velocidade delas
   dentro.visible = false;
 
   const uForca = { value: 1 };
@@ -346,6 +347,7 @@ export function criarGuincho({ scene }) {
   por(c, esfera(0.07, 14), AMBAR, [0, 2.48, 0], { luz: 6 });
   por(c, caixa(0.5, 0.34, 0.012, 0.004), '#8a7a52', [0.35, 1.45, -1.23], { gira: [0.05, -0.28, 0.04], tipo: PANO }); // lona amarrada
   const cabine = malhaFixa(juntar(c), ferro);
+  cabine.userData.anda = true;
   // O brilho no ar em volta de cada lâmpada; a luz nas coisas vem de uLampadas.
   const halos = [0, 1, 2].map(() => criarLuz({
     largura: 3.2, alto: 3.2,

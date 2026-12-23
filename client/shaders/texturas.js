@@ -244,3 +244,109 @@ export function texturaDeCapim(lado = 256) {
   }
   return recorte(ctx, lado);
 }
+
+// Mapas de superfície: RG inclinação do relevo (o mapa de normais), B rugosidade, A luz que chega às frestas.
+// Inclinações se somam e se misturam sem erro, e o mipmap delas continua certo; normais, não.
+export const INCLINACAO_MAXIMA = 4;
+
+/**
+ * @param {Float32Array} alturas  de 0 a 1, lado × lado, sem emenda
+ * @param {{forca:number, rugosidade:(altura:number, i:number) => number, fresta?:number}} opcoes
+ *   forca: inclinação de uma subida de 0 a 1 ao longo da textura inteira
+ */
+export function mapaDeRelevo(alturas, lado, { forca, rugosidade, fresta = 6 }) {
+  const dados = new Uint8Array(lado * lado * 4);
+  const dar = (v) => (v + lado) % lado;
+  const em = (x, y) => alturas[dar(y) * lado + dar(x)];
+  const limite = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let y = 0; y < lado; y++) {
+    for (let x = 0; x < lado; x++) {
+      const i = y * lado + x;
+      const dx = (em(x + 1, y) - em(x - 1, y)) * 0.5 * forca;
+      const dy = (em(x, y + 1) - em(x, y - 1)) * 0.5 * forca;
+      // Fresta: quanto o ponto está abaixo da vizinhança, em dois alcances.
+      let volta = 0;
+      for (const r of [3, 9]) volta += em(x + r, y) + em(x - r, y) + em(x, y + r) + em(x, y - r);
+      const fundo = Math.max(0, volta / 8 - alturas[i]);
+      dados[i * 4] = limite(dx / INCLINACAO_MAXIMA * 0.5 + 0.5);
+      dados[i * 4 + 1] = limite(dy / INCLINACAO_MAXIMA * 0.5 + 0.5);
+      dados[i * 4 + 2] = limite(rugosidade(alturas[i], i));
+      dados[i * 4 + 3] = limite(1 / (1 + fundo * fresta));
+    }
+  }
+  return texturaDe(dados, lado, { repetir: true });
+}
+
+/** O relevo de uma textura já desenhada, lido de um dos canais dela. */
+export function relevoDaTextura(textura, canal, opcoes) {
+  const { data, width: lado } = textura.image;
+  const alturas = Float32Array.from({ length: lado * lado }, (_, i) => data[i * 4 + canal] / 255);
+  return mapaDeRelevo(alturas, lado, opcoes);
+}
+
+/**
+ * Rocha partida: placas em degraus, rachaduras finas e grão. Sem emenda.
+ * cor: R altura, G tom da placa, B rachadura, A grão. relevo: ver mapaDeRelevo.
+ */
+export function texturasDeRocha(lado = 512) {
+  const sorteio = gerador(211);
+  const grade = (n) => ({ n, v: Float32Array.from({ length: n * n }, sorteio) });
+  const ler = ({ n, v }, x, y) => {
+    const [px, py] = [x * n, y * n];
+    const [x0, y0] = [Math.floor(px), Math.floor(py)];
+    let [fx, fy] = [px - x0, py - y0];
+    fx *= fx * (3 - 2 * fx);
+    fy *= fy * (3 - 2 * fy);
+    const [i, j] = [((x0 % n) + n) % n, ((y0 % n) + n) % n];
+    const [k, l] = [(i + 1) % n, (j + 1) % n];
+    const cima = v[j * n + i] + (v[j * n + k] - v[j * n + i]) * fx;
+    const baixo = v[l * n + i] + (v[l * n + k] - v[l * n + i]) * fx;
+    return cima + (baixo - cima) * fy;
+  };
+  const [g4, h4, g8, g16, g32, g64, g128] = [4, 4, 8, 16, 32, 64, 128].map(grade);
+  // Cada lasca é a região de um ponto, com uma face inclinada própria.
+  const lascas = (N) => Array.from({ length: N * N }, () => ({ x: sorteio(), y: sorteio(), a: sorteio() - 0.5, b: sorteio() - 0.5, c: sorteio() }));
+  const camadas = [{ N: 5, p: lascas(5) }, { N: 14, p: lascas(14) }];
+  const face = ({ N, p }, u, v) => {
+    const [px, py] = [u * N, v * N];
+    const [x0, y0] = [Math.floor(px), Math.floor(py)];
+    let [d1, d2, dono, dx1, dy1] = [9, 9, null, 0, 0];
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const l = p[(((y0 + j) % N + N) % N) * N + (((x0 + i) % N + N) % N)];
+        const dx = px - (x0 + i + l.x);
+        const dy = py - (y0 + j + l.y);
+        const d = Math.hypot(dx, dy);
+        if (d < d1) [d2, d1, dono, dx1, dy1] = [d1, d, l, dx, dy];
+        else if (d < d2) d2 = d;
+      }
+    }
+    return { alto: 0.5 + (dono.c - 0.5) * 0.45 + dono.a * dx1 * 1.3 + dono.b * dy1 * 1.3, beira: d2 - d1, tom: dono.c };
+  };
+  const dados = new Uint8Array(lado * lado * 4);
+  const alturas = new Float32Array(lado * lado);
+  for (let y = 0; y < lado; y++) {
+    for (let x = 0; x < lado; x++) {
+      const [u, v] = [x / lado, y / lado];
+      const tu = u + (ler(g8, u, v) - 0.5) * 0.04 + (ler(g32, u, v) - 0.5) * 0.012;
+      const tv = v + (ler(h4, u, v) - 0.5) * 0.05 + (ler(g32, v, u) - 0.5) * 0.012;
+      const grande = face(camadas[0], tu, tv);
+      const media = face(camadas[1], tu, tv);
+      const ondas = ler(g4, u, v) * 0.5 + ler(g16, u, v) * 0.3 + ler(g64, u, v) * 0.2;
+      const grao = ler(g64, v, u) * 0.4 + ler(g128, u, v) * 0.6;
+      const racha = Math.max(1 - grande.beira / 0.07, 0) * (ler(g8, v, u) > 0.62 ? 1 : 0.08) + Math.max(1 - media.beira / 0.1, 0) * 0.1;
+      const i = y * lado + x;
+      alturas[i] = Math.max(0, Math.min(1, grande.alto * 0.4 + media.alto * 0.16 + ondas * 0.34 + grao * 0.1 - Math.min(racha, 1) * 0.07));
+      dados[i * 4] = alturas[i] * 255;
+      dados[i * 4 + 1] = Math.max(0, Math.min(1, grande.tom * 0.5 + media.tom * 0.2 + ondas * 0.3)) * 255;
+      dados[i * 4 + 2] = Math.min(racha, 1) * 255;
+      dados[i * 4 + 3] = grao * 255;
+    }
+  }
+  return {
+    cor: texturaDe(dados, lado, { repetir: true }),
+    relevo: mapaDeRelevo(alturas, lado, {
+      forca: 52, rugosidade: (h, i) => 0.7 + 0.22 * (dados[i * 4 + 3] / 255) + 0.1 * (dados[i * 4 + 2] / 255), fresta: 4,
+    }),
+  };
+}

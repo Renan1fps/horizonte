@@ -11,6 +11,7 @@ import { altura, centroDaTrilha } from '../shared/terreno.js';
 import { criarBase, lerPerfil, salvarPerfil } from './base.js';
 import { criarCena } from './cena.js';
 import { criarEntidades } from './entidades.js';
+import { lerGraficos, nomeDaPlaca, salvarGraficos } from './graficos.js';
 import { criarHud } from './hud.js';
 import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
@@ -31,13 +32,15 @@ const EVENTOS_GUARDADOS = 60; // com a aba escondida não há quadros, e eles se
 const ACELERACAO_DA_NAVE = 5; // m/s², na decolagem
 const DESPEDIDA_SEG = { decolagem: 6, mare: 2, 'todos-perdidos': 4 }; // da última cena até o resumo
 
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 document.querySelector('#cena').append(renderer.domElement);
 const cena = criarCena({ renderer });
 const { scene, camera } = cena;
-cena.qualidade('alta');
+let graficos = lerGraficos(nomeDaPlaca(renderer.getContext()));
+cena.qualidade(graficos.nivel, graficos);
 
 function ajustarTamanho() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -72,7 +75,14 @@ function jogar() {
     raiz: document.querySelector('#hud'), aoAgir: (tipo, dados) => rede.enviar(tipo, dados),
   });
   const raizDaBase = document.querySelector('#base');
-  const base = criarBase({ raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair });
+  const base = criarBase({
+    raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
+    aoGraficos(novos) {
+      graficos = novos;
+      salvarGraficos(novos);
+      cena.qualidade(novos.nivel, novos);
+    },
+  });
   const som = criarSom();
   const rede = criarRede({ aoMensagem, aoStatus });
   const raizDoHud = document.querySelector('#hud');
@@ -201,6 +211,7 @@ function jogar() {
     base.esconder();
     hud.reiniciar();
     raizDoHud.hidden = false;
+    cena.cortar();
     expedicao = {
       partidaId,
       jogador: criarJogador({ camera, elemento, enviar: rede.enviar }),
@@ -348,7 +359,7 @@ function jogar() {
     som.atualizar(dt, visao);
     hud.conexao(status, rede.atrasoMs());
     hud.atualizar(dt, visao);
-    renderer.render(scene, camera);
+    cena.desenhar(dt);
 
     if (fim) {
       fim.restaSeg -= dt;
@@ -379,7 +390,7 @@ function jogar() {
   }
 
   // Compila os materiais enquanto a pessoa ainda está nas telas.
-  renderer.compileAsync(scene, camera);
+  cena.compilar();
 
   // Recarregar a página volta ao mesmo lugar: rede.js guardou o token desta aba.
   if (codigo && codigo === rede.lugar() && nome) {
@@ -434,8 +445,11 @@ function fotografar(qual, minuto) {
     cena.atualizar(0.1, visao);
     entidades.atualizar(0.1, visao);
   }
-  // A imagem é parada: desenha uma vez, e de novo só se a janela mudar de tamanho.
-  const desenhar = () => renderer.render(scene, camera);
+  // A imagem é parada: desenha só até o antisserrilhado juntar os quadros, e de novo se a janela mudar.
+  const desenhar = () => {
+    cena.cortar();
+    for (let i = 0; i < 40; i++) cena.desenhar(1 / 60);
+  };
   addEventListener('resize', desenhar);
   desenhar();
   requestAnimationFrame(() => {

@@ -76,6 +76,7 @@ const criarTintaDeItem = () => criarTinta('item', {
 /** Luz própria, mais forte na ponta e nas bordas. A neblina come só parte dela. */
 const criarTintaDeCristal = () => criarMaterial({ vertexColors: true }, {
   nome: 'cristal',
+  cor: 'gRugoso = .1 + .25 * texture2D(uRuido, vLocal.xz * 2.1 + vLocal.y).g;',
   brilho: /* glsl */ `
     vec3 olhar = normalize(vMundo - cameraPosition);
     float f = 1. - saturate(-dot(olhar, inverseTransformDirection(normal, viewMatrix)));

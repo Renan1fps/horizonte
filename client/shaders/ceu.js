@@ -1,6 +1,7 @@
 // Céu, buraco negro e montanhas.
-import { GLSL_AR } from './atmosfera.js';
+import { GLSL_AR, GLSL_INCLINACAO, GLSL_RELEVO } from './atmosfera.js';
 import { GLSL_BURACO } from './buraco.js';
+import { GLSL_ROCHA } from './chao.js';
 
 export const CEU = {
   vertexShader: /* glsl */ `
@@ -20,6 +21,9 @@ export const CEU = {
     uniform vec3 uBuraco;    // para onde fica o centro dele
     ${GLSL_AR}
     ${GLSL_BURACO}
+    #ifdef PARA_A_LUZ
+      uniform vec3 uChao; // a luz que o chão devolve, na metade de baixo do mapa que ilumina a cena
+    #endif
 
     float nuvem(vec2 p) {
       float n = texture2D(uRuido, p).a * .62 + texture2D(uRuido, p * 2.7 + .3).a * .27
@@ -97,36 +101,39 @@ export const CEU = {
       cor = mix(min(cor, vec3(mix(12., .5, mata))), corDoAr(d), some);
       cor += claraoDoAlto(d) * smoothstep(1., 6., r);
 
+      #ifdef PARA_A_LUZ
+        cor = mix(cor, uChao, smoothstep(.02, -.12, d.y));
+      #endif
       gl_FragColor = vec4(cor, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
     }
   `,
 };
 
 export const MONTANHAS = {
   nome: 'montanhas',
-  funcoes: 'float gNada;',
+  funcoes: `${GLSL_RELEVO}${GLSL_INCLINACAO}${GLSL_ROCHA} vec3 gVariacao;`,
   cor: /* glsl */ `
     vec3 n = normalize(vNormalMundo);
     vec4 a = texture2D(uRuido, vMundo.xz * .0011), b = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .0035);
-    vec3 rocha = mix(vec3(.05, .06, .075), vec3(.2, .2, .21), b.a * .8 + a.b * .3);
+    Rocha larga = rochaEm(vMundo, n, .0024), fina = rochaEm(vMundo, n, .011);
+    gVariacao = larga.variacao * .5 + fina.variacao * .25;
+    n = normalize(n - (gVariacao - n * dot(gVariacao, n)) * .7); // a neve assenta nos degraus, não na forma lisa
+    gFresta = larga.fresta * mix(1., fina.fresta, .7);
+    vec3 rocha = mix(vec3(.085, .09, .1), vec3(.21, .205, .2), larga.cor.r * .6 + b.a * .4) * mix(.75, 1.15, fina.cor.r);
     float mato = smoothstep(.62, .85, n.y + (a.a - .5) * .5) * (1. - smoothstep(120., 330., vMundo.y));
     rocha = mix(rocha, vec3(.035, .05, .03), mato);
     float neve = smoothstep(330., 520., vMundo.y + (b.a - .5) * 260.) * smoothstep(.38, .62, n.y + (b.g - .5) * .35);
-    diffuseColor.rgb = mix(rocha, vec3(.55, .6, .68), neve);
+    diffuseColor.rgb = mix(rocha, vec3(.62, .66, .72), neve);
+    gVariacao *= 1. - .6 * neve;
+    gRugoso = mix(.92, .6, neve);
   `,
-  normal: /* glsl */ `
-    vec4 g = texture2D(uRuido, vMundo.xz * .006) + texture2D(uRuido, vec2(vMundo.x - vMundo.z, vMundo.y * 1.4) * .008);
-    normal = normalize(normal + (viewMatrix * vec4(g.g - 1., 0., g.b - 1., 0.)).xyz * .9);
-  `,
+  normal: 'normal = comRelevo(normal, gVariacao);',
   neblina: /* glsl */ `mix(gl_FragColor.rgb, mix(corDoAr(normalize(vMundo - cameraPosition)), uZenite * 1.5,
-      (.5 - .35 * uFechado) * smoothstep(-.05, 0., normalize(vMundo - cameraPosition).y) * (1. - pow(max(dot(normalize(vMundo - cameraPosition), uParaLuz), 0.), 12.))),
-    clamp(mix(.42, .93, uFechado) - .1 * uMirante + .5 * (1. - uMirante) * exp(-max(vMundo.y - 60., 0.) * .011)
-      + .12 * smoothstep(700., 2600., distance(vMundo, cameraPosition)), 0., 1.));
-    // Do mirante, o pé da encosta se desfaz na serra que está atrás, em vez de boiar no céu.
-    gl_FragColor.a = mix(1., 1. - exp(-max(vMundo.y - 90., 0.) * .009), uMirante)`,
+      (.5 - .35 * uFechado) * smoothstep(60., 200., vMundo.y) * smoothstep(-.05, 0., normalize(vMundo - cameraPosition).y) * (1. - pow(max(dot(normalize(vMundo - cameraPosition), uParaLuz), 0.), 12.))),
+    clamp(mix(.42, .93, uFechado) - .1 * uMirante + .6 * exp(-max(vMundo.y - 60., 0.) * .011)
+      + .12 * smoothstep(700., 2600., distance(vMundo, cameraPosition)), 0., 1.))`,
 };
 
 /** A serra vista do mirante: azulada, com nuvens baixas presas nas encostas. */

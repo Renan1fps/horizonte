@@ -113,14 +113,39 @@ export function salvarPerfil(perfil) {
  * @param {(extras: {municao:number, iscas:number}) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
  * @param {() => void} opcoes.aoSair  sair da sala, só na base
+ * @param {{nivel:string, desfoque:boolean}} opcoes.graficos  a escolha de agora, de graficos.js
+ * @param {(graficos: {nivel:string, desfoque:boolean}) => void} opcoes.aoGraficos  mudou a escolha
  */
-export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair }) {
+export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos, aoGraficos }) {
   let telaAtual = null;
   let dadosDaBase = { meuId: null, jogadores: [], codigo: '' };
   let conviteCopiado = false;
   let extras = { municao: 0, iscas: 0 };
   let pronto = false;
   let prontoNaSala = false;
+
+  /** Três níveis e o desfoque. Vale na hora e fica guardado neste computador. */
+  function escolhaDeGraficos() {
+    const mudar = (novo) => {
+      graficos = { ...graficos, ...novo };
+      aoGraficos(graficos);
+      desfoque.disabled = graficos.nivel === 'baixa';
+    };
+    const desfoque = el('input', {
+      id: 'b-desfoque', type: 'checkbox', checked: graficos.desfoque, disabled: graficos.nivel === 'baixa',
+      onchange: (e) => mudar({ desfoque: e.target.checked }),
+    });
+    return el('fieldset', { class: 'graficos' },
+      el('legend', {}, 'Gráficos'),
+      ...[['baixa', 'Baixo'], ['media', 'Médio'], ['alta', 'Alto']].map(([nivel, titulo]) =>
+        el('label', { class: 'nivel-grafico' },
+          el('input', {
+            id: `b-grafico-${nivel}`, type: 'radio', name: 'b-graficos', checked: graficos.nivel === nivel,
+            onchange: () => mudar({ nivel }),
+          }), titulo)),
+      el('label', {}, desfoque, 'Desfoque de movimento'),
+      el('small', {}, 'Se o jogo engasgar, desça um nível.'));
+  }
 
   /** Troca o conteúdo sem perder o foco de quem usa só o teclado. */
   function desenhar(tela, conteudo) {
@@ -192,7 +217,8 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair }) {
         el('h1', {}, 'Horizonte'),
         el('p', { class: 'chamada' }, 'Desçam o vale, tragam o que vale algo e decolem antes da Maré. Quanto mais fundo, mais devagar o tempo passa para você, e mais ar gasta quem ficou em cima.'),
         formulario,
-        el('p', { class: 'aviso' }, 'Use fone: a máquina caça pelo som, e é pelo som que vocês a percebem. O jogo não tem voz, então abram uma chamada antes de descer.')),
+        el('p', { class: 'aviso' }, 'Use fone: a máquina caça pelo som, e é pelo som que vocês a percebem. O jogo não tem voz, então abram uma chamada antes de descer.'),
+        escolhaDeGraficos()),
       el('section', { 'aria-labelledby': 'b-teclas' },
         el('h2', { id: 'b-teclas' }, 'Teclas'),
         el('dl', { class: 'teclas' }, ...TECLAS.flatMap(([tecla, acao]) => [
@@ -299,7 +325,8 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair }) {
     desenhar('base', el('div', { class: 'miolo' },
       el('header', {},
         el('h1', {}, 'Base'),
-        el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos')),
+        el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos'),
+        escolhaDeGraficos()),
       el('section', { class: 'melhorias', 'aria-labelledby': 'b-melhorias' },
         el('h2', { id: 'b-melhorias' }, 'Melhorias, para sempre'),
         el('ul', {}, ...MELHORIAS.map((m) => linhaDaMelhoria(perfil, m)))),

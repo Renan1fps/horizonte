@@ -5,7 +5,8 @@ import {
   Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
 import { gerador } from '../shared/terreno.js';
-import { AR, criarMaterial } from './shaders/atmosfera.js';
+import { AR, GLSL_INCLINACAO, criarMaterial } from './shaders/atmosfera.js';
+import { GLSL_ROCHA } from './shaders/chao.js';
 import { FOLHAS_AO_VENTO } from './shaders/luzes.js';
 
 const PEDRAS = { quantas: 80, lado: 44 }; // num quadrado que anda com a câmera
@@ -43,15 +44,22 @@ function instancias(scene, geometria, material, quantas) {
 
 /**
  * @param {{scene: import('three').Scene, geometria: import('three').BufferGeometry,
- *   alturaEm: (x:number, z:number) => number}} opcoes  geometria de uma pedra de raio 1
+ *   texturas: object, alturaEm: (x:number, z:number) => number}} opcoes  geometria de uma pedra de raio 1
  */
-export function criarPuxao({ scene, geometria, alturaEm }) {
+export function criarPuxao({ scene, geometria, texturas, alturaEm }) {
   const sorteio = gerador(149);
-  const cor = `float r = texture2D(uRuido, vLocal.xz * .4 + vLocal.y * .3).b;
-    diffuseColor.rgb = mix(vec3(.06, .05, .045), vec3(.2, .17, .15), r);`;
-  const perto = instancias(scene, geometria, criarMaterial({}, { nome: 'pedra-solta', cor }), PEDRAS.quantas);
+  // A rocha é presa à pedra, que gira no ar; por isso `vLocal`, e não o lugar no mundo.
+  const daRocha = (nome) => ({
+    nome, uniforms: texturas, funcoes: GLSL_INCLINACAO + GLSL_ROCHA,
+    cor: `vec3 lado = normalize(cross(dFdx(vLocal), dFdy(vLocal)));
+      Rocha r = rochaEm(vLocal, lado, .35);
+      diffuseColor.rgb = corDaRocha(r, .5, .5, 0.) * .8;
+      gRugoso = r.rugoso;
+      gFresta = r.fresta;`,
+  });
+  const perto = instancias(scene, geometria, criarMaterial({}, daRocha('pedra-solta')), PEDRAS.quantas);
   const longe = instancias(scene, geometria, criarMaterial({}, {
-    nome: 'bloco-da-serra', cor,
+    ...daRocha('bloco-da-serra'),
     neblina: `mix(gl_FragColor.rgb, corDoAr(normalize(vMundo - cameraPosition)) * .8,
       mix(.3, .9, uFechado) + .3 * smoothstep(500., 1900., distance(vMundo, cameraPosition)) * (1. - uFechado))`,
   }), BLOCOS.quantos);
@@ -137,9 +145,9 @@ export function criarPuxao({ scene, geometria, alturaEm }) {
       uDeriva.value.addScaledVector(paraLa, dt * (0.6 + 7 * atracao));
       uDeriva.value.y += dt * (0.2 + 2.4 * atracao);
     },
-    /** @param {boolean} alta */
-    qualidade(alta) {
-      folhas.geometria.instanceCount = alta ? FOLHAS : FOLHAS / 2;
+    /** @param {number} parte  das folhas ao vento, de 0 a 1 */
+    qualidade(parte) {
+      folhas.geometria.instanceCount = FOLHAS * parte;
     },
   };
 }

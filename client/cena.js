@@ -1,20 +1,24 @@
 // O vale: terreno, floresta, neblina, raios de luz e pólen. O céu e a luz ficam em ceu.js.
 import {
-  ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, FogExp2,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide,
   IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh,
-  PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3,
+  NoToneMapping, PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
+import { criarAmbiente } from './ambiente.js';
 import { criarCeu, raioDoBuraco } from './ceu.js';
+import { NIVEIS } from './graficos.js';
+import { criarPos } from './pos.js';
 import { criarPuxao, tremor } from './puxao.js';
 import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/atmosfera.js';
-import { CASCA, CASCA_DO_GALHO, CHAO } from './shaders/chao.js';
+import { CASCA, CASCA_DO_GALHO, CHAO, PEDRA } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
 import {
-  texturaDeCapim, texturaDeCasca, texturaDeFolhas, texturaDeRamo, texturaDeRuido, texturaDeSamambaia,
+  relevoDaTextura, texturaDeCapim, texturaDeCasca, texturaDeFolhas, texturaDeRamo, texturaDeRuido,
+  texturaDeSamambaia, texturasDeRocha,
 } from './shaders/texturas.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -274,8 +278,16 @@ function geometriaDoTufo() {
   return malha.pronta();
 }
 
-function geometriaDaPedra() {
-  const solta = new IcosahedronGeometry(1, 2);
+/** Um bloco de rocha: uma bola cortada por planos, com as quinas gastas. */
+function geometriaDaPedra(detalhe) {
+  const sorteio = gerador(131);
+  const cortes = Array.from({ length: 13 }, () => {
+    const y = sorteio() * 2 - 1;
+    const a = sorteio() * Math.PI * 2;
+    const r = Math.sqrt(1 - y * y);
+    return { n: new Vector3(Math.cos(a) * r, y, Math.sin(a) * r), d: 0.62 + sorteio() * 0.3 };
+  });
+  const solta = new IcosahedronGeometry(1, detalhe);
   solta.deleteAttribute('uv');
   solta.deleteAttribute('normal');
   const g = mergeVertices(solta); // sem emendas, a luz corre lisa pela pedra
@@ -283,8 +295,10 @@ function geometriaDaPedra() {
   const v = new Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
-    const r = 0.8 + 0.22 * Math.sin(v.x * 3.1 + v.y * 2.3) + 0.16 * Math.sin(v.z * 5.3 - v.y * 4.1 + 1)
-      + 0.07 * Math.sin(v.x * 9 + v.z * 7 + v.y * 5);
+    // Mínimo suave das distâncias até os planos.
+    let soma = Math.exp(-16);
+    for (const { n, d } of cortes) if (n.dot(v) > 0.05) soma += Math.exp((-16 * d) / n.dot(v));
+    const r = 1.12 * (-Math.log(soma) / 16) + 0.05 * Math.sin(v.x * 3.1 + v.y * 2.3) + 0.025 * Math.sin(v.x * 9 + v.z * 7 + v.y * 5);
     p.setXYZ(i, v.x * r * 1.2, v.y * r * 0.75, v.z * r);
   }
   g.computeVertexNormals();
@@ -418,40 +432,32 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
     malha.receiveShadow = true;
     if (sombra) malha.customDepthMaterial = sombra;
     scene.add(malha);
-    malhas.push({ malha, alcance });
+    malhas.push({ malha, alcance, todas: grupo.length });
   }
   return malhas;
 }
 
 function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda }) {
   return criarMaterial(
-    { map, alphaTest, side: DoubleSide, alphaToCoverage: true },
-    { nome, vento, inclina, folhagem: atravessa, soNaBorda, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
+    { map, alphaTest, side: DoubleSide },
+    { nome, vento, inclina, folhagem: atravessa, soNaBorda, cor: 'gRugoso = .6;' + GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
   );
 }
 
-/** @returns {{malha:InstancedMesh, alcance:number}[]} alcance em vezes a vista da neblina */
-function montarFloresta(scene) {
+/** @returns {{malhas:{malha:InstancedMesh, alcance:number}[], capim:object[]}} alcance em vezes a vista da neblina */
+function montarFloresta(scene, texturas) {
   const lista = plantar();
   const malhas = [];
   const por = (...dados) => malhas.push(...espalharPecas(scene, ...dados));
-  const uCasca = { value: texturaDeCasca() };
+  const tronco = texturaDeCasca();
+  const uCasca = { value: tronco };
+  const uCascaRelevo = { value: relevoDaTextura(tronco, 0, { forca: 30, rugosidade: (h) => 0.95 - 0.2 * h, fresta: 2 }) };
   // Tronco, galhos e folhas têm a mesma altura e a mesma curva: entortam juntos.
   const arvoreInclina = { forca: 0.11, altura: 'max(position.y, 0.) * max(position.y, 0.)' };
   const baixoInclina = { forca: 0.75, altura: 'position.y * position.y' };
-  const casca = criarMaterial({}, { ...CASCA, inclina: arvoreInclina, uniforms: { uCasca } });
-  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, inclina: arvoreInclina, uniforms: { uCasca } });
-  const pedra = criarMaterial({}, {
-    ...CHAO, nome: 'pedra', uniforms: { uFolhas: { value: AR.uRuido.value } },
-    // A pedra usa a rocha das paredes, com musgo por cima.
-    cor: CHAO.cor.replace('float parede = 1. - smoothstep(.62, .84,', 'float parede = 1. - smoothstep(.8, 1.3,')
-      .replace('float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);', 'float trilha = 0.;') + /* glsl */ `
-      vec4 q1 = texture2D(uRuido, vMundo.xz * .31 + vMundo.y * .23);
-      vec4 q2 = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .47);
-      float fenda = smoothstep(-.03, .12, abs(q2.g - .47));
-      diffuseColor.rgb *= mix(.6, 1., fenda) * (.3 + q2.a * .9 + q1.b * .5);
-      gVariacao += (vec3(q1.r, q2.r, q1.b) + vec3(q2.b, q1.a, q2.g) - 1.) * .75;`,
-  });
+  const casca = criarMaterial({}, { ...CASCA, inclina: arvoreInclina, uniforms: { uCasca, uCascaRelevo } });
+  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, inclina: arvoreInclina, uniforms: { uCasca, uCascaRelevo } });
+  const pedra = criarMaterial({}, { ...PEDRA, uniforms: texturas });
   const ventoDaCopa = { forca: 0.0035, altura: 'max(position.y - .3, 0.) * 2.' };
   const ventoBaixo = { forca: 0.045, altura: 'position.y * position.y' };
   const ramo = texturaDeRamo();
@@ -471,13 +477,15 @@ function montarFloresta(scene) {
     folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.3, lado: 256, volume: 0.12 }),
     { sombra: criarSombraComVento(samambaia, ventoBaixo, 0.35), alcance: 0.8 },
   );
+  const antesDoCapim = malhas.length;
   por(
     lista.capim, geometriaDoTufo(),
     folhagem('capim', texturaDeCapim(), { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.1, lado: 256, volume: 0.2 }),
     { projeta: false, alcance: 0.55 },
   );
-  por(lista.pedras, geometriaDaPedra(), pedra);
-  return malhas;
+  const capim = malhas.slice(antesDoCapim);
+  por(lista.pedras, geometriaDaPedra(5), pedra);
+  return { malhas, capim };
 }
 
 function montarRaios(scene) {
@@ -515,15 +523,6 @@ function montarPolen(scene) {
   return { pontos, uniforms };
 }
 
-/** A mesma curva do ACES do Three.js, para a neblina dos outros módulos casar com a daqui. */
-function corNaTela(cor, exposicao, saida) {
-  const curva = (v) => {
-    const x = (v * exposicao) / 0.6;
-    return limitar((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081), 0, 1);
-  };
-  return saida.setRGB(curva(cor.r), curva(cor.g), curva(cor.b));
-}
-
 function balancoLigado() {
   try {
     return localStorage.getItem('horizonte.balanco') !== '0';
@@ -539,25 +538,32 @@ export function criarCena({ renderer }) {
   camera.position.set(centroDaTrilha(50), altura(50) + 1.65, 50);
   camera.rotation.set(0, Math.PI, 0);
 
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
+  renderer.toneMapping = NoToneMapping; // a curva é a última passada de pos.js
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
 
   AR.uRuido.value = texturaDeRuido();
-  const ceu = criarCeu({ scene });
-  scene.fog = new FogExp2(0x808080, 0.01); // só para os materiais dos outros módulos
+  const rocha = texturasDeRocha();
+  const folhas = texturaDeFolhas();
+  const texturas = {
+    uRocha: { value: rocha.cor }, uRochaRelevo: { value: rocha.relevo }, uFolhas: { value: folhas },
+    uFolhasRelevo: { value: relevoDaTextura(folhas, 3, { forca: 9, rugosidade: (h) => 0.95 - 0.2 * h, fresta: 1.2 }) },
+  };
+  const ceu = criarCeu({ scene, texturas });
 
   const chao = new Mesh(
     geometriaDoChao(),
-    criarMaterial({ vertexColors: true }, { ...CHAO, uniforms: { uFolhas: { value: texturaDeFolhas() } } }),
+    criarMaterial({ vertexColors: true }, { ...CHAO, uniforms: texturas }),
   );
   chao.receiveShadow = true;
   scene.add(chao);
-  const malhas = montarFloresta(scene);
+  scene.environmentIntensity = 1.7;
+  const { malhas, capim } = montarFloresta(scene, texturas);
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
-  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(), alturaEm: alturaVisual });
+  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), texturas, alturaEm: alturaVisual });
+  const ambiente = criarAmbiente({ renderer, scene, uniformes: ceu.uniformes });
+  const pos = criarPos({ renderer, scene, camera, luz: ceu.luz });
 
   // O tremor obedece à tecla B, a mesma do balanço da câmera, guardada por jogador.js.
   const menosMovimento = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -613,34 +619,60 @@ export function criarCena({ renderer }) {
     polen.uniforms.uEscala.value = tamanho.y;
 
     esconderLonge();
-
-    scene.fog.density = agora.densidade * 0.9;
-    corNaTela(AR.uNeblina.value, renderer.toneMappingExposure, scene.fog.color);
   }
 
   // Antes da primeira Visao, o vale já aparece atrás da tela de entrada.
   respirar(0, 1);
   ceu.seguir(camera);
+  ambiente.atualizar(0, 0, ceu.luzDoChao);
+
+  function ligarSombra(lado) {
+    ceu.sombra(lado);
+    renderer.shadowMap.needsUpdate = true;
+  }
 
   return {
     scene,
     camera,
+    /** Desenha o quadro, com todas as passadas. @param {number} dt */
+    desenhar(dt) {
+      uRaios.value = agora.raios * (pos.ligado.volume ? 0.7 : 1); // a luz no ar de verdade faz parte do trabalho
+      pos.luzNoAr.value = 0.24 * agora.raios;
+      pos.desenhar(dt);
+    },
+    /** Avisa que a câmera pulou: o quadro anterior não serve de base. */
+    cortar: pos.cortar,
+    /** Compila os materiais como serão usados, sem travar a página. */
+    compilar() {
+      renderer.setRenderTarget(pos.alvo);
+      const pronto = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(null);
+      return pronto;
+    },
     /** @param {number} dt @param {Visao} visao  chame depois de mover a câmera */
     atualizar(dt, visao) {
       ceu.atualizar(dt, visao);
+      ambiente.atualizar(dt, visao.estado.planetaMin, ceu.luzDoChao);
       tremer(dt);
       puxao.atualizar(dt, camera, AR.uAtracao.value);
       polen.uniforms.uFolga.value = Math.cos(raioDoBuraco(visao.estado.planetaMin) * 1.3);
       respirar(dt, visao.eu.fator);
       ceu.seguir(camera);
     },
-    /** @param {'alta'|'baixa'} nivel  baixa: sem sombra, metade do pólen e resolução a 75% */
-    qualidade(nivel) {
-      const alta = nivel !== 'baixa';
-      ceu.sombra(alta);
-      puxao.qualidade(alta);
-      polen.pontos.geometry.setDrawRange(0, alta ? POLENS : POLENS / 2);
-      renderer.setPixelRatio(devicePixelRatio * (alta ? 1 : 0.75));
+    /** @param {'baixa'|'media'|'alta'} nivel @param {{desfoque?:boolean}} opcoes  ver graficos.js */
+    qualidade(nivel, { desfoque = true } = {}) {
+      this.tecnicas({ ...NIVEIS[nivel], desfoque: desfoque && nivel !== 'baixa' });
+    },
+    /** Liga e desliga uma a uma, para medir. @param {Partial<import('./graficos.js').Tecnicas>} quais */
+    tecnicas({ sombra, capim: quanto, particulas, ...dasPassadas }) {
+      Object.assign(pos.ligado, dasPassadas);
+      if (sombra !== undefined) ligarSombra(sombra);
+      if (quanto !== undefined) for (const { malha, todas } of capim) malha.count = Math.ceil(todas * quanto);
+      if (particulas !== undefined) {
+        puxao.qualidade(particulas);
+        polen.pontos.geometry.setDrawRange(0, POLENS * particulas);
+      }
+      pos.cortar();
     },
   };
 }

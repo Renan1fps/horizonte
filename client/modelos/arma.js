@@ -1,7 +1,7 @@
 // A arma: uma lançadora curta de ferro, com a munição escrita na traseira. Serve à mão da própria pessoa,
 // desenhada bem junto da câmera, e à dos amigos.
 import {
-  AdditiveBlending, CanvasTexture, CapsuleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace,
+  AdditiveBlending, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace,
   ShaderMaterial, Vector3, Euler,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -199,7 +199,7 @@ function criarContador() {
   tela.height = 100;
   const textura = new CanvasTexture(tela);
   textura.colorSpace = SRGBColorSpace;
-  const malha = new Mesh(new PlaneGeometry(0.066, 0.045), new MeshBasicMaterial({ map: textura, fog: false, toneMapped: false }));
+  const malha = new Mesh(new PlaneGeometry(0.066, 0.045), new MeshBasicMaterial({ map: textura, fog: false, color: new Color(2, 2, 2) }));
   malha.position.set(0, 0.064, 0.0957);
   let antes = null;
   return {
@@ -276,6 +276,7 @@ export function criarArmaNaMao({ scene }) {
   const malha = new Mesh(geometria, tinta);
   malha.receiveShadow = true;
   malha.frustumCulled = false;
+  malha.userData.anda = true;
   const contador = criarContador();
   const clarao = criarClarao();
   const grupo = new Group();

@@ -6,6 +6,7 @@
 // 5 e aos 50 minutos. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
 // pausa. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -16,8 +17,8 @@ import WebSocket from 'ws';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const PORTA = 47390;
-const PORTA_DO_CHROME = 47391;
+const PORTA = Number(process.env.PORTA_FOTOS ?? 47390);
+const PORTA_DO_CHROME = PORTA + 1;
 const TEMPERATURA_MAXIMA = 80;
 const PAUSA_MS = 2500;
 const MEDIR_SEG = 3;
@@ -35,7 +36,7 @@ import { criarRitmo } from '/client/ritmo.js';
 import { CONFIG } from '/shared/config.js';
 import { altura, centroDaTrilha } from '/shared/terreno.js';
 
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 document.querySelector('#cena').append(renderer.domElement);
 const cena = criarCena({ renderer });
@@ -97,6 +98,8 @@ const amigo = (id, cor, z, dx) => ({
   camada: 'Mata', ritmo: 1, fator: 1, ar: 80, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 6,
   municao: 6, iscas: 2, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
 });
+
+const desenhar = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
 
 let entidades = null;
 let visao = null;
@@ -162,18 +165,24 @@ window.montar = (nome, min, comAmigos) => {
   if (!s.arma) camera.clearViewOffset();
   camera.updateProjectionMatrix();
   hud.atualizar(0.016, visao);
-  renderer.render(scene, camera);
+  cena.cortar?.();
+  for (let i = 0; i < (cena.desenhar ? 40 : 1); i++) desenhar(); // o antisserrilhado junta vários quadros
 };
 
 /** Chamadas com sombra; triângulos só da câmera, sem o passe de sombra. */
 window.contar = () => {
-  renderer.render(scene, camera);
-  const { calls } = renderer.info.render;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.render(scene, camera);
-  const { triangles } = renderer.info.render;
-  renderer.shadowMap.autoUpdate = true;
-  return { chamadas: calls, triangulos: triangles };
+  const { info } = renderer;
+  info.autoReset = false;
+  const contando = (sombra) => {
+    renderer.shadowMap.autoUpdate = sombra;
+    info.reset();
+    desenhar();
+    return { ...info.render };
+  };
+  const chamadas = contando(true).calls;
+  const triangulos = contando(false).triangles;
+  renderer.shadowMap.autoUpdate = info.autoReset = true;
+  return { chamadas, triangulos };
 };
 
 const meio = (lista, parte) => lista.toSorted((a, b) => a - b)[Math.min(lista.length - 1, Math.floor(lista.length * parte))];
@@ -187,9 +196,12 @@ window.medir = (seg) => new Promise((pronto) => {
   const ponto = new Uint8Array(4);
   const cpu = [];
   const total = [];
+  const placa = [];
+  const relogio = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const perguntas = [];
   const entre = [];
   let antes = null;
-  const desenhar = criarRitmo(60);
+  const naHora = criarRitmo(60);
   const fim = performance.now() + seg * 1000;
   let aquecer = 70;
   const quadro = (agora) => {
@@ -197,18 +209,30 @@ window.medir = (seg) => new Promise((pronto) => {
       pronto({
         quadros: entre.length, entreMeio: meio(entre, 0.5), entreP95: meio(entre, 0.95),
         cpuMedia: cpu.reduce((a, b) => a + b, 0) / cpu.length, totalMeio: meio(total, 0.5), totalP95: meio(total, 0.95),
+        placaMeio: meio(placa, 0.5) ?? null, placaP95: meio(placa, 0.95) ?? null,
       });
       return;
     }
     requestAnimationFrame(quadro);
-    if (!desenhar(agora)) return;
+    if (!naHora(agora)) return;
     const a = performance.now();
     cena.atualizar(1 / 60, visao);
     entidades.atualizar(1 / 60, visao);
-    renderer.render(scene, camera);
+    const pergunta = relogio && gl.createQuery();
+    if (pergunta) gl.beginQuery(relogio.TIME_ELAPSED_EXT, pergunta);
+    desenhar();
+    if (pergunta) {
+      gl.endQuery(relogio.TIME_ELAPSED_EXT);
+      perguntas.push(pergunta);
+    }
     const b = performance.now();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ponto);
     const c = performance.now();
+    while (perguntas.length && gl.getQueryParameter(perguntas[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = perguntas.shift();
+      if (aquecer <= 0 && !gl.getParameter(relogio.GPU_DISJOINT_EXT)) placa.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+    }
     if (aquecer-- > 0) { antes = agora; return; }
     cpu.push(b - a);
     total.push(c - a);
@@ -218,7 +242,8 @@ window.medir = (seg) => new Promise((pronto) => {
   requestAnimationFrame(quadro);
 });
 
-window.qualidade = (nivel) => cena.qualidade(nivel);
+window.qualidade = (nivel, opcoes) => cena.qualidade(nivel, opcoes);
+window.tecnicas = (quais) => cena.tecnicas?.(quais);
 window.placa = () => {
   const gl = renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -367,12 +392,29 @@ async function fotografar(pasta, cenas, { medir, baixa }) {
       console.table(medidas.map(({ cena, chamadas, triangulos, ...t }) => ({
         cena, chamadas, 'triângulos (mil)': Math.round(triangulos / 1000), quadros: t.quadros,
         'entre quadros (ms)': curto(t.entreMeio), 'p95 (ms)': curto(t.entreP95), 'CPU média (ms)': curto(t.cpuMedia),
-        'CPU + placa (ms)': curto(t.totalMeio), 'CPU + placa p95 (ms)': curto(t.totalP95),
+        'só a placa (ms)': curto(t.placaMeio), 'só a placa p95 (ms)': curto(t.placaP95), 'CPU + placa (ms)': curto(t.totalMeio), 'CPU + placa p95 (ms)': curto(t.totalP95),
       })));
       await writeFile(join(pasta, `medidas${baixa ? '-baixa' : ''}.json`), `${JSON.stringify(medidas, null, 2)}\n`);
     }
     console.log('console da página:', chrome.avisos.size ? [...chrome.avisos].join('\n') : 'limpo');
     console.log('placa, máxima lida:', maxima || 'sem leitura', '°C');
+  }
+}
+
+/** Um teste de cada vez neste computador: outras sessões leem e criam o mesmo arquivo. */
+const TRAVA = process.env.TRAVA_DE_TESTE;
+async function comTrava(acao) {
+  if (!TRAVA) return acao();
+  for (let i = 0; existsSync(TRAVA); i++) {
+    if (i === 0) console.log('esperando outro teste terminar');
+    if (i > 100) throw new Error(`Outro teste segura ${TRAVA}`);
+    await espera(5000);
+  }
+  writeFileSync(TRAVA, `${process.env.NOME_DO_TESTE ?? 'fotos.js'}\n`, { flag: 'wx' });
+  try {
+    return await acao();
+  } finally {
+    unlinkSync(TRAVA);
   }
 }
 
@@ -383,7 +425,7 @@ if (import.meta.filename === process.argv[1]) {
     console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--baixa]');
     process.exit(1);
   }
-  await fotografar(pasta, cenas?.split(',') ?? PADRAO, {
+  await comTrava(() => fotografar(pasta, cenas?.split(',') ?? PADRAO, {
     medir: argumentos.includes('--medir'), baixa: argumentos.includes('--baixa'),
-  });
+  }));
 }

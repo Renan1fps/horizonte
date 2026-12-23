@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
+import { CAMADA_LIVRE } from '../shaders/atmosfera.js';
 import { pecasDaArma } from './arma.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
 import {
@@ -116,6 +117,7 @@ function etiqueta() {
     map: textura, transparent: true, depthTest: false, fog: false, toneMapped: false,
   }));
   sprite.renderOrder = 40;
+  sprite.layers.set(CAMADA_LIVRE);
   let antes = '';
   return {
     sprite,

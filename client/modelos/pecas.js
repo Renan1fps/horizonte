@@ -122,7 +122,12 @@ const PINTURA = {
       c = mix(c, mix(tinta * .3, oxido, FERRUGEM), gasto * .75);
       // A tinta sai primeiro nas beiradas.
       gLiso = smoothstep(.42, .62, quina * .75 + (r2.g - .5) * .9) * (1. - gasto * .6);
-      c = mix(c, vec3(.36, .34, .31) * (.6 + .6 * r2.b), gLiso * .8);
+      c = mix(c, vec3(.42, .4, .37) * (.6 + .6 * r2.b), gLiso * .8);
+      // Tinta é um verniz sobre o ferro: só onde ela saiu aparece metal; a ferrugem não espelha nada.
+      gMetal = clamp(METAL * gLiso * 1.5, 0., .92);
+      gRugoso = mix(mix(.62, .5, METAL) + .22 * (r2.g - .5), .95, gasto * .8);
+      gRugoso = mix(gRugoso, .3 + .25 * r2.b, gLiso);
+      gFresta = 1. - .35 * gasto;
     } else if (gTipo < 1.5) {
       vec2 fio = vec2(vLocal.y + vLocal.x * .35, vLocal.z - vLocal.x * .5) * 1500.;
       vec2 fw = fwidth(fio);
@@ -130,11 +135,13 @@ const PINTURA = {
       c = tinta * (.5 + .75 * r2.a) * (1. + .22 * trama);
       c = mix(c, tinta * vec3(.42, .34, .27), smoothstep(.5, .7, r.g) * .7); // sujo
       gLiso = 0.;
+      gRugoso = .96;
     } else {
       float vinco = 1. - abs(r2.g * 2. - 1.);
       c = tinta * (.45 + .7 * r2.a) * (1. - .45 * pow(vinco, 6.));
       c = mix(c, tinta * 1.9 + .02, smoothstep(.5, .72, r.g * .6 + r2.b * .4) * .45);
       gLiso = .25;
+      gRugoso = .52 + .3 * r2.a;
     }
     diffuseColor.rgb = gLuz > 0. ? tinta / forte : c;
   `,
@@ -142,8 +149,6 @@ const PINTURA = {
     vec3 olhar = normalize(vMundo - cameraPosition);
     vec3 n = inverseTransformDirection(normal, viewMatrix);
     float f = pow(1. - saturate(-dot(olhar, n)), 3.);
-    float metalico = gTipo < .5 ? METAL * (1. + gLiso * 2.5) : gTipo < 1.5 ? .12 : .35;
-    outgoingLight += corDoAr(reflect(olhar, n)) * (.03 + f * .35) * metalico;
     outgoingLight += diffuseColor.rgb * uNeblina * CLARO;
     if (gLuz > 0.) outgoingLight = diffuseColor.rgb * gLuz;
   `,
@@ -153,14 +158,15 @@ const PINTURA = {
  *  são GLSL somado ao da pintura; `relevo` é a altura das falhas da tinta, em metros,
  *  e `corroi` espalha a ferrugem. */
 export function criarTinta(nome, {
-  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0, corroi = 0,
+  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0.004 / detalhe, corroi = 0,
 } = {}) {
   return criarMaterial({ vertexColors: true, side: lados ? DoubleSide : 0 }, {
     nome: `tinta-${nome}`,
     funcoes: PINTURA.funcoes.replace('DETALHE', detalhe.toFixed(2)) + funcoes,
-    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)).replace('CORROI', corroi.toFixed(3)),
+    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)).replace('CORROI', corroi.toFixed(3))
+      .replaceAll('METAL', metal.toFixed(2)),
     normal: relevo ? `if (gLuz <= 0.) normal = comSaliencia(-vViewPosition, normal, ${relevo.toFixed(5)});` : '',
-    brilho: PINTURA.brilho.replace('METAL', metal.toFixed(2)).replace('CLARO', claro.toFixed(2)) + brilho,
+    brilho: PINTURA.brilho.replace('CLARO', claro.toFixed(2)) + brilho,
     neblina,
     uniforms,
   });
@@ -173,6 +179,7 @@ export function criarCorpo(geometria, material, quantosOssos, raio) {
   malha.add(...ossos);
   malha.bind(new Skeleton(ossos, ossos.map(() => new Matrix4())), new Matrix4());
   malha.boundingSphere = new Sphere(new Vector3(), raio);
+  malha.userData.anda = true; // pos.js mede a velocidade dela na tela
   malha.castShadow = true;
   malha.receiveShadow = true;
   return { malha, ossos };

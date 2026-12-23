@@ -71,6 +71,15 @@
 .tela :focus-visible { outline: 3px solid #ffe2b5; outline-offset: 3px; }
 .tela p:focus { outline: none; }
 
+.tela .graficos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1.1em; margin: 0; padding: 0; border: 0; font-size: 0.9em; }
+.tela .graficos legend { float: left; padding: 0; margin-right: 0.4em; font-weight: 600; color: var(--ambar); }
+.tela .graficos label { display: inline-flex; align-items: center; gap: 0.4em; cursor: pointer; }
+.tela .graficos input { min-width: 0; width: 1.1em; height: 1.1em; margin: 0; accent-color: var(--ambar); cursor: pointer; }
+.tela .graficos label:has(:disabled) { color: var(--fraco); cursor: default; }
+.tela .graficos small { flex-basis: 100%; }
+.tela-entrada .graficos { margin-top: 1.4em; }
+.tela-base header .graficos { margin-left: auto; max-width: 27em; }
+
 /* Entrada: disco menor, para a borda acesa não cruzar a lista de teclas */
 .tela-entrada::before { top: -38vh; right: -14vh; width: 64vh; }
 .tela-entrada .miolo { display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(40px, 7vw, 140px); align-items: end; }
