@@ -72,13 +72,17 @@ test('4 jogadores, máquina e 40 itens por 100 quadros, e nada sobra na cena', (
   }
   // Ninguém no estado, nada no mundo: só os lugares fixos e a máquina ficam.
   const cheia = scene.children.length;
+  const objetosAVista = () => scene.children.filter((o) => o.isInstancedMesh && o.visible).length;
+  const aVista = objetosAVista();
   visao.estado.jogadores = [];
   visao.estado.nucleo.portador = null;
   visao.estado.iscas = [];
   visao.estado.sifoes = [];
   visao.mundo = { versao: 2, itens: [], capsulas: [], recargasDaNave: 0 };
   entidades.atualizar(1 / 60, visao);
-  assert.equal(cheia - scene.children.length, 3 * 2 + 4 + 1, 'corpo e contorno de 3 amigos, 4 tipos de objeto e o sifão');
+  assert.equal(cheia - scene.children.length, 3 * 2 + 1, 'corpo e contorno de 3 amigos e o sifão');
+  // Os 4 tipos de objeto ficam prontos para voltar, mas escondidos.
+  assert.equal(aVista - objetosAVista(), 4);
   entidades.destruir();
   assert.equal(scene.children.length, 0);
 });

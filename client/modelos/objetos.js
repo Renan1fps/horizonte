@@ -159,21 +159,27 @@ export function criarObjetos({ scene }) {
     tipo.malha = null;
   }
 
+  /** Mesmo sem nenhum no chão a malha existe, escondida: cena.js prepara o material dela antes do primeiro quadro. */
+  function criarMalha(tipo, cabem) {
+    tirar(tipo);
+    tipo.malha = new InstancedMesh(tipo.geometria, tipo.material, cabem);
+    tipo.malha.castShadow = tipo.malha.receiveShadow = true;
+    tipo.malha.visible = false;
+    scene.add(tipo.malha);
+  }
+  for (const tipo of Object.values(tipos)) criarMalha(tipo, 4);
+
   function mostrar(nome, lista) {
     const tipo = tipos[nome];
     const chave = lista.map(({ id, x, z }) => `${id}:${x}:${z}`).join();
     if (chave === tipo.chave) return false;
     tipo.chave = chave;
     if (lista.length === 0) {
-      tirar(tipo);
+      tipo.malha.visible = false;
       return true;
     }
-    if (!tipo.malha || tipo.malha.instanceMatrix.count < lista.length) {
-      tirar(tipo);
-      tipo.malha = new InstancedMesh(tipo.geometria, tipo.material, lista.length + 4);
-      tipo.malha.castShadow = tipo.malha.receiveShadow = true;
-      scene.add(tipo.malha);
-    }
+    if (tipo.malha.instanceMatrix.count < lista.length) criarMalha(tipo, lista.length + 4);
+    tipo.malha.visible = true;
     lista.forEach(({ x, z }, i) => {
       giro.setFromAxisAngle(EIXO, x * 7.3 + z * 3.1);
       tipo.malha.setMatrixAt(i, matriz.compose(lugar.set(x, altura(z), z), giro, UM));
