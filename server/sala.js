@@ -1,15 +1,235 @@
-// ESQUELETO: a sala é da T03. Aqui só o formato de retorno.
+// A sala única: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
+import { randomInt, randomUUID } from 'node:crypto';
+import { CONFIG } from '../shared/config.js';
+import { validarEquipamento } from '../shared/economia.js';
 
-/** @param {{criarPartida: Function, aoTerminar: Function}} opcoes */
+const LIMITE_DO_NOME = 16;
+const POSTURAS = new Set(['pe', 'agachado', 'correndo']);
+
+const finitos = (...valores) => valores.every(Number.isFinite);
+
+function limparNome(nome) {
+  if (typeof nome !== 'string') return '';
+  const limpo = nome.replace(/\p{C}/gu, '').trim();
+  return Array.from(limpo).slice(0, LIMITE_DO_NOME).join('');
+}
+
+/** @param {{criarPartida: Function, aoTerminar: (resultado:object, resumo:object) => void}} opcoes */
 export function criarSala({ criarPartida, aoTerminar }) {
+  // Cada pessoa: { id, token, nome, cor, pronto, equipamento, conexao, foraSeg, fimPendente }.
+  // conexao é null enquanto ela está desconectada.
+  const pessoas = new Map();
+  let partida = null;
+  let inicio = null; // { partidaId, semente }
+  let versaoDoMundo = null;
+
+  const conectadas = () => [...pessoas.values()].filter((p) => p.conexao);
+
+  function transmitir(msg) {
+    for (const p of conectadas()) p.conexao.enviar(msg);
+  }
+
+  function avisarSala() {
+    transmitir({
+      tipo: 'sala',
+      jogadores: [...pessoas.values()].map(({ id, nome, cor, pronto, conexao }) => ({
+        id, nome, cor, pronto, conectado: conexao !== null,
+      })),
+      fase: partida ? 'expedicao' : 'base',
+    });
+  }
+
+  function enviarExpedicao(conexao) {
+    conexao.enviar({ tipo: 'comecou', ...inicio });
+    conexao.enviar({ tipo: 'mundo', ...partida.mundo() });
+    conexao.enviar({ tipo: 'estado', ...partida.estado() });
+  }
+
+  function comecarSeProntos() {
+    const grupo = conectadas();
+    if (partida || grupo.length === 0 || !grupo.every((p) => p.pronto)) return;
+
+    // Quem caiu antes do começo não vai junto.
+    for (const p of pessoas.values()) if (!p.conexao) pessoas.delete(p.id);
+
+    inicio = { partidaId: randomUUID(), semente: randomInt(2 ** 31) };
+    partida = criarPartida({
+      ...inicio,
+      jogadores: grupo.map(({ id, nome, cor, equipamento }) => ({ id, nome, cor, equipamento })),
+    });
+    versaoDoMundo = partida.mundo().versao;
+    avisarSala();
+    for (const p of grupo) enviarExpedicao(p.conexao);
+  }
+
+  function terminar(resultado) {
+    const resumo = partida.resumo();
+    partida = null;
+    inicio = null;
+    for (const p of pessoas.values()) {
+      p.pronto = false;
+      if (p.conexao) p.conexao.enviar({ tipo: 'fim', ...resultado });
+      else p.fimPendente = resultado;
+    }
+    avisarSala();
+    aoTerminar(resultado, resumo);
+  }
+
+  function reconectar(pessoa, conexao) {
+    const anterior = pessoa.conexao;
+    if (anterior) {
+      anterior.pessoa = null;
+      anterior.encerrar();
+    }
+    pessoa.conexao = conexao;
+    pessoa.foraSeg = 0;
+    conexao.pessoa = pessoa;
+    if (partida && !anterior) partida.voltar(pessoa.id);
+
+    conexao.enviar({ tipo: 'bemvindo', id: pessoa.id, token: pessoa.token });
+    // O resultado vai antes da sala, como em terminar(): o perfil precisa dele antes de ver a base.
+    if (pessoa.fimPendente) {
+      conexao.enviar({ tipo: 'fim', ...pessoa.fimPendente });
+      pessoa.fimPendente = null;
+    }
+    avisarSala();
+    if (partida) enviarExpedicao(conexao);
+  }
+
+  function entrar(conexao, { nome, token }) {
+    if (conexao.pessoa) return;
+
+    const conhecida =
+      typeof token === 'string' && [...pessoas.values()].find((p) => p.token === token);
+    if (conhecida) {
+      reconectar(conhecida, conexao);
+      return;
+    }
+    if (partida) {
+      conexao.enviar({ tipo: 'recusado', motivo: 'em-andamento' });
+      return;
+    }
+    if (pessoas.size >= CONFIG.maxJogadores) {
+      // Na base, quem está desconectado cede a vaga.
+      const vaga = [...pessoas.values()].find((p) => !p.conexao);
+      if (!vaga) {
+        conexao.enviar({ tipo: 'recusado', motivo: 'cheia' });
+        return;
+      }
+      pessoas.delete(vaga.id);
+    }
+
+    const cores = new Set([...pessoas.values()].map((p) => p.cor));
+    let cor = 0;
+    while (cores.has(cor)) cor++;
+    const pessoa = {
+      id: randomUUID(),
+      token: randomUUID(),
+      nome: limparNome(nome) || `Jogador ${cor + 1}`,
+      cor,
+      pronto: false,
+      equipamento: null,
+      conexao,
+      foraSeg: 0,
+      fimPendente: null,
+    };
+    pessoas.set(pessoa.id, pessoa);
+    conexao.pessoa = pessoa;
+    conexao.enviar({ tipo: 'bemvindo', id: pessoa.id, token: pessoa.token });
+    avisarSala();
+  }
+
+  function naExpedicao({ id, conexao }, msg) {
+    switch (msg.tipo) {
+      case 'mover': {
+        const { x, z, rotY, rotX, postura } = msg;
+        if (!finitos(x, z, rotY, rotX) || !POSTURAS.has(postura)) return;
+        const correcao = partida.mover(id, { x, z, rotY, rotX, postura });
+        if (correcao) conexao.enviar({ tipo: 'corrigir', x: correcao.x, z: correcao.z });
+        return;
+      }
+      case 'interagir':
+        if (typeof msg.segurando === 'boolean') partida.interagir(id, msg.segurando);
+        return;
+      case 'atirar':
+      case 'lancarIsca': {
+        const { rotY, rotX } = msg;
+        if (finitos(rotY, rotX)) partida[msg.tipo](id, { rotY, rotX });
+        return;
+      }
+      case 'largar':
+      case 'acenar':
+        partida[msg.tipo](id);
+        return;
+      case 'depurar':
+        if (process.env.DEBUG_JOGO === '1' && typeof msg.cmd === 'string') {
+          partida.depurar(msg.cmd, msg.arg);
+        }
+    }
+  }
+
   return {
-    /** @param {Function} enviar */
-    conectar(enviar) {
+    /**
+     * @param {(msg: object) => void} enviar
+     * @param {() => void} [encerrar] chamado quando outra conexão assume o mesmo token
+     */
+    conectar(enviar, encerrar = () => {}) {
+      const conexao = { enviar, encerrar, pessoa: null };
       return {
-        receber(msg) {},
-        fechar() {},
+        /** @param {unknown} msg já lida do JSON, mas ainda não confiável */
+        receber(msg) {
+          if (msg === null || typeof msg !== 'object') return;
+          if (msg.tipo === 'ping') {
+            if (finitos(msg.t)) enviar({ tipo: 'pong', t: msg.t });
+          } else if (msg.tipo === 'entrar') {
+            entrar(conexao, msg);
+          } else if (!conexao.pessoa) {
+            // Só quem entrou pode mandar o resto.
+          } else if (partida) {
+            naExpedicao(conexao.pessoa, msg);
+          } else if (msg.tipo === 'pronto') {
+            conexao.pessoa.equipamento = validarEquipamento(msg.equipamento);
+            conexao.pessoa.pronto = true;
+            avisarSala();
+            comecarSeProntos();
+          }
+        },
+        fechar() {
+          const { pessoa } = conexao;
+          if (!pessoa) return;
+          conexao.pessoa = null;
+          pessoa.conexao = null;
+          pessoa.pronto = false;
+          if (partida) partida.ausentar(pessoa.id);
+          avisarSala();
+          comecarSeProntos();
+        },
       };
     },
-    passo(dt) {},
+
+    passo(dt) {
+      let alguemSaiu = false;
+      for (const p of pessoas.values()) {
+        if (p.conexao) continue;
+        p.foraSeg += dt;
+        if (p.foraSeg > CONFIG.ausenteSeg) {
+          pessoas.delete(p.id); // o token deixa de valer; a morte é da partida
+          alguemSaiu = true;
+        }
+      }
+      if (alguemSaiu) avisarSala();
+      if (!partida) return;
+
+      partida.passo(dt);
+      for (const evento of partida.drenarEventos()) transmitir({ tipo: 'evento', ...evento });
+      const mundo = partida.mundo();
+      if (mundo.versao !== versaoDoMundo) {
+        versaoDoMundo = mundo.versao;
+        transmitir({ tipo: 'mundo', ...mundo });
+      }
+      transmitir({ tipo: 'estado', ...partida.estado() });
+      const resultado = partida.resultado();
+      if (resultado) terminar(resultado);
+    },
   };
 }
