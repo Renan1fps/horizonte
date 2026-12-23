@@ -72,7 +72,9 @@ export const GLSL_PUXAR = /* glsl */ `
       float acima = clamp(w.y - alturaDoVale(w.z), 0., 3.);
       // A arma cede pela ponta do cano; o resto, pelo alto, com os pés no chão.
       float cede = tipo < 1.5 ? .045 * acima * acima + .04 * acima : tipo < 2.5 ? .075 * pow(smoothstep(.05, -.62, p.z), 2.) : .07 + acima * .55;
-      float fio = tipo > 1.5 && tipo < 2.5 ? 1. : .7 + .6 * sorteDoPonto(floor(p * 9.));
+      float fio = tipo > 1.5 && tipo < 2.5 ? 1. : mix(1. + .25 * sin(p.x * 6. + p.z * 5.), .7 + .6 * sorteDoPonto(floor(p * 9.)), smoothstep(0., .15, uEngole));
+      // Colado aos olhos, como no banco da nave, ele só treme: esticado, taparia a porta.
+      if (tipo < 1.5) cede *= mix(smoothstep(1.2, 3.5, distance(base, cameraPosition)), 1., smoothstep(0., .15, uEngole));
       float forca = uDesfaz * uDesfaz + 1.5 * uEngole;
       vec3 rumo = normalize(uBuraco + vec3(0., .35, 0.));
       onde += rumo * cede * fio * forca;
