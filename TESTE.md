@@ -52,9 +52,11 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | A isca não ajuda | `isca.duracaoSeg` | de 8 para 11 |
 | Atirar não vale a pena | `arma.atordoarSeg` | de 4 para 6 |
 | A matraca é forte ou fraca demais | `armas.matraca.dano.maquina` | de 0,2 para 0,15, ou para 0,25 |
+| A agulha resolve tudo | `armas.agulha.municao` | de 4 para 3 |
+| Os sifões estão sempre no mesmo lugar | `sifao.mudaDeNinho` e `sifao.emBando` | aumentar 0,1 |
 | A máquina morre fácil demais | `maquina.vida`, o valor do tamanho do grupo | aumentar 2 |
 | Matar a máquina parece impossível | `maquina.vida`, o mesmo valor | diminuir 2 |
-| Os sifões enchem a paciência | `sifao.renasceSeg` | de 45 para 90 |
+| Os sifões enchem a paciência | `sifao.vivos`, os dois números do tamanho do grupo | diminuir 1 em cada |
 | Ninguém nota os sifões | `sifao.arPorSeg` | de 2,5 para 4 |
 | No fim, o buraco negro puxa pouco ou demais | `puxada.velocidade` | de 0,6 para até 1, ou para 0,3 |
 | O ar acaba antes de decidir algo | `ar.gastoPorMin` | de 5 para 4 |

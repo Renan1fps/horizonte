@@ -10,6 +10,7 @@ const TIPOS = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.webp': 'image/webp',
+  '.wav': 'audio/wav',
 };
 const COMPRIME = new Set(['.html', '.js', '.css']); // o WebP já vem comprimido
 

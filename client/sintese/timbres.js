@@ -95,10 +95,14 @@ export const passo = (camada, postura) => ({
   },
 });
 
-/** O estampido, já calculado em disparo.js. `atraso`: o som viaja a 340 m/s. */
-export const tiro = (dados, { dura, atraso = 0 }) => ({
-  dura: dura * 1.05 + atraso,
-  montar: (voz) => voz.ligar(voz.amostra(dados, { em: atraso, velocidade: 0.97 + Math.random() * 0.06 })),
+/** O estampido, gravado ou calculado. `longe`, em metros: chega depois, a 340 m/s, e o ar come o agudo. */
+export const tiro = (dados, { dura, longe = 0 }) => ({
+  dura: dura * 1.05 + longe / 340,
+  montar(voz) {
+    const som = voz.amostra(dados, { em: longe / 340, velocidade: 0.97 + Math.random() * 0.06 });
+    if (longe < 8) voz.ligar(som);
+    else voz.ligar(som, voz.filtro('lowpass', 900 + 13000 * Math.exp(-longe / 45), 0.5));
+  },
 });
 
 /** O que só quem atira ouve: o ferrolho que volta e a cápsula vazia. */

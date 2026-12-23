@@ -338,6 +338,10 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       if (nome === 'monstroMorreu') {
         aviso(dados.tipo === 'maquina' ? 'A máquina caiu e não levanta mais. Outra vem de longe.' : 'Um sifão a menos.', 3);
       }
+      if (nome === 'nucleoSolto') {
+        const quem = estado.jogadores.find((j) => j.id === autor)?.nome;
+        aviso(`${autor === meuId || !quem ? 'Você tirou' : `${quem} tirou`} o Núcleo. O tempo acelerou: a Maré chega mais cedo.`, 6);
+      }
       if (nome === 'sifaoSuga' && autor === meuId) avisarUmaVez('sifao', 'Um sifão suga o seu ar. Atire nele ou corra.');
       if (nome === 'mudouCamada' && autor !== meuId && eu.estado === 'ativo') {
         avisarUmaVez('camada', 'O tempo dele não é o seu.');

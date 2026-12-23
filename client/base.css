@@ -104,10 +104,12 @@
 /* Base */
 .tela-base .miolo {
   display: grid;
-  grid-template: 'topo topo' auto 'armas grupo' auto 'melhorias grupo' auto 'extras partir' auto / 1.7fr 1fr;
+  grid-template: 'topo topo' auto 'missao missao' auto 'armas grupo' auto 'melhorias grupo' auto 'extras partir' auto / 1.7fr 1fr;
   gap: clamp(20px, 3.2vh, 40px) clamp(32px, 4vw, 80px);
 }
 .tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }
+.tela-base .missao { grid-area: missao; max-width: 62em; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
+.tela-base .missao strong { color: var(--ambar); }
 .tela-base .saldo { font-size: 1.3em; }
 .tela-base .saldo strong { font-size: 1.6em; color: var(--ambar); }
 .tela-base .armas { grid-area: armas; min-width: 0; margin: 0; padding: 0; border: 0; }

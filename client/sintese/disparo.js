@@ -1,5 +1,6 @@
 // O estampido de cada arma, calculado amostra por amostra: a onda de choque, o corpo saturado, as primeiras
-// reflexões nos troncos e a cauda que volta das encostas. Nada é gravado: tudo sai destas contas.
+// reflexões nos troncos e a cauda que volta das encostas. Dá corpo às gravações de client/audio (ver
+// ferramentas/tiros.js) e fica no lugar delas quando não carregam.
 
 /**
  * choque: ms da onda de pressão; quanto maior, mais grave e pesado. estalo e corpo: quanto de agudo e de médio.
@@ -18,10 +19,10 @@ const ENCOSTAS = [[0.17, 1], [0.36, 0.7], [0.63, 0.5], [1.05, 0.36], [1.6, 0.22]
 /**
  * @param {keyof typeof DISPAROS} arma
  * @param {number} taxa  amostras por segundo
- * @param {{longe?: boolean, sorteio?: () => number}} [opcoes]  longe: o ar já comeu o agudo e o eco chega junto
+ * @param {{sorteio?: () => number}} [opcoes]
  * @returns {Float32Array} de -1 a 1
  */
-export function calcularDisparo(arma, taxa, { longe = false, sorteio = Math.random } = {}) {
+export function calcularDisparo(arma, taxa, { sorteio = Math.random } = {}) {
   const { choque, estalo, corpo, soco: [de, para, dura], satura, cauda, some, dura: total } = DISPAROS[arma];
   const n = Math.max(1, Math.round(total * taxa));
   const seco = new Float32Array(n);
@@ -51,19 +52,12 @@ export function calcularDisparo(arma, taxa, { longe = false, sorteio = Math.rand
   }
 
   const saida = new Float32Array(n);
-  // Longe, o agudo se perde no caminho.
-  let [v, w] = [0, 0];
-  const ar = passa(longe ? 900 : 16000);
-  for (let i = 0; i < fimDoSeco; i++) {
-    v += ar * (seco[i] - v);
-    w += ar * (v - w);
-    saida[i] = longe ? w * 0.8 : seco[i];
-  }
+  saida.set(seco);
   // As primeiras reflexões, juntas demais para se ouvir uma a uma: chão e troncos em volta.
   for (let k = 0; k < 14; k++) {
     const atraso = Math.round((0.007 + 0.1 * ((k + sorteio()) / 14) ** 1.4) * taxa);
-    const forca = (longe ? 0.3 : 0.17) * Math.exp(-k / 6) * (sorteio() < 0.5 ? -1 : 1);
-    const a = passa((longe ? 700 : 3200) * Math.exp(-k / 9));
+    const forca = 0.17 * Math.exp(-k / 6) * (sorteio() < 0.5 ? -1 : 1);
+    const a = passa(3200 * Math.exp(-k / 9));
     let f = 0;
     for (let i = atraso; i < n && i - atraso < fimDoSeco; i++) {
       f += a * (seco[i - atraso] - f);
@@ -74,10 +68,10 @@ export function calcularDisparo(arma, taxa, { longe = false, sorteio = Math.rand
   const ecos = ENCOSTAS.map(([em, forca]) => [em * (0.9 + sorteio() * 0.2), forca]);
   let [c1, c2, c3] = [0, 0, 0];
   const grave = passa(45);
-  const forcaDaCauda = cauda * (longe ? 1.7 : 1) * 3;
+  const forcaDaCauda = cauda * 3;
   for (let i = 0; i < n; i++) {
     const t = i / taxa;
-    const a = passa((longe ? 160 : 230) + (longe ? 600 : 1900) * Math.exp(-t / (some * 0.35)));
+    const a = passa(230 + 1900 * Math.exp(-t / (some * 0.35)));
     c1 += a * (ruido() - c1);
     c2 += a * (c1 - c2);
     c3 += grave * (c2 - c3); // tira o que só empurraria o alto-falante

@@ -798,6 +798,9 @@ export function criarPartida(
   /** Quanto os bichos já perderam o chão, de 0 a 1. */
   const solto = () => Math.min(1, Math.max(0, 1 - (CONFIG.mareMin - planetaMin) / SOLTOS.minutos));
 
+  /** Metros deste passo. Seguem o relógio do planeta: o total é o mesmo em qualquer camada. */
+  const arrasto = (dt) => (SOLTOS.leva * 2 * solto() * (dt / 60) * ritmo) / SOLTOS.minutos;
+
   function ferirMaquina(autor, dano) {
     vidaDaMaquina -= dano;
     // Só o peso de um acerto inteiro a abala: uma bala leve sozinha não.
@@ -944,7 +947,7 @@ export function criarPartida(
 
   function passoDosSifoes(dt) {
     if (solto() > 0) {
-      for (const { bicho } of sifoes) bicho.arrastar(dt, solto());
+      for (const { bicho } of sifoes) bicho.arrastar(dt, solto(), arrasto(dt));
       return;
     }
     const aoAlcance = jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && !j.naNave);
@@ -961,7 +964,7 @@ export function criarPartida(
   function passoDaMaquina(dt) {
     if (maquinaVoltaEm !== null) return [];
     if (solto() > 0) {
-      maquina.arrastar?.(dt, solto());
+      maquina.arrastar?.(dt, solto(), arrasto(dt));
       return [];
     }
     const visiveis = jogadores

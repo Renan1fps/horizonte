@@ -25,10 +25,11 @@ O link público pode estar numa versão mais antiga que a desta pasta.
 | `E` | interagir; algumas ações pedem para segurar |
 | `G` | largar o Núcleo, sair do guincho ou da nave |
 | `I` | abrir a mochila e largar itens |
-| `R` | respirar uma cápsula de ar da mochila |
+| `R` | recarregar a arma |
+| `V` | respirar uma cápsula de ar da mochila |
 | `F` | guardar ou sacar a arma; sem ela, anda mais rápido |
 | Botão esquerdo | atirar |
-| Botão esquerdo, segurado | com a matraca, repete a rajada |
+| Botão esquerdo, segurado | com a matraca, atira sem parar até o pente acabar |
 | Botão direito | segurar para mirar: o tiro vai reto e a pessoa anda devagar |
 | T | pôr a isca na mão, com o arco à vista; o botão esquerdo lança e T guarda |
 | `Q` | acenar |
@@ -118,7 +119,7 @@ Os do link público ficam no servidor de lá e somem a cada publicação.
 
 ## Armas
 
-Na base, cada um escolhe a sua, sem custo: a **lançadora**, de 8 tiros pesados, ou a **matraca**, automática, com 50 balas em rajadas de 5. A matraca mata um sifão numa rajada e atira segurando o botão, mas fere menos por bala, espalha mais e se ouve de mais longe. Os números das duas estão em `armas`, em `shared/config.js`. Para medir com robôs: `node ferramentas/robos.js <nome> --arma matraca`.
+Na base, cada um escolhe a sua, sem custo: a **lançadora**, de 8 tiros pesados em pentes de 4; a **matraca**, automática, com 50 balas em pentes de 10; ou a **agulha**, de precisão e com luneta, com 4 balas em pentes de 2, em que duas matam a máquina e uma mata um sifão, em qualquer tamanho de grupo. O pente vazio troca sozinho, e `R` troca antes. Os números das três estão em `armas`, em `shared/config.js`. Para medir com robôs: `node ferramentas/robos.js <nome> --arma matraca`.
 
 ## Gráficos
 

@@ -12,6 +12,7 @@ export function criarVozes(ctx, saida) {
   const buffers = new Map(); // amostras já copiadas para o navegador
 
   function emBuffer(dados) {
+    if (!(dados instanceof Float32Array)) return dados; // gravação que o navegador já abriu
     if (!buffers.has(dados)) {
       const buffer = ctx.createBuffer(1, dados.length, ctx.sampleRate);
       buffer.getChannelData(0).set(dados);
@@ -79,7 +80,7 @@ export function criarVozes(ctx, saida) {
           r.start(t, Math.random() * 1.5);
           return r;
         },
-        /** Um som já calculado, uma vez, a partir de `em`. */
+        /** Um som pronto, gravado ou calculado, uma vez, a partir de `em`. */
         amostra(dados, { em = 0, velocidade = 1 } = {}) {
           const a = guardar(ctx.createBufferSource());
           a.buffer = emBuffer(dados);
