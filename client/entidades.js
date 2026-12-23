@@ -51,6 +51,7 @@ export function criarEntidades({ scene }) {
     caiu(e) {
       if (e.dados?.motivo === 'maquina') maquina.atacar(e);
     },
+    maquinaOuviu: () => maquina.ouvir(),
     atordoada: (e) => efeitos.choque(noChao(e, 1), 40),
     isca: (e) => efeitos.isca(noChao(e, 0)),
     aceno(e) {

@@ -35,7 +35,7 @@ class Elemento {
 }
 globalThis.document = { createElement: (tag) => new Elemento(tag) };
 
-const { criarHud, lerAmigo, lerAr, lerMare, lerQueda, valorCarregado } = await import('../client/hud.js');
+const { criarHud, lerAmigo, lerAr, lerMare, lerCabine, lerOuviu, lerQueda, valorCarregado } = await import('../client/hud.js');
 
 const jogador = (id, extra = {}) => ({
   id, nome: id.toUpperCase(), cor: 0, x: 0, z: 200, rotY: 0, rotX: 0, postura: 'pe', camada: 'Mata',
@@ -162,4 +162,15 @@ test('caído, morto, motor e conexão aparecem', () => {
   hud.conexao('reconectando', 0);
   hud.atualizar(0.1, visao());
   assert.match(raiz.tudo(), /Reconectando/);
+});
+
+test('o que a máquina ouviu e o que a cabine faz viram texto', () => {
+  const eu = jogador('a', { x: 0, z: 200 });
+  const grupo = [eu, { ...jogador('b'), nome: 'Lia' }];
+  const evento = (som, autor) => ({ nome: 'maquinaOuviu', x: 0, z: 281, autor, dados: { som } });
+  assert.equal(lerOuviu(evento('tiro', 'a'), 'a', eu, grupo), 'A máquina ouviu seu tiro, a 80 m de você.');
+  assert.equal(lerOuviu(evento('isca', 'b'), 'a', eu, grupo), 'A máquina ouviu a isca de Lia, a 80 m de você.');
+  assert.equal(lerOuviu(evento('motor'), 'a', eu, grupo), '');
+  assert.match(lerCabine({ destino: 1 }), /Descendo/);
+  assert.match(lerCabine({ destino: null }), /parou/);
 });

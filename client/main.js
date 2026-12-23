@@ -421,7 +421,7 @@ function fotografar(qual, minuto) {
     estado: {
       seq: 0, tSeg: 0, planetaMin: minuto, ritmo: 1, motorRestaSeg: null, jogadores: [eu], iscas: [],
       maquina: maquina ?? { x: 0, z: 0, rotY: 0, estado: 'vagar' },
-      guincho: { pos: 0, operador: null, passageiros: [] },
+      guincho: { pos: 0, operador: null, passageiros: [], destino: null },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
     },
   };

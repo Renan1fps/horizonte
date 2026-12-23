@@ -27,6 +27,8 @@ const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
 const AVISOS_DA_MARE_MIN = [10, 3]; // minutos do planeta que faltam
 const CAPSULAS_POR_CAMADA = { Crista: 1, Fundo: 2 }; // o resto fica na Mata
+const AVISO_DE_SOM_SEG = 5; // sem ouvir esse barulho por este tempo, o próximo avisa de novo
+
 /** Até onde se ouve um passo. `quantos` é o tamanho do grupo na partida, que não muda até o fim. */
 const ruidoDaPostura = (quantos) => ({
   agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo,
@@ -110,7 +112,12 @@ export function criarPartida(
 
   const nucleo = { x: NUCLEO.x, z: NUCLEO.z, ativo: false, portador: null, tiradoEm: null };
   // ponta: a última em que parou. passageiros: só durante a viagem.
-  const guincho = { pos: 0, ponta: 0, operador: null, passageiros: [], andando: false, pulso: 0 };
+  // destinoDeDentro: para onde a cabine vai sozinha, a pedido de alguém nela ou chamando. autor: quem pediu.
+  const guincho = {
+    pos: 0, ponta: 0, operador: null, passageiros: [], andando: false, pulso: 0, destino: null,
+    destinoDeDentro: null, autor: null,
+  };
+  const ouvidos = new Map(); // tipo de som e autor -> quando se avisou que a máquina ouviu
   const contagem = {
     juntoSeg: 0, separadoSeg: 0, viagensDoGuincho: 0, guinchoSeg: 0,
     recargas: 0, capsulas: 0, divisoes: 0, socorros: 0, quedasPorMaquina: 0, quedasPorAr: 0, mortes: 0,
@@ -346,11 +353,27 @@ export function criarPartida(
       },
     },
     {
+      // Um toque: leva quem está na cabine, ou chama a cabine que está na outra ponta.
+      tipo: 'cabine',
+      duracao: 0,
+      alvos: (j) => (guincho.destinoDeDentro !== null || guincho.passageiros.length > 0 || guincho.operador !== null ? [] : [0, 1]
+        .filter((ponta) => distancia(j, estacao(ponta)) <= (estaSozinho(j) ? CONFIG.alcanceInteracao : GUINCHO.raioDaCabine))
+        .map((ponta) => ({ id: 'cabine', ponta, ...estacao(ponta) }))),
+      texto: ({ ponta }) => (guincho.pos !== ponta ? 'Chamar o guincho' : ponta === 0 ? 'Descer de guincho' : 'Subir de guincho'),
+      concluir(j, { ponta }) {
+        guincho.autor = j.id;
+        guincho.destinoDeDentro = guincho.pos === ponta ? 1 - ponta : ponta;
+        if (guincho.pos !== ponta) return;
+        embarcarNaCabine(jogadores.filter((o) => o === j
+          || (o.estado === 'ativo' && !o.noGuincho && distancia(o, estacao(ponta)) <= GUINCHO.raioDaCabine)));
+      },
+    },
+    {
       tipo: 'guincho',
       duracao: Infinity, // vale enquanto segurar; quem move a cabine é passoDoGuincho
-      alvos: (j) => (guincho.operador === null || guincho.operador === j.id
+      alvos: (j) => (!estaSozinho(j) && (guincho.operador === null || guincho.operador === j.id)
         ? [{ id: 'guincho', ...estacao(0) }] : []),
-      texto: () => 'Operar o guincho',
+      texto: () => 'Segurar a alavanca para quem vai na cabine',
     },
     {
       tipo: 'embarcar',
@@ -462,12 +485,23 @@ export function criarPartida(
     seguirPortador(j);
   }
 
+  /** Não há mais ninguém de pé na partida para ficar na alavanca. */
+  function estaSozinho(j) {
+    return !jogadores.some((o) => o !== j && o.estado === 'ativo');
+  }
+
+  function embarcarNaCabine(quem) {
+    guincho.passageiros = quem.map((j) => j.id);
+    for (const j of quem) Object.assign(j, { noGuincho: true, alvo: null, progresso: 0, segurando: false });
+  }
+
   function esperandoEm(pos) {
     return jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && j.id !== guincho.operador
       && distancia(j, estacao(pos)) <= GUINCHO.raio);
   }
 
   function destinoDoGuincho() {
+    if (guincho.destinoDeDentro !== null) return guincho.destinoDeDentro;
     if (guincho.operador === null) return null;
     const oposta = 1 - guincho.ponta;
     if (guincho.passageiros.length > 0) return oposta;
@@ -475,8 +509,7 @@ export function criarPartida(
     if (parada) {
       const embarcam = esperandoEm(guincho.ponta);
       if (embarcam.length > 0) {
-        guincho.passageiros = embarcam.map((j) => j.id);
-        for (const j of embarcam) Object.assign(j, { noGuincho: true, alvo: null, progresso: 0, segurando: false });
+        embarcarNaCabine(embarcam);
         return oposta;
       }
     }
@@ -487,6 +520,7 @@ export function criarPartida(
 
   function passoDoGuincho(dt) {
     const destino = destinoDoGuincho();
+    guincho.destino = destino;
     if (destino === null) {
       if (guincho.andando) {
         guincho.andando = false;
@@ -498,11 +532,12 @@ export function criarPartida(
       guincho.andando = true;
       guincho.pulso = 0;
       if (guincho.pos === guincho.ponta) contagem.viagensDoGuincho++;
-      avisar('guinchoAndou', estacao(0), guincho.operador);
+      avisar('guinchoAndou', estacao(0), guincho.operador ?? guincho.autor);
     }
 
     contagem.guinchoSeg += dt;
-    const passo = dt / GUINCHO.viagemSeg;
+    const comAlavanca = guincho.operador !== null;
+    const passo = dt / (comAlavanca ? GUINCHO.viagemSeg : GUINCHO.viagemDeDentroSeg);
     const falta = destino - guincho.pos;
     const chegou = Math.abs(falta) <= passo + 1e-9;
     guincho.pos = chegou ? destino : guincho.pos + Math.sign(falta) * passo;
@@ -515,16 +550,17 @@ export function criarPartida(
 
     if (guincho.pulso <= 1e-9) {
       guincho.pulso += PULSO_SEG;
-      fazerSom('guincho', estacao(0), RUIDO.guincho, guincho.operador);
+      fazerSom('guincho', estacao(0), comAlavanca ? RUIDO.guincho : RUIDO.guinchoDeDentro, guincho.operador ?? guincho.autor);
     }
     guincho.pulso -= dt;
     if (chegou) {
       guincho.ponta = destino;
       guincho.andando = false;
+      guincho.destino = guincho.destinoDeDentro = null;
       for (const id of guincho.passageiros) sairDaCabine(porId.get(id));
       guincho.passageiros = [];
       // Sem isto, a cabine levaria de volta quem acabou de chegar.
-      porId.get(guincho.operador).segurando = false;
+      if (comAlavanca) porId.get(guincho.operador).segurando = false;
       avisar('guinchoParou', estacao(destino));
     }
   }
@@ -616,11 +652,21 @@ export function criarPartida(
     sons = [];
   }
 
+  /** Um aviso por barulho, e não um por passo dado. */
+  function avisarQueOuviu({ tipo, autor }) {
+    const chave = `${tipo}/${autor}`;
+    if (tSeg - (ouvidos.get(chave) ?? -Infinity) >= AVISO_DE_SOM_SEG) {
+      avisar('maquinaOuviu', maquina.estado(), autor, { som: tipo });
+    }
+    ouvidos.set(chave, tSeg);
+  }
+
   function passoDaMaquina(dt) {
     const visiveis = jogadores
       .filter((j) => !j.noGuincho && !j.naNave) // na cabine, ninguém é atacado
       .map(({ id, x, z, estado }) => ({ id, x, z, estado }));
-    const { derrubados } = maquina.passo(dt, { jogadores: visiveis, planetaMin });
+    const { derrubados, ouviu } = maquina.passo(dt, { jogadores: visiveis, planetaMin });
+    if (ouviu) avisarQueOuviu(ouviu);
     const agora = maquina.estado();
     if (agora.estado !== estadoDaMaquina) {
       estadoDaMaquina = agora.estado;
@@ -712,7 +758,12 @@ export function criarPartida(
 
     interagir(id, segurando) {
       const j = jogando(id);
-      if (!j || j.noGuincho || j.naNave) return;
+      if (!j || j.naNave) return;
+      if (j.noGuincho) {
+        // Parou no meio do caminho: quem está na cabine faz ela seguir.
+        if (segurando && guincho.destino === null) Object.assign(guincho, { destinoDeDentro: 1 - guincho.ponta, autor: id });
+        return;
+      }
       j.segurando = segurando;
       if (!segurando) j.progresso = 0;
     },
@@ -847,6 +898,7 @@ export function criarPartida(
         maquina: maquina.estado(),
         guincho: {
           pos: arredondar(guincho.pos), operador: guincho.operador, passageiros: [...guincho.passageiros],
+          destino: guincho.destino,
         },
         nucleo: {
           x: arredondar(nucleo.x), z: arredondar(nucleo.z), ativo: nucleo.ativo, portador: nucleo.portador,

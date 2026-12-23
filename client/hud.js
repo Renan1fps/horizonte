@@ -66,6 +66,26 @@ const SONS = {
   motor: ['O motor da nave atraiu', 'O motor da nave atraiu'],
 };
 
+const OUVIU = {
+  passo: ['seus passos', 'os passos de NOME'], coletar: ['sua coleta', 'a coleta de NOME'],
+  tiro: ['seu tiro', 'o tiro de NOME'], isca: ['sua isca', 'a isca de NOME'], guincho: ['o guincho', 'o guincho'],
+};
+
+/** O retorno de que ela ouviu, com a distância até a pessoa. Vazio se não há o que dizer. */
+export function lerOuviu({ dados, autor, x, z }, meuId, eu, jogadores) {
+  const frases = OUVIU[dados?.som];
+  if (!frases) return '';
+  const quem = jogadores.find(({ id }) => id === autor);
+  const oque = autor === meuId || !quem ? frases[0] : frases[1].replace('NOME', quem.nome);
+  return `A máquina ouviu ${oque}, a ${Math.round(Math.hypot(x - eu.x, z - eu.z) / 5) * 5} m de você.`;
+}
+
+/** O que dizer dentro da cabine do guincho. */
+export function lerCabine({ destino }) {
+  if (destino === null) return 'O guincho parou. E faz ele seguir, G sai.';
+  return destino === 1 ? 'Descendo para o Fundo. G sai da cabine.' : 'Subindo para a Mata. G sai da cabine.';
+}
+
 /** Por que a pessoa caiu. `dados` vem do evento 'caiu' e pode faltar. */
 export function lerQueda(dados, meuId, jogadores) {
   if (dados?.motivo === 'ar') return 'Seu ar acabou.';
@@ -195,7 +215,8 @@ export function criarHud({ raiz }) {
   const avisoTexto = el('p', 'aviso');
   avisoTexto.setAttribute('role', 'status');
   const rede = el('p', 'rede');
-  const topo = el('div', 'topo', rede, motor, avisoTexto);
+  const cabine = el('p', 'cabine');
+  const topo = el('div', 'topo', rede, motor, cabine, avisoTexto);
 
   const telaTitulo = el('h2');
   const telaMotivo = el('p');
@@ -244,7 +265,13 @@ export function criarHud({ raiz }) {
   }
 
   function lerEventos({ eventos, meuId, estado, eu }) {
-    for (const { nome, autor, dados } of eventos) {
+    for (const evento of eventos) {
+      const { nome, autor, dados } = evento;
+      if (nome === 'maquinaOuviu') {
+        const texto = lerOuviu(evento, meuId, eu, estado.jogadores);
+        // Os passos de um amigo ficam para ele: avisar todos encheria a tela.
+        if (texto && !(dados.som === 'passo' && autor !== meuId)) aviso(texto, 3);
+      }
       if (nome === 'mudouCamada' && autor !== meuId && eu.estado === 'ativo') {
         avisarUmaVez('camada', 'O tempo dele não é o seu.');
       } else if (nome === 'mareProxima') {
@@ -407,6 +434,8 @@ export function criarHud({ raiz }) {
         por(motorNota, 'texto', lido.nota);
         por(motor, 'bordo', eu.naNave ? 'sim' : 'nao');
       }
+      por(cabine, 'visivel', eu.noGuincho && eu.estado === 'ativo');
+      if (eu.noGuincho) por(cabine, 'texto', lerCabine(estado.guincho));
       por(rede, 'visivel', conexao.status === 'ruim');
       if (conexao.status === 'ruim') por(rede, 'texto', `Conexão ruim: ${Math.round(conexao.atrasoMs / 10) * 10} ms de atraso`);
       mostrarTela(eu, conexao.status === 'reconectando');

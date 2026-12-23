@@ -108,6 +108,24 @@ export const isca = () => ({
   },
 });
 
+/** Ela ouviu: um gemido de metal que sobe e trava, audível de longe. */
+export const alerta = () => ({
+  dura: 1.6,
+  montar(voz, t) {
+    for (const [hz, pico] of [[138, 0.9], [207, 0.5], [419, 0.22]]) {
+      const o = voz.osc('sawtooth', hz);
+      o.frequency.setValueAtTime(hz, t);
+      o.frequency.exponentialRampToValueAtTime(hz * 1.9, t + 0.45);
+      o.frequency.exponentialRampToValueAtTime(hz * 1.25, t + 1.3);
+      const g = voz.ganho(0);
+      golpe(g.gain, t, pico, 0.12, 1.2);
+      voz.ligar(o, voz.filtro('lowpass', 1500), g);
+    }
+    estalo(voz, t, { hz: 1900, q: 4, pico: 0.8, queda: 0.12 });
+    estalo(voz, t + 0.16, { hz: 2500, q: 4, pico: 0.7, queda: 0.12 });
+  },
+});
+
 export const coleta = () => ({
   dura: 0.4,
   montar(voz, t) {

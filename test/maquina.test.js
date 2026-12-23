@@ -329,3 +329,39 @@ test(`${SIMULACOES} simulações de 20 min: nunca fica presa, nem entra em tronc
   t.diagnostic(`maior tempo sem sair de 1 m, fora dos estados parados: ${pior.toFixed(2)} s`);
   assert.ok(pior <= 10, `${pior} s`);
 });
+
+test('a isca tira a máquina da caçada, mesmo com a presa andando perto', () => {
+  const t = montar();
+  const { x, z } = t.m.estado();
+  for (let i = 0; i < 3; i++) t.som({ x, z: z - 20 }, 60, 'passo');
+  t.passar(DT);
+  assert.equal(t.estado(), 'cacar');
+  const isca = { x, z: z + 25 };
+  t.passar(8, (seg) => {
+    if (Math.round(seg / DT) % 20 === 0) t.som(isca, CONFIG.ruido.isca, 'isca');
+    if (Math.round(seg / DT) % 10 === 0) t.som({ x: x + 3, z: z - 20 }, 60, 'passo');
+  });
+  assert.ok(distancia(t.m.estado(), isca) < 2, 'chegou à isca');
+});
+
+test('ela ronda o grupo: de qualquer começo, passa a menos de 60 m em 3 minutos', () => {
+  let perto = 0;
+  for (let semente = 1; semente <= 40; semente++) {
+    const t = montar({ semente, em: null, jogadores: [pessoa('a', { x: 0, z: 200 })] });
+    let menor = Infinity;
+    t.passar(180, () => { menor = Math.min(menor, distancia(t.m.estado(), t.jogadores[0])); });
+    if (menor < 60) perto++;
+    assert.equal(t.derrubados.length, 0, 'quem está calado não é atacado');
+  }
+  assert.ok(perto >= 38, `${perto} de 40`);
+});
+
+test('do começo da partida, um tiro na Crista já é ouvido', () => {
+  for (let semente = 1; semente <= 40; semente++) {
+    const t = montar({ semente, em: null, planetaMin: 1, jogadores: [pessoa('a', { x: 0, z: nave.z + 30 })] });
+    t.passar(DT);
+    t.som(t.jogadores[0], CONFIG.ruido.tiro, 'tiro');
+    t.passar(DT);
+    assert.equal(t.estado(), 'investigar', `semente ${semente}, máquina em z ${t.m.estado().z}`);
+  }
+});

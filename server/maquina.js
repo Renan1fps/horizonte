@@ -17,6 +17,7 @@ const DISTANCIA_ENTRE_PONTOS = 30;
 const CHANCE_DA_CAMADA_DO_SOM = 0.5;
 const GIRO = Math.PI; // rad/s
 const CHEGOU = 0.5;
+const PRESA_PELA_ISCA_SEG = 1.5 * CONFIG.isca.pulsoSeg; // entre um pulso e outro, nada mais a distrai
 // Quem corre já saiu do ponto do último passo quando ela chega. O embalo cobre esse meio segundo.
 const EMBALO = M.cacar * CONFIG.ruido.intervaloPassoSeg;
 const RAIO_DA_NAVE = NAVE.raio + M.raioCorpo; // o corpo inteiro fica fora
@@ -61,6 +62,9 @@ export function criarMaquina({ aleatorio }) {
   let ouvidosEm = []; // horas dos sons que contam para a caçada
   let acertosEm = [];
   let ultimoSomEm = 0;
+  let distraidaAte = -Infinity; // pela isca
+  let ouviu = null; // o som que ela resolveu seguir neste passo
+  let grupo = []; // quem ela pode rondar
   let noEmbalo = false; // caçando, já passou do ponto do último som
 
   let desde = { x, z, seg: 0 }; // para perceber que está presa
@@ -77,6 +81,18 @@ export function criarMaquina({ aleatorio }) {
 
   function sortearPonto() {
     const anterior = alvo;
+    if (grupo.length > 0 && aleatorio() < M.ronda.chance) {
+      const quem = grupo[Math.floor(aleatorio() * grupo.length)];
+      const angulo = entre(0, 2 * Math.PI);
+      const longe = entre(M.ronda.de, M.ronda.ate);
+      const z = Math.min(VALE.zMax, Math.max(M.ronda.zMin, quem.z + Math.cos(angulo) * longe));
+      const x = Math.max(-1, Math.min(1, (quem.x + Math.sin(angulo) * longe) / VALE.meiaLargura)) * (VALE.meiaLargura - M.raioCorpo);
+      // Num vale estreito, o ponto pode cair em cima da pessoa: aí vale o sorteio de sempre.
+      if (distancia({ x, z }, quem) >= M.ronda.de * 0.7) {
+        alvo = ondeCabe(x, z);
+        return;
+      }
+    }
     let zMin = 0;
     let zMax = VALE.zMax;
     if (camadaDoSom !== null && aleatorio() < CHANCE_DA_CAMADA_DO_SOM) {
@@ -107,11 +123,17 @@ export function criarMaquina({ aleatorio }) {
 
   /** Julga juntos os sons recebidos desde o passo anterior. */
   function julgarSons(planetaMin) {
-    const sons = recebidos;
+    let sons = recebidos;
     recebidos = [];
     if (estado === 'atordoada' || estado === 'vigiar') return;
 
     const fome = multiplicadorDaFome(planetaMin);
+    // A isca prende a atenção: enquanto ela toca, nem passo nem tiro tiram a máquina do caminho.
+    const iscas = sons.filter((som) => som.tipo === 'isca' && distancia(som, { x, z }) <= som.alcance * fome);
+    if (iscas.length > 0) {
+      sons = iscas;
+      distraidaAte = agora + PRESA_PELA_ISCA_SEG;
+    } else if (agora < distraidaAte) return;
     let melhor = null;
     let maiorSobra = -Infinity;
     for (const som of sons) {
@@ -127,6 +149,7 @@ export function criarMaquina({ aleatorio }) {
     if (!melhor) return;
 
     ultimoSomEm = agora;
+    ouviu = melhor;
     camadaDoSom = camadaEm(melhor.z);
     alvo = ondeCabe(melhor.x, melhor.z);
     noEmbalo = false;
@@ -154,7 +177,8 @@ export function criarMaquina({ aleatorio }) {
 
     // Só avança para onde olha, e devagar enquanto vira: assim não gira em volta do alvo.
     const alinhada = Math.max(0, Math.cos(normalizar(rumo - rotY)));
-    const passo = Math.min(VELOCIDADE[estado] * alinhada * dt, distancia(alvo, { x, z }));
+    const longe = estado === 'vagar' && grupo.length > 0 && grupo.every((j) => distancia(j, { x, z }) > M.ronda.longe);
+    const passo = Math.min((longe ? M.ronda.pressa : VELOCIDADE[estado]) * alinhada * dt, distancia(alvo, { x, z }));
     ({ x, z } = ondeCabe(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo));
 
     if (alinhada < 0.5) {
@@ -210,9 +234,11 @@ export function criarMaquina({ aleatorio }) {
     /**
      * @param {number} dt
      * @param {{jogadores: Pick<JogadorEstado,'id'|'x'|'z'|'estado'>[], planetaMin:number}} mundo
-     * @returns {{derrubados: string[]}}
+     * @returns {{derrubados: string[], ouviu: Ruido|null}}
      */
     passo(dt, { jogadores, planetaMin }) {
+      grupo = jogadores.filter((j) => j.estado === 'ativo');
+      ouviu = null;
       if (!comecou) {
         comecou = true;
         for (let i = 0; i < 100 && jogadores.some((j) => distancia(j, { x, z }) < DISTANCIA_NO_INICIO); i++) {
@@ -260,7 +286,7 @@ export function criarMaquina({ aleatorio }) {
           if (noEstadoSeg >= ARMA.atordoarSeg) escutar();
           break;
       }
-      return { derrubados: atacar(jogadores) };
+      return { derrubados: atacar(jogadores), ouviu };
     },
 
     /** @returns {import('../shared/contratos.js').Estado['maquina']} */

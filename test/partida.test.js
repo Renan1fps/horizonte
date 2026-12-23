@@ -24,7 +24,7 @@ function montar(quantos = 1, { extras = {}, niveis = {}, semente = 1 } = {}) {
         acertar: () => { maquina.acertos++; },
         passo: (dt, { jogadores }) => {
           maquina.vistos = jogadores;
-          return { derrubados: maquina.derrubar.splice(0) };
+          return { derrubados: maquina.derrubar.splice(0), ouviu: maquina.responder ?? null };
         },
         estado: () => ({ x: maquina.x, z: maquina.z, rotY: maquina.rotY, estado: maquina.estado }),
         posicionar: (x, z) => Object.assign(maquina, { x, z }),
@@ -339,6 +339,68 @@ test('pass list 12: guincho leva 12 s com operador, para ao soltar, e G solta o 
   assert.equal(t.p.estado().guincho.pos, pos, 'vazia e sem ninguém esperando, não anda');
 });
 
+test('sozinho: um toque em E desce, outro sobe, e a cabine vem quando chamada', () => {
+  const t = montar(1);
+  t.levar('a', { x: guincho.x, z: guincho.zCima - 1 });
+  assert.equal(t.j('a').alvo.texto, 'Descer de guincho');
+  const tocar = () => { t.segurar('a', DT); t.p.interagir('a', false); };
+  t.maquina.ouvidos.length = 0;
+  tocar();
+  assert.equal(t.j('a').noGuincho, true);
+  t.passar(guincho.viagemDeDentroSeg / 2);
+  assert.equal(t.p.estado().guincho.destino, 1);
+  perto(t.p.estado().guincho.pos, 0.5, 0.02);
+  assert.ok(t.maquina.ouvidos.some((s) => s.tipo === 'guincho' && s.alcance === CONFIG.ruido.guinchoDeDentro));
+  t.passar(guincho.viagemDeDentroSeg / 2 + 0.2);
+  assert.equal(t.j('a').noGuincho, false);
+  perto(t.j('a').z, guincho.zBaixo);
+  assert.equal(t.p.estado().guincho.destino, null);
+  assert.equal(t.j('a').alvo.texto, 'Subir de guincho');
+
+  // Sai no meio: a cabine segue até em cima, e depois pode ser chamada de volta.
+  tocar();
+  t.passar(3);
+  t.p.largar('a');
+  assert.equal(t.j('a').noGuincho, false);
+  t.passar(guincho.viagemDeDentroSeg);
+  assert.equal(t.p.estado().guincho.pos, 0);
+  t.levar('a', { x: guincho.x, z: guincho.zBaixo - 1 });
+  assert.equal(t.j('a').alvo.texto, 'Chamar o guincho');
+  tocar();
+  t.passar(guincho.viagemDeDentroSeg);
+  assert.equal(t.p.estado().guincho.pos, 1);
+  assert.equal(t.j('a').noGuincho, false);
+});
+
+test('em grupo: fora da cabine é a alavanca, dentro é um toque, e quem ficou parado no meio segue com E', () => {
+  const t = montar(2);
+  t.levar('a', { x: guincho.x, z: guincho.zCima - 2 });
+  t.levar('b', { x: guincho.x, z: guincho.zCima });
+  assert.deepEqual([t.j('a').alvo.tipo, t.j('b').alvo.tipo], ['guincho', 'cabine']);
+  t.segurar('a', 4);
+  t.p.interagir('a', false);
+  t.passar(1);
+  const { pos, destino } = t.p.estado().guincho;
+  assert.deepEqual([t.j('b').noGuincho, destino], [true, null]);
+  t.p.interagir('b', true);
+  t.passar(2);
+  assert.ok(t.p.estado().guincho.pos > pos);
+  // A alavanca volta a apressar a viagem.
+  const antes = t.p.estado().guincho.pos;
+  t.segurar('a', 1);
+  perto(t.p.estado().guincho.pos - antes, 1 / guincho.viagemSeg, 0.01);
+});
+
+test('a máquina ouviu: um aviso por barulho, com o som e o autor', () => {
+  const t = montar(1);
+  t.maquina.responder = { tipo: 'passo', autor: 'a' };
+  t.passar(3);
+  t.maquina.responder = { tipo: 'tiro', autor: 'a' };
+  t.passar(1);
+  const avisos = t.eventos.filter((e) => e.nome === 'maquinaOuviu');
+  assert.deepEqual(avisos.map((e) => [e.dados.som, e.autor]), [['passo', 'a'], ['tiro', 'a']]);
+});
+
 test('guincho vazio busca quem espera na outra ponta', () => {
   const t = montar(2);
   t.levar('a', { x: guincho.x, z: guincho.zCima - 2 });
@@ -449,7 +511,7 @@ test('isca cai a até 20 m e pulsa 8 vezes', () => {
   assert.equal(t.p.estado().iscas.length, 0);
   const pulsos = t.maquina.ouvidos.filter((s) => s.tipo === 'isca');
   assert.equal(pulsos.length, 8);
-  assert.equal(pulsos[0].alcance, 40);
+  assert.equal(pulsos[0].alcance, 130);
   t.p.lancarIsca('a', { rotY: Math.PI, rotX: -1.2 });
   assert.ok(Math.abs(t.p.estado().iscas[0].z - t.j('a').z) < 2, 'olhando para baixo, cai perto');
 });

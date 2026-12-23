@@ -295,6 +295,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
 
   const topo = { x: GUINCHO.x, z: GUINCHO.zCima };
   const base = { x: GUINCHO.x, z: GUINCHO.zBaixo };
+  const alavanca = { x: GUINCHO.x - 1.9, z: GUINCHO.zCima }; // ao lado da cabine, e não dentro dela
 
   function operar(m, j) {
     const outrosVivos = outros(j);
@@ -315,9 +316,9 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       m.iscaEm = agora;
       partida.lancarIsca(m.id, { rotY: Math.atan2(-(-22 - m.x), -(m.z - 18 - m.z)), rotX: 0.15 });
     }
-    if (distancia(m, topo) > 1.8) {
+    if (distancia(m, alavanca) > 0.4) {
       segurar(m, false);
-      if (!(e.guincho.passageiros.length === 0 && embaixo.length === 0 && coletar(m, j, DESVIO_NA_DESCIDA))) ir(m, topo);
+      if (!(e.guincho.passageiros.length === 0 && embaixo.length === 0 && coletar(m, j, DESVIO_NA_DESCIDA))) ir(m, alavanca);
       return;
     }
     parar(m);

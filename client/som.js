@@ -14,6 +14,7 @@ const INSETOS_VOLTAM_SEG = 4;
 const AR_BAIXO = 20;
 const MARE_RONCA_MIN = 10; // últimos minutos do planeta
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
+const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const alcanceDoPasso = (postura, quantos) =>
   ({ agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo })[postura];
 
@@ -223,6 +224,7 @@ export function criarSom({
     },
     acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
+    maquinaOuviu: (e, { camera }) => tocarEm(e, ALCANCE_DO_ALERTA, timbres.alerta(), camera, { prioridade: 8 }),
     atordoada: (e, { camera }) =>
       tocarEm(e, ALCANCE_DA_MAQUINA, timbres.quedaDaMaquina(), camera, { prioridade: 7 }),
     decolou: (e, { camera }) => tocarEm(NAVE, RUIDO.motor, timbres.decolagem(), camera, { prioridade: 8 }),

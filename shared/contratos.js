@@ -43,7 +43,8 @@
  *  @property {number|null} motorRestaSeg
  *  @property {JogadorEstado[]} jogadores
  *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina}} maquina
- *  @property {{pos:number, operador:string|null, passageiros:string[]}} guincho  pos 0 em cima, 1 embaixo
+ *  @property {{pos:number, operador:string|null, passageiros:string[], destino:0|1|null}} guincho  pos 0 em
+ *    cima, 1 embaixo; destino é nulo com a cabine parada
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
  *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas */
 
@@ -64,7 +65,7 @@
 /** Nomes de evento: 'passo' 'coleta' 'capsula' 'recarga' 'tiro' 'acerto' 'isca'
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
- *  'maquinaEstado' 'aceno' 'decolou'
+ *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'
  *  @typedef {{nome:string, x?:number, z?:number, autor?:string, dados?:object}} Evento */
 
 /** Visão que main.js entrega aos módulos do cliente a cada quadro

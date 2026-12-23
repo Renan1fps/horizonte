@@ -212,6 +212,7 @@ export function criarMaquinaVisivel({ scene }) {
   scene.add(malha, olho.malha);
   const corAgora = new Color();
   const luzAgora = { ...OLHOS.vagar };
+  let atenta = 0; // 1 quando ouve um barulho, e cai a 0: o olho clareia e cresce
   let tranco = 0; // 1 quando leva um tiro, e cai a 0
   let ladoDoTranco = 1;
   let bote = null; // { t, x, z, rotY }
@@ -287,6 +288,10 @@ export function criarMaquinaVisivel({ scene }) {
       tranco = 1;
       ladoDoTranco = -ladoDoTranco;
     },
+    /** Ouviu um barulho e vai atrás dele. */
+    ouvir() {
+      atenta = 1;
+    },
     /** Derrubou alguém em `vitima`: a imagem ataca ali e só depois alcança a posição do servidor. */
     atacar(vitima) {
       const de = antes ?? vitima;
@@ -318,6 +323,7 @@ export function criarMaquinaVisivel({ scene }) {
       }
       tranco = Math.max(0, tranco - dt / 0.5);
       const susto = tranco * tranco;
+      atenta = Math.max(0, atenta - dt / 1.6);
       const perto = m.estado === 'cacar'
         && jogadores.some((j) => j.estado === 'ativo' && Math.hypot(j.x - m.x, j.z - m.z) < PERTO_DO_BOTE);
       ameaca = aproximar(ameaca, perto || bote ? 1 : 0, 6, Math.min(dt, 0.1));
@@ -413,9 +419,9 @@ export function criarMaquinaVisivel({ scene }) {
       const pisca = 1 - (luz.pisca > 0 ? 0.35 * (0.5 + 0.5 * Math.sin(relogio * luz.pisca * Math.PI * 2)) : 0);
       uOlho.value.copy(corAgora).multiplyScalar(0.6 + 0.4 * pisca);
       olho.uniforms.uCor.value.copy(corAgora);
-      olho.uniforms.uForca.value = luzAgora.forca * pisca * (susto > 0.05 ? 0.3 + Math.random() : 1);
+      olho.uniforms.uForca.value = luzAgora.forca * pisca * (susto > 0.05 ? 0.3 + Math.random() : 1) * (1 + atenta * 2.2);
       uDor.value = susto;
-      olho.uniforms.uRaio.value = luzAgora.raio * 0.8 * (1 + ameaca * 0.25);
+      olho.uniforms.uRaio.value = luzAgora.raio * 0.8 * (1 + ameaca * 0.25 + atenta * 0.9);
       olho.uniforms.uAnel.value = luzAgora.anel;
       olho.uniforms.uFenda.value = luzAgora.fenda;
       olho.malha.position.copy(cabeca).addScaledVector(olha, 0.22);

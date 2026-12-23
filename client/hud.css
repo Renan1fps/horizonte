@@ -152,6 +152,7 @@
 .hud .motor .como { display: block; font-size: 0.86em; font-weight: 500; }
 .hud .motor[data-bordo='sim'] { background: #b9e08a; color: #10200a; }
 .hud .rede { padding: 0.25em 0.8em; background: rgb(14 10 7 / 0.8); border-left: 4px solid var(--perigo); }
+.hud .cabine { margin: 0 0 0.4em; font-size: 1.1em; padding: 0.3em 0.9em; background: var(--escuro-atras); }
 .hud .aviso { font-size: 1.1em; line-height: 1.25; padding: 0.3em 0.9em; background: rgb(14 10 7 / 0.72); border-radius: 3px; text-wrap: balance; transition: opacity 0.25s; }
 .hud .aviso[data-mostra='nao'] { opacity: 0; }
 

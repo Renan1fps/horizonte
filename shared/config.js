@@ -28,8 +28,8 @@ export const CONFIG = {
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
-           andando: [15, 14, 18, 18], coletar: 8, isca: 40, tiro: 60,
-           guincho: 30, motor: 1000, intervaloPassoSeg: 0.5 },
+           andando: [15, 14, 18, 18], coletar: 8, isca: 130, tiro: 240,
+           guincho: 45, guinchoDeDentro: 90, motor: 1000, intervaloPassoSeg: 0.5 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
   itens: {
@@ -38,14 +38,18 @@ export const CONFIG = {
     coletarSeg: 1,
   },
 
-  guincho: { x: 12, zCima: 290, zBaixo: 440, viagemSeg: 12, raio: 3 },
+  guincho: { x: 12, zCima: 290, zBaixo: 440, viagemSeg: 12, raio: 3,
+             // De dentro da cabine, sem ninguém na alavanca: mais lento e mais barulhento.
+             viagemDeDentroSeg: 22, raioDaCabine: 1.4 },
   nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
   arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1 },
 
   maquina: {
-    inicio: { zMin: 200, zMax: 450 },
+    inicio: { zMin: 120, zMax: 205 },
+    // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
+    ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,

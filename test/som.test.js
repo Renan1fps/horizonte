@@ -184,6 +184,6 @@ test('fora do alcance da regra, o som não toca', () => {
     assert.ok(tocou(passo(alcance - 0.5)), postura);
     assert.ok(!tocou(passo(alcance + 0.5)), postura);
   }
-  assert.ok(tocou({ nome: 'tiro', autor: 'b', x: 0, z: 259, dados: {} }));
-  assert.ok(!tocou({ nome: 'tiro', autor: 'b', x: 0, z: 261, dados: {} }));
+  assert.ok(tocou({ nome: 'tiro', autor: 'b', x: 0, z: 439, dados: {} }));
+  assert.ok(!tocou({ nome: 'tiro', autor: 'b', x: 0, z: 441, dados: {} }));
 });
