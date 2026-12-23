@@ -20,7 +20,7 @@ const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
 const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
-const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 1 };
+const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 0.42 }; // correr já nasce mais forte no timbre
 const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte
 const FOLEGO_CADA_SEG = 1.9;
 const SUGADA_CADA_SEG = 0.85;
@@ -212,7 +212,9 @@ export function criarSom({
       for (const [hz, tom] of motor.partes.tons) levar(hz, tom * (1 + forca * 1.1));
     }
 
-    const puxa = nivelDoRonco(estado.planetaMin, distMaquina);
+    // No voo, o ronco dá lugar ao grave que cresce.
+    const resta = estado.colapsoRestaSeg ?? CONFIG.colapsoSeg;
+    const puxa = nivelDoRonco(estado.planetaMin, distMaquina) * Math.max(0, (resta / CONFIG.colapsoSeg - 0.4) / 0.6);
     const ronco = manter('ronco', puxa > 0, timbres.ronco);
     if (ronco) {
       levar(ronco.partes.nivel, puxa * 0.42, 0.8);
@@ -240,12 +242,12 @@ export function criarSom({
     const foi = Math.min(1, Math.max(0, 1 - resta / CONFIG.colapsoSeg));
     const { partes } = manter('voo', true, timbres.voo);
     const treme = 1 + 0.18 * Math.sin(ctx.currentTime * 7) * Math.sin(ctx.currentTime * 2.3);
-    levar(partes.nivel, 0.08 + 0.5 * foi, 0.2);
+    levar(partes.nivel, 0.12 + 0.4 * foi, 0.2);
     levar(partes.brilho, 60 + 240 * foi * foi, 0.2);
     for (const [hz, tom] of partes.tons) levar(hz, tom * (1 + foi * 0.9), 0.2);
-    levar(partes.vento, (0.05 + 0.4 * foi) * treme, 0.12);
+    levar(partes.vento, (0.03 + 0.3 * foi) * treme, 0.12);
     levar(partes.hz, (260 + 1100 * foi * foi) * treme, 0.12);
-    levar(partes.assobio, 0.5 * foi * foi * treme, 0.12);
+    levar(partes.assobio, 0.35 * foi * foi * treme, 0.12);
     levar(partes.agudo, 500 + 1300 * foi, 0.2);
 
     destrocoSeg -= dt;
@@ -253,7 +255,7 @@ export function criarSom({
     destrocoSeg = (1.1 - 0.85 * foi) * (0.6 + Math.random() * 0.8);
     const lado = Math.random() * Math.PI * 2;
     vozes.tocar(timbres.destroco(foi).montar, {
-      dura: 1.1, alcance: 40, prioridade: 4, volume: 0.8,
+      dura: 1.1, alcance: 40, prioridade: 4, volume: 0.25 + 0.3 * foi,
       lugar: { x: camera.x + Math.cos(lado) * 9, y: camera.y + Math.random() * 5, z: camera.z + Math.sin(lado) * 9 },
     });
   }

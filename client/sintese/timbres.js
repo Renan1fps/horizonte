@@ -78,8 +78,8 @@ const PISAR = {
 
 /** Correndo, o pé bate de frente: um tranco grave e seco, o chão jogado para trás e o equipamento que sacode. */
 function correr(voz, t, peso, tom) {
-  batida(voz, t, { de: 118 * tom, para: 48, pico: 0.95 * peso, queda: 0.085 });
-  estalo(voz, t, { hz: 620 * tom, q: 0.5, pico: 1.1 * peso, ataque: 0.002, queda: 0.045 });
+  batida(voz, t, { de: 118 * tom, para: 48, pico: 0.55 * peso, queda: 0.085 });
+  estalo(voz, t, { hz: 620 * tom, q: 0.5, pico: 0.6 * peso, ataque: 0.002, queda: 0.045 });
   arrasto(voz, t + 0.035, { de: 3200 * tom, para: 1300, q: 0.5, pico: 0.3 * peso, ataque: 0.012, queda: 0.075 });
   estalo(voz, t + 0.05 + Math.random() * 0.03, { hz: 3900 + Math.random() * 900, q: 7, pico: 0.16 * peso, ataque: 0.001, queda: 0.03 });
 }

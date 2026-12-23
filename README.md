@@ -28,6 +28,7 @@ O link público pode estar numa versão mais antiga que a desta pasta.
 | `R` | respirar uma cápsula de ar da mochila |
 | `F` | guardar ou sacar a arma; sem ela, anda mais rápido |
 | Botão esquerdo | atirar |
+| Botão esquerdo, segurado | com a matraca, repete a rajada |
 | Botão direito | segurar para mirar: o tiro vai reto e a pessoa anda devagar |
 | T | pôr a isca na mão, com o arco à vista; o botão esquerdo lança e T guarda |
 | `Q` | acenar |
@@ -114,6 +115,10 @@ Os do link público ficam no servidor de lá e somem a cada publicação.
 | Sem som | Clique na página uma vez: o navegador só libera o som depois de um clique ou tecla. |
 | Imagem lenta | Feche outras abas pesadas e veja se a aceleração de hardware do navegador está ligada. |
 | O mouse não gira a câmera | Clique na tela do jogo. Logo depois do `Esc`, o navegador pode levar um segundo para aceitar. |
+
+## Armas
+
+Na base, cada um escolhe a sua, sem custo: a **lançadora**, de 8 tiros pesados, ou a **matraca**, automática, com 50 balas em rajadas de 5. A matraca mata um sifão numa rajada e atira segurando o botão, mas fere menos por bala, espalha mais e se ouve de mais longe. Os números das duas estão em `armas`, em `shared/config.js`. Para medir com robôs: `node ferramentas/robos.js <nome> --arma matraca`.
 
 ## Gráficos
 
