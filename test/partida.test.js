@@ -351,7 +351,7 @@ test('guincho vazio busca quem espera na outra ponta', () => {
 });
 
 test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
-  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 6], ['correndo', 5.5, 25]]) {
+  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 18], ['correndo', 5.5, 25]]) {
     const t = montar(1);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + velocidade * 4;

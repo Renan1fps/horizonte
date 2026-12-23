@@ -26,7 +26,7 @@ export const CONFIG = {
   velocidade: { andar: 3.2, correr: 5.5, agachar: 1.5, nucleo: 2.4, semAr: 1.5 },
   folegoSeg: 8, folegoRecuperaSeg: 12,
 
-  ruido: { agachado: 2, andando: 6, correndo: 25, coletar: 8, isca: 40, tiro: 60,
+  ruido: { agachado: 2, andando: 18, correndo: 25, coletar: 8, isca: 40, tiro: 60,
            guincho: 30, motor: 1000, intervaloPassoSeg: 0.5 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
