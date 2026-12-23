@@ -12,15 +12,15 @@ import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
 const GRAU = Math.PI / 180;
-const ELEVACAO = [65, 5]; // graus, aos 0 e aos 60 minutos do planeta
-const AZIMUTE = [-34, 10]; // em volta de +Z: a luz vem do Fundo, um pouco de lado
+const ELEVACAO = [24, 5]; // graus, aos 0 e aos 60 minutos do planeta: sempre à frente de quem desce
+const AZIMUTE = [-8, 6]; // em volta de +Z: a luz vem do Fundo, um pouco de lado
 const RAIO_APARENTE = 4.2 * GRAU;
 const SOMBRA = { lado: 2048, meia: 48, recuo: 150, alcance: 300, ancora: 6 };
 
 const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
 
 /**
- * Pura. Elevação de 65° em 0 a 5° em 60 minutos do planeta.
+ * Pura. Elevação de 24° em 0 a 5° em 60 minutos do planeta.
  * @param {number} planetaMin
  * @returns {Vector3} unitário, de cima para baixo
  */
@@ -37,14 +37,14 @@ export function direcaoDaLuz(planetaMin) {
 
 // Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré.
 const HORAS = [
-  { min: 0, luz: [1, 0.83, 0.58], forca: 5.2, neblina: [0.34, 0.42, 0.5], espalha: [0.95, 0.76, 0.48],
-    zenite: [0.12, 0.2, 0.33], disco: [1, 0.68, 0.32], ceu: [0.5, 0.62, 0.8], chao: [0.24, 0.17, 0.1], ambiente: 1.5 },
-  { min: 30, luz: [1, 0.68, 0.36], forca: 5, neblina: [0.3, 0.32, 0.36], espalha: [1.05, 0.66, 0.32],
-    zenite: [0.1, 0.15, 0.26], disco: [1, 0.56, 0.22], ceu: [0.46, 0.5, 0.64], chao: [0.24, 0.15, 0.09], ambiente: 1.35 },
-  { min: 50, luz: [1, 0.44, 0.17], forca: 4.6, neblina: [0.2, 0.165, 0.185], espalha: [1.05, 0.42, 0.14],
-    zenite: [0.07, 0.085, 0.16], disco: [1, 0.42, 0.13], ceu: [0.38, 0.35, 0.46], chao: [0.2, 0.11, 0.07], ambiente: 1.6 },
-  { min: 60, luz: [1, 0.26, 0.09], forca: 3.6, neblina: [0.13, 0.085, 0.1], espalha: [0.95, 0.22, 0.07],
-    zenite: [0.045, 0.045, 0.09], disco: [1, 0.3, 0.08], ceu: [0.3, 0.24, 0.32], chao: [0.16, 0.07, 0.05], ambiente: 1.4 },
+  { min: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.4, 0.28, 0.14], espalha: [1.25, 0.72, 0.24], clarao: 0.25,
+    zenite: [0.11, 0.165, 0.27], disco: [1, 0.68, 0.32], ceu: [0.56, 0.58, 0.64], chao: [0.26, 0.18, 0.1], ambiente: 1.4 },
+  { min: 30, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.36, 0.25, 0.155], espalha: [1.2, 0.58, 0.2], clarao: 0.12,
+    zenite: [0.13, 0.15, 0.23], disco: [1, 0.54, 0.2], ceu: [0.48, 0.46, 0.52], chao: [0.24, 0.15, 0.09], ambiente: 1.3 },
+  { min: 50, luz: [1, 0.25, 0.08], forca: 4.6, neblina: [0.2, 0.08, 0.065], espalha: [1.1, 0.25, 0.07], clarao: 0,
+    zenite: [0.075, 0.036, 0.06], disco: [1, 0.33, 0.09], ceu: [0.36, 0.22, 0.25], chao: [0.2, 0.08, 0.05], ambiente: 1.5 },
+  { min: 60, luz: [1, 0.15, 0.05], forca: 3.6, neblina: [0.12, 0.033, 0.03], espalha: [0.9, 0.12, 0.035], clarao: 0,
+    zenite: [0.04, 0.016, 0.028], disco: [1, 0.22, 0.05], ceu: [0.28, 0.13, 0.16], chao: [0.15, 0.045, 0.035], ambiente: 1.3 },
 ];
 
 function horaEm(planetaMin) {
@@ -162,6 +162,7 @@ export function criarCeu({ scene }) {
     AR.uNeblina.value.setRGB(...hora.neblina);
     AR.uEspalha.value.setRGB(...hora.espalha);
     AR.uZenite.value.setRGB(...hora.zenite);
+    AR.uClarao.value = hora.clarao;
     uniformes.uDisco.value.setRGB(...hora.disco);
     luz.color.setRGB(...hora.luz);
     luz.intensity = hora.forca;

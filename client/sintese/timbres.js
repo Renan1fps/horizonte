@@ -45,12 +45,44 @@ export const passo = (camada, postura) => ({
   },
 });
 
-export const tiro = () => ({
-  dura: 1.3,
+/**
+ * O estampido em camadas: estalo seco, corpo, soco grave, o ferrolho e o eco que volta das encostas.
+ * `meu` é o de quem atira: mais presente e com a mecânica da arma.
+ */
+export const tiro = (meu = false) => ({
+  dura: 2.6,
   montar(voz, t) {
-    estalo(voz, t, { hz: 1500, q: 0.4, pico: 1.6, ataque: 0.001, queda: 0.12 });
-    estalo(voz, t, { hz: 420, q: 0.5, pico: 0.9, queda: 1.1, tipo: 'lowpass' });
-    batida(voz, t, { de: 190, para: 42, pico: 1.1, queda: 0.3 });
+    const varia = 0.95 + Math.random() * 0.1;
+    estalo(voz, t, { hz: 2600, q: 0.3, pico: 3.2, ataque: 0.0006, queda: 0.045, tipo: 'highpass' });
+    estalo(voz, t, { hz: 950 * varia, q: 0.35, pico: 4, ataque: 0.001, queda: 0.17 });
+    estalo(voz, t + 0.004, { hz: 330 * varia, q: 0.6, pico: 3.4, ataque: 0.002, queda: 0.38, tipo: 'lowpass' });
+    batida(voz, t, { de: 165 * varia, para: 36, pico: 2.6, queda: 0.34 });
+    // O eco: cada volta chega mais tarde, mais fraca e mais abafada.
+    for (const [atraso, hz, pico, queda] of [[0.13, 1100, 0.6, 0.3], [0.31, 700, 0.42, 0.5], [0.58, 430, 0.34, 0.9], [0.95, 280, 0.26, 1.4]]) {
+      estalo(voz, t + atraso, { hz: hz * varia, q: 0.4, pico, ataque: 0.03, queda, tipo: 'lowpass' });
+    }
+    if (!meu) return;
+    estalo(voz, t + 0.15, { hz: 3100, q: 4, pico: 0.55, queda: 0.03 });
+    estalo(voz, t + 0.24, { hz: 2200, q: 4, pico: 0.7, queda: 0.045 });
+    batida(voz, t + 0.24, { de: 540, para: 420, pico: 0.12, queda: 0.07, tipo: 'triangle' });
+  },
+});
+
+/** A máquina golpeia: as chapas armam, o corpo bate e quem ouve cai. No tempo de QUEDA, em jogador.js. */
+export const golpeDaMaquina = () => ({
+  dura: 2.2,
+  montar(voz, t) {
+    for (let i = 0; i < 5; i++) estalo(voz, t + i * 0.055, { hz: 1900 + i * 350, q: 5, pico: 0.7, queda: 0.05 });
+    const o = voz.osc('sawtooth', 70);
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.linearRampToValueAtTime(210, t + 0.38);
+    const g = voz.ganho(0);
+    golpe(g.gain, t, 0.8, 0.34, 0.2);
+    voz.ligar(o, voz.filtro('lowpass', 900, 3), g);
+    batida(voz, t + 0.4, { de: 130, para: 28, pico: 2.4, queda: 0.5 });
+    estalo(voz, t + 0.4, { hz: 800, q: 0.4, pico: 2.2, ataque: 0.001, queda: 0.16 });
+    batida(voz, t + 0.88, { de: 85, para: 34, pico: 1.3, queda: 0.3 });
+    estalo(voz, t + 0.88, { hz: 420, q: 0.6, pico: 0.9, queda: 0.25, tipo: 'lowpass' });
   },
 });
 

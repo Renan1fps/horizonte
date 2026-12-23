@@ -1,16 +1,20 @@
-// A máquina: um instrumento de escuta que anda. Não tem olhos; a cabeça é uma flor de chapas que se
-// abre em volta de um tambor, e dois diapasões nas costas vibram com o chão.
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
-import { altura } from '../../shared/terreno.js';
+// A máquina: um instrumento de escuta que anda. É cega: a cabeça é uma flor de chapas que se abre em volta
+// de um tambor, e a luz dele diz o que ela está fazendo. Dois diapasões nas costas vibram com o chão.
 import {
-  VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarCorpo, criarTinta, esfera, giroCurto, joelho, juntar, peca,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3,
+} from 'three';
+import { altura } from '../../shared/terreno.js';
+import { AR } from '../shaders/atmosfera.js';
+import {
+  anel, apontar, aproximar, caixa, cilindro, criarCorpo, criarTinta, esfera, giroCurto, joelho, juntar, peca,
 } from './pecas.js';
 
-const ESMALTE = '#a8987a';
-const ESMALTE_VELHO = '#75664c';
+const ESMALTE = '#6e634f';
+const ESMALTE_VELHO = '#4b4234';
 const GRAFITE = '#26282b';
 const COBRE = '#8a4f2c';
 const CABO = '#15161a';
+const LUZ = '#ffffff'; // a cor de verdade vem do estado
 
 const CORPO = 0;
 const PESCOCO = 1;
@@ -34,6 +38,17 @@ const POSES = {
   cacar: { alto: 1.32, avanca: 0.35, pescoco: -0.16, abre: 0, vira: 0 },
   vigiar: { alto: 1.7, avanca: 0, pescoco: -0.35, abre: 0.6, vira: 0.12 },
   atordoada: { alto: 0.62, avanca: 0, pescoco: -0.3, abre: 0.75, vira: 0 },
+};
+
+// A luz do tambor. A forma também muda, para não depender só da cor: `anel` 0 é um ponto cheio e 1 é um aro;
+// `fenda` achata em risco; `pisca` é por segundo.
+const OLHOS = {
+  vagar: { cor: [1, 0.62, 0.3], forca: 0.8, raio: 0.34, anel: 0, fenda: 0.75, pisca: 0.25 },
+  escutar: { cor: [1, 0.86, 0.66], forca: 0.42, raio: 0.34, anel: 1, fenda: 0, pisca: 0.6 },
+  investigar: { cor: [1, 0.74, 0.1], forca: 1.7, raio: 0.5, anel: 0.5, fenda: 0, pisca: 1.2 },
+  cacar: { cor: [1, 0.07, 0.025], forca: 1.9, raio: 0.72, anel: 0, fenda: 0, pisca: 0 },
+  vigiar: { cor: [1, 0.07, 0.025], forca: 1.5, raio: 0.5, anel: 0, fenda: 0.75, pisca: 0.5 },
+  atordoada: { cor: [0.55, 0.7, 1], forca: 0.7, raio: 0.4, anel: 0.5, fenda: 0, pisca: 7 },
 };
 
 /** Chapa curva e pontuda, da base (origem) à ponta em -Y, com a face de fora em +Z. */
@@ -88,7 +103,7 @@ function geometriaDaMaquina() {
     }
   }
   por(CORPO, caixa(0.34, 0.2, 0.5, 0.05), COBRE, [0, -0.4, 0.45]);
-  por(CORPO, cilindro(0.05, 0.05, 0.34, 8), '#ff8a2a', [0, 0.43, 1.12], { gira: [0, 0, Math.PI / 2], luz: 1.6 });
+  por(CORPO, cilindro(0.05, 0.05, 0.34, 8), LUZ, [0, 0.43, 1.12], { gira: [0, 0, Math.PI / 2], luz: 1.6 });
 
   // Pescoço: da base à cabeça em -Y.
   por(PESCOCO, cilindro(0.17, 0.13, PESCOCO_M, 10), GRAFITE, [0, -PESCOCO_M / 2, 0]);
@@ -99,8 +114,8 @@ function geometriaDaMaquina() {
   por(CABECA, cilindro(0.2, 0.27, 0.26, 16), ESMALTE_VELHO, [0, 0.02, 0], { gira: [Math.PI, 0, 0] });
   por(CABECA, anel(0.25, 0.04, 22), COBRE, [0, -0.12, 0], { gira: [Math.PI / 2, 0, 0] });
   por(CABECA, cilindro(0.22, 0.22, 0.02, 22), '#3a2c22', [0, -0.14, 0]);
-  por(CABECA, anel(0.15, 0.012, 22), '#ff9a3c', [0, -0.155, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
-  por(CABECA, anel(0.08, 0.012, 18), '#ff9a3c', [0, -0.158, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
+  por(CABECA, anel(0.15, 0.012, 22), LUZ, [0, -0.155, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
+  por(CABECA, anel(0.08, 0.012, 18), LUZ, [0, -0.158, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
   por(CABECA, cilindro(0.004, 0.035, 0.3, 8), COBRE, [0, -0.3, 0], { gira: [Math.PI, 0, 0] });
   PETALAS.forEach((osso, i) => {
     por(osso, chapa(0.98, 0.44, 0.2), i % 2 ? ESMALTE : ESMALTE_VELHO, [0, 0, 0]);
@@ -128,11 +143,76 @@ function geometriaDaMaquina() {
   return juntar(p, { articulada: true });
 }
 
+// Contra a luz, só a borda acende; o corpo fica escuro. As peças claras tomam a cor do estado.
+const CONTRALUZ = /* glsl */ `
+  float frente = max(dot(olhar, uParaLuz), 0.);
+  float borda = pow(1. - saturate(-dot(olhar, n)), 5.) * saturate(.4 + .6 * n.y);
+  outgoingLight += uLuzCor * (.03 + .22 * frente * frente) * borda;
+  outgoingLight += vec3(1.4, .55, .16) * uDor * (.12 + pow(1. - saturate(-dot(olhar, n)), 2.));
+  if (gLuz > 0.) outgoingLight = uOlho * gLuz;`;
+
+/** O clarão do tambor: um plano virado para a câmera, que cresce com a distância para se ver a 40 m. */
+function criarOlho() {
+  const uniforms = {
+    ...AR, uCor: { value: new Color() }, uForca: { value: 0 }, uRaio: { value: 0.5 }, uAnel: { value: 0 }, uFenda: { value: 0 },
+    uVira: { value: new Vector3(0, 0, 1) },
+  };
+  const malha = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending,
+    vertexShader: /* glsl */ `
+      uniform float uRaio; uniform vec3 uVira; varying vec2 vP; varying float vLonge, vFrente;
+      void main() {
+        vP = position.xy * 3.;
+        vec3 centro = modelMatrix[3].xyz;
+        vLonge = distance(centro, cameraPosition);
+        vFrente = .05 + .95 * smoothstep(-.35, .45, dot(uVira, normalize(cameraPosition - centro)));
+        vec4 v = viewMatrix * vec4(centro, 1.);
+        v.xy += position.xy * 3. * uRaio * (1. + max(0., vLonge - 14.) / 26.);
+        v.xyz *= 1. - min(.9, vLonge * .2) / vLonge; // na frente das chapas em volta
+        gl_Position = projectionMatrix * v;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uCor; uniform float uForca, uAnel, uFenda; varying vec2 vP; varying float vLonge, vFrente;
+      void main() {
+        vec2 p = vec2(vP.x * mix(1., .75, uFenda), vP.y * mix(1., 5., uFenda));
+        float r = length(p);
+        float cheio = exp(-r * r * 9.) * .75 + exp(-r * r * 60.) * .5;
+        float aro = exp(-pow((r - .72) * 9., 2.)) * .8 + exp(-r * r * 40.) * .7;
+        float halo = exp(-length(vP) * 2.4) * .16 * (1. - smoothstep(1.8, 3., length(vP)));
+        float forma = mix(cheio, aro, uAnel);
+        vec3 c = uCor * (forma * 1.6 + halo) + mix(uCor, vec3(1., .8, .65), .4) * exp(-r * r * 60.) * (1. - uAnel) * .22;
+        gl_FragColor = vec4(c * uForca * vFrente * exp(-vLonge * .009), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  malha.renderOrder = 22;
+  malha.frustumCulled = false;
+  return { malha, uniforms };
+}
+
+// O bote: arma, golpeia e fica em cima de quem caiu. Só imagem; a regra já derrubou a pessoa.
+const BOTE = { arma: 0.28, bate: 0.42, fica: 1.7, volta: 2.8, distancia: 4.1 };
+const PERTO_DO_BOTE = 9; // caçando a menos disto, ela já se abre
+const suave = (t) => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
+
 export function criarMaquinaVisivel({ scene }) {
   const geometria = geometriaDaMaquina();
-  const tinta = criarTinta('maquina', { metal: 1, ferrugem: 1, lados: true, neblina: VER_LONGE });
+  const uOlho = { value: new Color() };
+  const uDor = { value: 0 };
+  const tinta = criarTinta('maquina', {
+    metal: 0.4, ferrugem: 1, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
+    neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .36)', // escura contra a névoa
+  });
   const { malha, ossos } = criarCorpo(geometria, tinta, 21, 3.6);
-  scene.add(malha);
+  const olho = criarOlho();
+  scene.add(malha, olho.malha);
+  const corAgora = new Color();
+  const luzAgora = { ...OLHOS.vagar };
+  let tranco = 0; // 1 quando leva um tiro, e cai a 0
+  let ladoDoTranco = 1;
+  let bote = null; // { t, x, z, rotY }
+  let ameaca = 0;
 
   let antes = null;
   let vx = 0;
@@ -199,7 +279,45 @@ export function criarMaquinaVisivel({ scene }) {
     malha,
     /** Para o teste: os pés no chão e quais estão no ar. */
     pes,
-    atualizar(dt, m) {
+    /** Levou um tiro. */
+    acertar() {
+      tranco = 1;
+      ladoDoTranco = -ladoDoTranco;
+    },
+    /** Derrubou alguém em `vitima`: a imagem ataca ali e só depois alcança a posição do servidor. */
+    atacar(vitima) {
+      const de = antes ?? vitima;
+      const [dx, dz] = [de.x - vitima.x, de.z - vitima.z];
+      const d = Math.hypot(dx, dz) || 1;
+      const [ux, uz] = d === 1 && dx === 0 ? [0, 1] : [dx / d, dz / d];
+      bote = {
+        t: 0, deX: de.x, deZ: de.z, x: vitima.x + ux * BOTE.distancia, z: vitima.z + uz * BOTE.distancia, rotY: Math.atan2(ux, uz),
+      };
+    },
+    /** @param {{x:number, z:number, estado:string}[]} [jogadores] para se abrir ao chegar perto */
+    atualizar(dt, noServidor, jogadores = []) {
+      let m = noServidor;
+      let arma = 0;
+      let bate = 0;
+      if (bote) {
+        bote.t += dt;
+        const chega = suave(bote.t / 0.25);
+        const solta = suave((bote.t - BOTE.fica) / (BOTE.volta - BOTE.fica));
+        const x = bote.deX + (bote.x - bote.deX) * chega;
+        const z = bote.deZ + (bote.z - bote.deZ) * chega;
+        m = {
+          x: x + (noServidor.x - x) * solta, z: z + (noServidor.z - z) * solta,
+          rotY: bote.rotY + giroCurto(noServidor.rotY - bote.rotY) * solta, estado: solta > 0.3 ? noServidor.estado : 'cacar',
+        };
+        arma = suave(bote.t / BOTE.arma) * (1 - suave((bote.t - BOTE.arma) / 0.1));
+        bate = suave((bote.t - BOTE.arma) / (BOTE.bate - BOTE.arma)) * (1 - suave((bote.t - BOTE.bate - 0.5) / 0.9));
+        if (bote.t >= BOTE.volta) bote = null;
+      }
+      tranco = Math.max(0, tranco - dt / 0.5);
+      const susto = tranco * tranco;
+      const perto = m.estado === 'cacar'
+        && jogadores.some((j) => j.estado === 'ativo' && Math.hypot(j.x - m.x, j.z - m.z) < PERTO_DO_BOTE);
+      ameaca = aproximar(ameaca, perto || bote ? 1 : 0, 6, Math.min(dt, 0.1));
       const passo = Math.min(dt, 0.1);
       relogio += dt;
       const saltou = !antes || Math.hypot(m.x - antes.x, m.z - antes.z) > 4;
@@ -227,19 +345,23 @@ export function criarMaquinaVisivel({ scene }) {
       const inclinaChao = (altura(m.z + 1) - altura(m.z - 1)) / 2;
 
       frente.set(-Math.sin(m.rotY), 0, -Math.cos(m.rotY));
-      frente.y = inclinaChao * frente.z - pose.avanca * 0.35;
+      frente.y = inclinaChao * frente.z - pose.avanca * 0.35 + arma * 0.55 + susto * 0.3 - bate * 0.25;
       frente.normalize();
-      direita.set(Math.cos(m.rotY), caida * 0.28, -Math.sin(m.rotY)).normalize();
+      direita.set(Math.cos(m.rotY), caida * 0.28 + susto * 0.35 * ladoDoTranco, -Math.sin(m.rotY)).normalize();
       cima.crossVectors(direita, frente).normalize();
       const quica = Math.abs(Math.sin(fase * Math.PI * 2)) * Math.min(1, Math.hypot(vx, vz) / 3) * 0.06;
       centro.set(m.x + tremor(1), altura(m.z) + pose.alto + respira * (1 - caida) + quica + tremor(2), m.z + tremor(3));
+
+      // Recua para armar e com o tiro; no golpe, o peso vai todo para a frente.
+      centro.addScaledVector(frente, bate * 0.75 - arma * 0.4 - susto * 0.35);
+      centro.y += arma * 0.45 - bate * 0.1;
 
       const atras = v[1].copy(frente).negate();
       apontar(ossos[CORPO], centro, v[2].copy(centro).sub(cima), atras);
 
       const giro = Math.sin(relogio * 0.9) * pose.vira;
       const nuca = v[3].copy(centro).addScaledVector(frente, 1.12).addScaledVector(cima, 0.12);
-      const sobe = pose.pescoco;
+      const sobe = pose.pescoco + arma * 0.7 + susto * 0.6 - bate * 0.2;
       const cabeca = v[4].copy(nuca)
         .addScaledVector(frente, Math.cos(sobe) * PESCOCO_M)
         .addScaledVector(cima, Math.sin(sobe) * PESCOCO_M)
@@ -256,7 +378,8 @@ export function criarMaquinaVisivel({ scene }) {
       PETALAS.forEach((osso, i) => {
         const a = (i / PETALAS.length) * Math.PI * 2 + Math.PI / 6;
         const pulsa = pose.abre * (0.04 * Math.sin(relogio * 5 + i) + treme * 0.25 * Math.sin(relogio * 19 + i * 2.3));
-        const abre = -0.1 + pose.abre * 1.3 + pulsa;
+        const aberta = Math.max(pose.abre, ameaca * (0.62 + 0.06 * Math.sin(relogio * 23 + i * 1.7)), arma, susto * 0.8) * (1 - bate * 0.55);
+        const abre = -0.1 + aberta * 1.3 + pulsa;
         const fora = v[8].copy(ladoDaCabeca).multiplyScalar(Math.cos(a)).addScaledVector(topoDaCabeca, Math.sin(a));
         const raiz = v[0].copy(cabeca).addScaledVector(fora, 0.24).addScaledVector(olha, 0.12);
         const ponta = v[2].copy(raiz).addScaledVector(olha, Math.cos(abre)).addScaledVector(fora, Math.sin(abre));
@@ -279,9 +402,27 @@ export function criarMaquinaVisivel({ scene }) {
         pe.rotation.set(0, giroCurto(m.rotY), 0);
       });
       malha.boundingSphere.center.copy(centro);
+
+      const luz = OLHOS[m.estado];
+      if (saltou) corAgora.setRGB(...luz.cor);
+      else corAgora.lerp(uOlho.value.setRGB(...luz.cor), 1 - Math.exp(-9 * passo));
+      for (const k of ['forca', 'raio', 'anel', 'fenda']) luzAgora[k] = saltou ? luz[k] : aproximar(luzAgora[k], luz[k], 9, passo);
+      const pisca = 1 - (luz.pisca > 0 ? 0.35 * (0.5 + 0.5 * Math.sin(relogio * luz.pisca * Math.PI * 2)) : 0);
+      uOlho.value.copy(corAgora).multiplyScalar(0.6 + 0.4 * pisca);
+      olho.uniforms.uCor.value.copy(corAgora);
+      olho.uniforms.uForca.value = luzAgora.forca * pisca * (susto > 0.05 ? 0.3 + Math.random() : 1);
+      uDor.value = susto;
+      olho.uniforms.uRaio.value = luzAgora.raio * 0.8 * (1 + ameaca * 0.25);
+      olho.uniforms.uAnel.value = luzAgora.anel;
+      olho.uniforms.uFenda.value = luzAgora.fenda;
+      olho.malha.position.copy(cabeca).addScaledVector(olha, 0.22);
+      // O tambor só ilumina para onde aponta: por trás, quase nada.
+      olho.uniforms.uVira.value.copy(olha);
     },
     destruir() {
-      scene.remove(malha);
+      scene.remove(malha, olho.malha);
+      olho.malha.geometry.dispose();
+      olho.malha.material.dispose();
       malha.skeleton.dispose();
       geometria.dispose();
       tinta.dispose();

@@ -295,6 +295,41 @@ test('caído olha mas não anda; na cabine segue o servidor; morto assiste e tro
   perto(longe(j.amigos[0]), 3.2, 0.6);
 });
 
+test('a bordo, a câmera fica na cabine, sobe com a nave e volta ao chão ao descer', (t) => {
+  const j = montar(t);
+  j.passar(0.1);
+  j.visao.estado.motorRestaSeg = 30;
+  Object.assign(j.eu, { naNave: true, x: 0, z: 15 });
+  j.passar(1);
+  const noChao = j.camera.position.y;
+  assert.ok(noChao - altura(15) > 5);
+  j.clicar(0);
+  j.clicar(0);
+  assert.equal(j.tirar('atirar').length, 0);
+  j.eu.estado = 'extraido';
+  j.visao.naveSubiu = 40;
+  j.passar(QUADRO);
+  perto(j.camera.position.y - noChao, 40, 0.2);
+  Object.assign(j.eu, { estado: 'ativo', naNave: false });
+  j.passar(QUADRO);
+  perto(j.jogador.posicao().z, 19.5, 0.2);
+});
+
+test('derrubado pela máquina: a câmera vira para ela e tomba, mesmo se a expedição acaba', (t) => {
+  const j = montar(t);
+  j.passar(0.1);
+  const { x, z } = j.jogador.posicao();
+  j.visao.estado.maquina = { x, z: z - 2, rotY: 0, estado: 'vigiar' };
+  j.visao.eventos = [{ nome: 'caiu', autor: 'a', x, z, dados: { motivo: 'maquina' } }];
+  j.eu.estado = 'perdido';
+  j.passar(QUADRO);
+  j.visao.eventos = [];
+  j.passar(1.5);
+  perto(Math.sin(j.camera.rotation.y), 0, 0.05);
+  assert.ok(Math.cos(j.camera.rotation.y) > 0.9, 'olha para a máquina, que está atrás');
+  assert.ok(j.camera.position.y - altura(z) < 0.7);
+});
+
 test('destruir tira todos os ouvintes', (t) => {
   const j = montar(t);
   j.passar(0.1);

@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
+import { pecasDaArma } from './arma.js';
 import {
   VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarContorno, criarCorpo, criarTinta, esfera, joelho,
   juntar, peca, reta,
@@ -20,7 +21,7 @@ const COURO = '#4a3322';
 const METAL = '#55585a';
 const VISOR = '#0b0f12';
 
-const [TRONCO, CABECA, BRACO_E, ANTE_E, BRACO_D, ANTE_D, COXA_E, CANELA_E, COXA_D, CANELA_D] = Array(10).keys();
+const [TRONCO, CABECA, BRACO_E, ANTE_E, BRACO_D, ANTE_D, COXA_E, CANELA_E, COXA_D, CANELA_D, ARMA] = Array(11).keys();
 const COXA = 0.45;
 const CANELA = 0.45;
 const BRACO = 0.31;
@@ -82,8 +83,8 @@ function geometriaDoTraje(cor) {
     por(ante, cilindro(0.082, 0.082, 0.05, 10), METAL, [0, -0.2, 0]);
     por(ante, caixa(0.09, 0.13, 0.09, 0.035), COURO, [0, -0.3, 0]);
   }
-  por(ANTE_D, caixa(0.05, 0.07, 0.26, 0.015), METAL, [0, -0.35, 0.09]);
-  por(ANTE_D, cilindro(0.035, 0.035, 0.12, 10), '#a5502c', [0, -0.35, 0.25], { gira: [Math.PI / 2, 0, 0] });
+  // O osso da arma tem a frente em +Z; o cano nasce virado para -Z. Um pouco maior, para se ler de longe.
+  for (const g of pecasDaArma(ARMA)) p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
   for (const [coxa, canela] of [[COXA_E, CANELA_E], [COXA_D, CANELA_D]]) {
     por(coxa, cilindro(0.115, 0.095, COXA, 10), PANO, [0, -COXA / 2, 0]);
     por(coxa, caixa(0.05, 0.16, 0.14, 0.02), COURO, [0, -0.2, 0.09]);
@@ -166,13 +167,13 @@ export function criarAmigos({ scene }) {
   };
 
   function criar(j) {
-    const corpo = criarCorpo(traje(j.cor), tinta, 10, 1.9);
+    const corpo = criarCorpo(traje(j.cor), tinta, 11, 1.9);
     const contorno = criarContorno(corpo);
     const tag = etiqueta();
     scene.add(corpo.malha, contorno.malha);
     if (tag) scene.add(tag.sprite);
     return {
-      corpo, contorno, tag, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, ...POSES.pe,
+      corpo, contorno, tag, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, coice: 0, ...POSES.pe,
     };
   }
 
@@ -193,6 +194,7 @@ export function criarAmigos({ scene }) {
   const EIXO_Y = new Vector3(0, 1, 0);
   const EIXO_X = new Vector3(1, 0, 0);
   const origem = new Vector3();
+  const palmaDaArma = new Vector3();
   const v = Array.from({ length: 8 }, () => new Vector3());
 
   function posar(a, j, dt, comNucleo) {
@@ -212,6 +214,7 @@ export function criarAmigos({ scene }) {
     for (const k of Object.keys(pose)) a[k] = aproximar(a[k], pose[k], 9, dt);
     a.tomba = aproximar(a.tomba, caiu ? 1 : 0, 5, dt);
     a.aceno = Math.max(0, a.aceno - dt);
+    a.coice = Math.max(0, a.coice - dt / 0.3);
     a.fase = (a.fase + andou / (2 * a.passada)) % 1;
 
     const chao = altura(j.z);
@@ -258,6 +261,9 @@ export function criarAmigos({ scene }) {
       apontar(ossos[canela], meio, pe, frente);
     });
 
+    const armado = !caiu && !comNucleo && j.estado === 'ativo';
+    const aponta = armado && rapidez < 4.2 && a.aceno === 0; // correndo ou acenando, a arma vai baixa
+    const coice = a.coice * a.coice;
     [[BRACO_E, ANTE_E, -1, 0.5], [BRACO_D, ANTE_D, 1, 0]].forEach(([braco, ante, s, defasa]) => {
       const ombro = v[4].copy(quadril).addScaledVector(sobe, 0.5).add(rumo(s * 0.31, 0, 0, v[5]));
       const balanca = Math.sin((a.fase + defasa) * Math.PI * 2) * a.bracos * 0.32 * mexe;
@@ -267,6 +273,8 @@ export function criarAmigos({ scene }) {
         mao = rumo(0.12 + onda, 0.56, -0.06, v[5]);
       } else if (comNucleo) mao = rumo(-s * 0.13, -0.24, -0.44, v[5]);
       else if (caiu) mao = rumo(s * 0.3, s * 0.3, -0.12, v[5]);
+      else if (aponta && s > 0) mao = rumo(-0.25, -0.2 + olha * 0.25, -0.38 + coice * 0.1, v[5]);
+      else if (aponta) mao = rumo(0.33, -0.16 + olha * 0.4, -0.5 + coice * 0.1, v[5]);
       else if (s > 0) mao = rumo(-0.04, -0.36 + 0.12 * inclina, -0.3 - balanca * 0.5, v[5]);
       else mao = rumo(-0.05, -0.5, -0.1 - balanca, v[5]);
       mao.add(ombro);
@@ -275,7 +283,16 @@ export function criarAmigos({ scene }) {
       const palma = rumo(0, 0, -1, v[6]);
       apontar(ossos[braco], ombro, cotovelo, palma);
       apontar(ossos[ante], cotovelo, mao, palma);
+      if (s > 0) palmaDaArma.copy(mao);
     });
+    if (armado && a.aceno === 0) {
+      const mira = (aponta ? olha : -0.75) + coice * 0.35;
+      apontar(ossos[ARMA], palmaDaArma, v[4].copy(palmaDaArma).sub(rumo(0, Math.cos(mira), Math.sin(mira), v[5])), rumo(0, Math.sin(mira), -Math.cos(mira), v[6]));
+    } else {
+      // Na cintura, com o cano para baixo.
+      const cinto = v[4].copy(quadril).add(rumo(0.3, 0.05, 0.02, v[5]));
+      apontar(ossos[ARMA], cinto, v[7].copy(cinto).add(rumo(0, 0, 1, v[5])), rumo(0, -1, 0, v[6]));
+    }
     a.corpo.malha.boundingSphere.center.set(j.x, chao + 0.9, j.z);
   }
 
@@ -285,7 +302,7 @@ export function criarAmigos({ scene }) {
       const { estado, eu, meuId } = visao;
       const vistos = new Set();
       for (const j of estado.jogadores) {
-        if (j.id === meuId || !['ativo', 'caido', 'ausente'].includes(j.estado)) continue;
+        if (j.id === meuId || j.naNave || !['ativo', 'caido', 'ausente'].includes(j.estado)) continue;
         vistos.add(j.id);
         if (!amigos.has(j.id)) amigos.set(j.id, criar(j));
         const a = amigos.get(j.id);
@@ -307,6 +324,10 @@ export function criarAmigos({ scene }) {
         a.tag.sprite.position.set(j.x, altura(j.z) + acima + tamanho * 0.12, j.z);
       }
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
+    },
+    atirar(id) {
+      const a = amigos.get(id);
+      if (a) a.coice = 1;
     },
     acenar(id) {
       const a = amigos.get(id);

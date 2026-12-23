@@ -1,5 +1,6 @@
 // Interface da expedição: ar, Maré, amigos, mochila, ação, avisos e conexão. Só lê a Visao.
 import { CONFIG } from '../shared/config.js';
+import { altura } from '../shared/terreno.js';
 import './hud.css';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -78,6 +79,54 @@ export function lerQueda(dados, meuId, jogadores) {
   return `${frase} a máquina.`;
 }
 
+// Onde o aviso de ação aparece
+
+const ABERTURA = 70 * (Math.PI / 180); // a da câmera, em cena.js
+const TOPO_DO_ITEM = { sucata: 0.35, cristal: 1.2, capsula: 0.72 };
+const FAIXA = { x: 0.62, cima: 0.55, baixo: -0.6 }; // longe dos cantos, onde ficam ar, amigos e mochila
+
+/**
+ * O topo do item na tela, de -1 a 1 em cada eixo, com y para cima. Fora da faixa, encosta na borda dela.
+ * @param {Visao['camera']} camera @param {{x:number,y:number,z:number}} ponto @param {number} aspecto
+ */
+export function ondeNaTela(camera, ponto, aspecto) {
+  const [dx, dy, dz] = [ponto.x - camera.x, ponto.y - camera.y, ponto.z - camera.z];
+  const [s, c] = [Math.sin(camera.rotY), Math.cos(camera.rotY)];
+  const lado = dx * c - dz * s;
+  const frente = -(dx * s + dz * c);
+  const [sx, cx] = [Math.sin(camera.rotX), Math.cos(camera.rotX)];
+  const fundo = frente * cx + dy * sx;
+  const sobe = dy * cx - frente * sx;
+  const meia = Math.tan(ABERTURA / 2);
+  if (fundo < 0.05) return { x: Math.sign(lado) * FAIXA.x, y: FAIXA.baixo, fora: true };
+  const x = lado / fundo / meia / aspecto;
+  const y = sobe / fundo / meia;
+  return {
+    x: Math.min(FAIXA.x, Math.max(-FAIXA.x, x)), y: Math.min(FAIXA.cima, Math.max(FAIXA.baixo, y)),
+    fora: Math.abs(x) > 1 || y < -0.95,
+  };
+}
+
+/** O que dizer enquanto o motor aquece. @returns {{situacao:string, nota:string}} */
+export function lerMotor(eu, estado) {
+  const { nave } = CONFIG;
+  if (eu.naNave) {
+    const vivos = estado.jogadores.filter((j) => ['ativo', 'caido', 'ausente'].includes(j.estado));
+    return {
+      situacao: 'Você está a bordo.',
+      nota: vivos.every((j) => j.naNave) ? 'Todos a bordo. Segure firme.' : 'Falta gente a bordo. G desce.',
+    };
+  }
+  if (Math.hypot(eu.x - nave.x, eu.z - nave.z) <= nave.raio + 6) return { situacao: 'Motor ligado.', nota: 'Vá até a rampa e segure E para entrar na nave.' };
+  return { situacao: 'Motor ligado.', nota: 'Volte para a nave. O barulho atrai a máquina.' };
+}
+
+function lugarDoAlvo({ alvo }, mundo) {
+  const itens = { coletar: mundo.itens, capsula: mundo.capsulas }[alvo.tipo];
+  const item = itens?.find(({ id }) => id === alvo.id);
+  return item && { x: item.x, y: altura(item.z) + TOPO_DO_ITEM[item.tipo ?? 'capsula'], z: item.z };
+}
+
 // Montagem
 
 function el(tag, classe, ...filhos) {
@@ -135,11 +184,14 @@ export function criarHud({ raiz }) {
       el('span', '', el('i', 'icone valor'), valor, ' pontos')));
 
   const acaoTexto = el('span');
-  const acao = el('div', 'acao', el('div', 'anel', el('kbd', '', 'E')), acaoTexto);
+  const acao = el('div', 'acao', el('div', 'anel', el('kbd', '', 'E')), acaoTexto, el('i', 'seta'));
   const centro = el('div', 'centro', el('i', 'ponto'), acao);
 
   const motorConta = el('strong');
-  const motor = el('p', 'motor', 'Motor ligado. Decola em ', motorConta);
+  const motorSituacao = el('span');
+  const motorNota = el('span', 'como');
+  const motor = el('p', 'motor', motorSituacao, ' Decola em ', motorConta, motorNota);
+  const golpe = el('div', 'golpe');
   const avisoTexto = el('p', 'aviso');
   avisoTexto.setAttribute('role', 'status');
   const rede = el('p', 'rede');
@@ -154,7 +206,7 @@ export function criarHud({ raiz }) {
   const debug = el('pre', 'debug');
   const comDebug = new URLSearchParams(globalThis.location?.search ?? '').get('debug') === '1';
 
-  const hud = el('div', 'hud', bordas, ar, mare, amigos, mochila, centro, tela, topo, debug);
+  const hud = el('div', 'hud', bordas, golpe, ar, mare, amigos, mochila, centro, tela, topo, debug);
   raiz.append(hud);
 
   // Avisos: um por vez
@@ -163,6 +215,7 @@ export function criarHud({ raiz }) {
   let pausa = 0;
   const jaAvisou = new Set();
   let motivoDaQueda = '';
+  let quedaHaSeg = Infinity;
   let conexao = { status: 'conectado', atrasoMs: 0 };
   let fps = 60;
   let relogioDoDebug = 0;
@@ -198,7 +251,12 @@ export function criarHud({ raiz }) {
         aviso(dados.faltamMin <= MARE_URGENTE
           ? `Maré em ${dados.faltamMin} minutos do planeta. Volte para a nave.`
           : `Maré em ${dados.faltamMin} minutos do planeta.`);
-      } else if (nome === 'caiu' && autor === meuId) motivoDaQueda = lerQueda(dados, meuId, estado.jogadores);
+      } else if (nome === 'caiu' && autor === meuId) {
+        motivoDaQueda = lerQueda(dados, meuId, estado.jogadores);
+        quedaHaSeg = 0;
+        por(tela, 'queda', dados?.motivo ?? 'maquina');
+        por(golpe, 'visivel', dados?.motivo === 'maquina');
+      }
     }
     if (eu.fator > 1 && eu.estado === 'ativo') avisarUmaVez('fator', 'Você está mais alto. Seu ar paga a diferença.');
   }
@@ -248,10 +306,12 @@ export function criarHud({ raiz }) {
   }
 
   function mostrarTela(eu, reconectando) {
-    const caido = eu.estado === 'caido';
+    // Com todos no chão, a expedição acaba na hora: a tela ainda diz o que houve.
+    const acabou = eu.estado === 'perdido' && motivoDaQueda !== '';
+    const caido = eu.estado === 'caido' || acabou;
     const morto = eu.estado === 'morto';
     por(tela, 'visivel', caido || morto || reconectando);
-    por(hud, 'eu', reconectando ? 'reconectando' : eu.estado);
+    por(hud, 'eu', reconectando ? 'reconectando' : caido ? 'caido' : eu.estado);
     if (reconectando) {
       por(telaTitulo, 'texto', 'Reconectando');
       por(telaMotivo, 'texto', 'A conexão caiu. Tentando de novo a cada 2 segundos.');
@@ -261,14 +321,33 @@ export function criarHud({ raiz }) {
       por(telaTitulo, 'texto', 'Você caiu');
       por(telaMotivo, 'texto', motivoDaQueda);
       por(telaConta, 'texto', `${Math.ceil(eu.restaSeg)} s`);
-      por(telaConta, 'visivel', true);
-      por(telaAjuda, 'texto', `Um amigo levanta você em ${CONFIG.caido.socorroSeg} s, se chegar a tempo.`);
+      por(telaConta, 'visivel', !acabou);
+      por(telaAjuda, 'texto', acabou
+        ? 'Não sobrou ninguém de pé. A expedição acabou.'
+        : `Um amigo levanta você em ${CONFIG.caido.socorroSeg} s, se chegar a tempo.`);
     } else if (morto) {
       por(telaTitulo, 'texto', 'Você morreu');
       por(telaMotivo, 'texto', 'O que você levava ficou no chão. Alguém ainda pode buscar.');
       por(telaConta, 'visivel', false);
       por(telaAjuda, 'texto', 'Espere o grupo decolar para voltar à base.');
     }
+  }
+
+  /** O aviso fica logo acima do que se vai pegar, para nunca cobri-lo. O resto continua no centro. */
+  function mostrarAcao({ eu, mundo, camera }) {
+    por(acao, 'visivel', Boolean(eu.alvo) && eu.estado === 'ativo');
+    por(acao, '--progresso', (Math.round(eu.progresso * 100) / 100).toFixed(2));
+    if (!eu.alvo) return;
+    por(acaoTexto, 'texto', eu.alvo.texto);
+    const lugar = lugarDoAlvo(eu, mundo);
+    if (!lugar) {
+      por(acao, 'preso', 'nao');
+      return;
+    }
+    const { x, y, fora } = ondeNaTela(camera, lugar, (globalThis.innerWidth || 16) / (globalThis.innerHeight || 9));
+    por(acao, 'preso', fora ? 'fora' : 'sim');
+    por(acao, '--x', `${(x * 50).toFixed(1)}vw`);
+    por(acao, '--y', `${(-y * 50).toFixed(1)}vh`);
   }
 
   function mostrarDebug(dt, { eu, estado, distMaquina }) {
@@ -291,6 +370,11 @@ export function criarHud({ raiz }) {
     /** @param {number} dt @param {Visao} visao */
     atualizar(dt, visao) {
       const { eu, estado } = visao;
+      quedaHaSeg += dt;
+      if (quedaHaSeg > 2) {
+        por(golpe, 'visivel', false);
+        if (eu.estado === 'ativo') motivoDaQueda = '';
+      }
       lerEventos(visao);
 
       const lidoAr = lerAr(eu);
@@ -312,12 +396,17 @@ export function criarHud({ raiz }) {
       mostrarAmigos(visao);
       mostrarMochila(eu);
 
-      por(acao, 'visivel', Boolean(eu.alvo) && eu.estado === 'ativo');
-      if (eu.alvo) por(acaoTexto, 'texto', eu.alvo.texto);
-      por(acao, '--progresso', (Math.round(eu.progresso * 100) / 100).toFixed(2));
+      mostrarAcao(visao);
 
-      por(motor, 'visivel', estado.motorRestaSeg !== null);
-      if (estado.motorRestaSeg !== null) por(motorConta, 'texto', `${Math.ceil(estado.motorRestaSeg)} s`);
+      const ligado = estado.motorRestaSeg !== null && !(visao.naveSubiu > 0);
+      por(motor, 'visivel', ligado);
+      if (ligado) {
+        const lido = lerMotor(eu, estado);
+        por(motorSituacao, 'texto', lido.situacao);
+        por(motorConta, 'texto', `${Math.ceil(estado.motorRestaSeg)} s`);
+        por(motorNota, 'texto', lido.nota);
+        por(motor, 'bordo', eu.naNave ? 'sim' : 'nao');
+      }
       por(rede, 'visivel', conexao.status === 'ruim');
       if (conexao.status === 'ruim') por(rede, 'texto', `Conexão ruim: ${Math.round(conexao.atrasoMs / 10) * 10} ms de atraso`);
       mostrarTela(eu, conexao.status === 'reconectando');
@@ -335,6 +424,7 @@ export function criarHud({ raiz }) {
       fila.length = 0;
       atual = null;
       motivoDaQueda = '';
+      quedaHaSeg = Infinity;
       jaAvisou.clear();
     },
   };

@@ -11,8 +11,8 @@ function pontaDaSombra(altura, planetaMin) {
   return { x: (d.x / -d.y) * altura, z: (d.z / -d.y) * altura };
 }
 
-test('elevação de 65° em 0 a 5° em 60 minutos, e fica nisso', () => {
-  for (const [min, graus] of [[0, 65], [30, 35], [60, 5], [75, 5], [-1, 65]]) {
+test('elevação de 24° em 0 a 5° em 60 minutos, e fica nisso', () => {
+  for (const [min, graus] of [[0, 24], [30, 14.5], [60, 5], [75, 5], [-1, 24]]) {
     assert.ok(Math.abs(elevacao(min) - graus) < 1e-9, `${min}`);
     assert.ok(Math.abs(direcaoDaLuz(min).length() - 1) < 1e-12);
   }

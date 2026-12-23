@@ -1,2 +1,374 @@
-// ESQUELETO: as capturas das câmeras fixas são da T14.
-export {};
+// Fotos e medidas das câmeras fixas, na build de produção e com 4 jogadores.
+//
+//   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--baixa]
+//
+// cenas: nomes separados por vírgula, com o minuto opcional: F1@5,F1@50,cristal. Sem nada, F1 a F6 aos
+// 5 e aos 50 minutos. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
+// pausa. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+import WebSocket from 'ws';
+
+const RAIZ = fileURLToPath(new URL('..', import.meta.url));
+const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PORTA = 47390;
+const PORTA_DO_CHROME = 47391;
+const TEMPERATURA_MAXIMA = 80;
+const PAUSA_MS = 2500;
+const MEDIR_SEG = 3;
+const PADRAO = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].flatMap((f) => [`${f}@5`, `${f}@50`]);
+
+const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+
+/** Roda dentro do navegador. É texto porque só existe aqui, fora do jogo. */
+const PAGINA = /* js */ `
+import { WebGLRenderer } from 'three';
+import { criarCena } from '/client/cena.js';
+import { criarEntidades } from '/client/entidades.js';
+import { criarHud } from '/client/hud.js';
+import { CONFIG } from '/shared/config.js';
+import { altura, centroDaTrilha } from '/shared/terreno.js';
+
+const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+document.querySelector('#cena').append(renderer.domElement);
+const cena = criarCena({ renderer });
+const { scene, camera } = cena;
+const hud = criarHud({ raiz: document.querySelector('#hud') });
+camera.aspect = innerWidth / innerHeight;
+camera.updateProjectionMatrix();
+camera.rotation.order = 'YXZ';
+
+const T = (z, dx = 0) => centroDaTrilha(z) + dx;
+const { nucleo } = CONFIG;
+const bicho = (estado, z, dx, rotY, v = 0) => ({ estado, z, x: T(z, dx), rotY, v });
+const naMata = (m, rotX = -0.01) => ({ z: 220, rotX, m });
+const olharPara = (x, z, alvo) => Math.atan2(x - alvo.x, z - alvo.z);
+const CENAS = {
+  F1: { z: 50, dx: 2, rotX: -0.13 },
+  F2: { z: 125, rotX: -0.03 },
+  F3: { z: 220, rotX: 0.02 },
+  F4: { z: 285, x: 9, rotX: -0.05 },
+  F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
+  F6: naMata(bicho('escutar', 245, 1, 0.5)),
+  'F6-vagar': naMata(bicho('vagar', 245, 1, 1.1, 1.5)),
+  'F6-investigar': naMata(bicho('investigar', 245, 1, 0.5, 3)),
+  'F6-cacar': naMata(bicho('cacar', 245, 1, 0.12, 6.5)),
+  'F6-vigiar': naMata(bicho('vigiar', 245, 1, 0.8)),
+  'F6-atordoada': naMata(bicho('atordoada', 245, 1, 1)),
+  'maquina-40m': naMata(bicho('cacar', 260, 2, 0.1, 6.5)),
+  'maquina-40m-escutar': naMata(bicho('escutar', 260, 2, 0.4)),
+  'maquina-perto': naMata(bicho('cacar', 227, 0.6, 0.25, 6.5), 0.05),
+  'maquina-lado': naMata(bicho('cacar', 230, 0, 1.45, 6.5)),
+  nave: { z: 27, x: 5, rotY: 0.4, rotX: 0.08, motor: 42, hud: true },
+  'nave-rampa': { z: 22.3, x: 0.3, rotY: 0, rotX: 0.05, motor: 40, hud: true, acao: 'Entrar na nave' },
+  'nave-dentro': { z: 15, x: 0, rotX: -0.05, motor: 33, hud: true, naNave: true },
+  'nave-subindo': { z: 15, x: 0, rotX: -0.4, naNave: true, subiu: 45 },
+  tiro: { ...naMata(bicho('investigar', 238, 0.5, 0.2, 3)), evento: ['tiro', 0.03] },
+  acerto: { ...naMata(bicho('investigar', 232, 0.5, 0.2, 3)), evento: ['acerto', 0.1] },
+  atordoada: { ...naMata(bicho('atordoada', 230, 0.5, 0.4)), evento: ['atordoada', 0.15] },
+  'bote-arma': { ...naMata(bicho('cacar', 222, 0, 0.05, 0), 0.2), evento: ['caiu', 0.26] },
+  'bote-bate': { ...naMata(bicho('cacar', 222, 0, 0.05, 0), 0.2), evento: ['caiu', 0.42] },
+  amigos: { z: 220, rotX: -0.05, amigos: true },
+  cristal: { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 1.4, 0.3], ['cristal', 12, 3], ['cristal', 25, -5]], alvo: 0, hud: true },
+  'cristal-perto': { z: 450, dx: -8, rotX: -0.5, itens: [['cristal', 2, 0.2]] },
+  'cristal-longe': { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 15, 2], ['cristal', 30, -4], ['cristal', 42, 6]] },
+  objetos: { z: 220, rotX: -0.42, itens: [['sucata', 3, -1.4], ['cristal', 3.4, -0.4], ['sucata', 3, 0.6], ['capsula', 3.2, 1.6]] },
+  'objetos-longe': { z: 220, rotX: -0.05, itens: [['sucata', 9, -2], ['capsula', 12, 1.5], ['sucata', 18, 2.5], ['capsula', 22, -1]] },
+};
+
+const amigo = (id, cor, z, dx) => ({
+  id, nome: ['Rui', 'Lia', 'Téo', 'Bia'][cor], cor, x: T(z, dx), z, rotY: 0.4, rotX: 0, postura: 'pe',
+  camada: 'Mata', ritmo: 1, fator: 1, ar: 80, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 6,
+  municao: 6, iscas: 2, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
+});
+
+let entidades = null;
+let visao = null;
+let versao = 0;
+
+window.montar = (nome, min, comAmigos) => {
+  const s = CENAS[nome];
+  const z = s.z;
+  const x = s.x ?? T(z, s.dx ?? 0);
+  const rotY = s.rotY ?? (s.olhar ? olharPara(x, z, s.olhar) : Math.PI);
+  const olho = s.naNave ? 5.7 + (s.subiu ?? 0) : 1.65;
+  camera.position.set(x, altura(z) + olho, s.naNave ? z + 0.7 : z);
+  camera.rotation.set(s.rotX, rotY, 0);
+  const camada = CONFIG.camadas.findLast(({ zMin }) => z >= zMin);
+  const eu = { ...amigo('eu', 0, z, 0), x, rotY, rotX: s.rotX, camada: camada.nome, ritmo: camada.ritmo, naNave: Boolean(s.naNave) };
+  if (s.acao) Object.assign(eu, { alvo: { tipo: 'embarcar', id: 'nave', texto: s.acao }, progresso: 0.3 });
+  // Os itens ficam medidos da câmera: à frente e para a direita.
+  const coisas = (s.itens ?? []).map(([tipo, frente, lado], i) => ({ id: 'i' + i, tipo, x: x - lado, z: z + frente }));
+  if (s.alvo !== undefined) {
+    const item = coisas[s.alvo];
+    eu.alvo = { tipo: 'coletar', id: item.id, texto: 'Coletar ' + item.tipo };
+    eu.progresso = 0.4;
+  }
+  const outros = s.amigos
+    ? [{ ...amigo('b', 1, z + 3, -1.1), rotY: 2.2 }, { ...amigo('c', 2, z + 4, 0.9), rotY: 0.5 }, { ...amigo('d', 3, z + 9, -0.5), rotY: 1.4 }]
+    : comAmigos ? [amigo('b', 1, z + 8, -2), amigo('c', 2, z + 12, 2), amigo('d', 3, z + 16, -1)] : [];
+  const m = s.m ?? { x: 0, z: 0, rotY: 0, estado: 'vagar', v: 0 };
+  const longe = m.z === 0 ? CONFIG.vale.zMax : Math.hypot(m.x - x, m.z - z);
+  visao = {
+    meuId: 'eu', eu, eventos: [], distMaquina: longe,
+    naveSubiu: s.subiu ?? 0,
+    camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY, rotX: s.rotX },
+    mundo: {
+      versao: ++versao, recargasDaNave: 2,
+      itens: coisas.filter(({ tipo }) => tipo !== 'capsula'), capsulas: coisas.filter(({ tipo }) => tipo === 'capsula'),
+    },
+    estado: {
+      seq: 0, tSeg: 0, planetaMin: min, ritmo: camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
+      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado },
+      guincho: { pos: 0, operador: null, passageiros: [] },
+      nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
+    },
+  };
+  entidades?.destruir();
+  entidades = criarEntidades({ scene });
+  // A luz chega aos poucos e a máquina precisa andar para pôr os pés: adianta 3 s.
+  for (let i = 90; i >= 0; i--) {
+    const volta = (m.v * i) / 60;
+    visao.estado.maquina.x = m.x + Math.sin(m.rotY) * volta;
+    visao.estado.maquina.z = m.z + Math.cos(m.rotY) * volta;
+    const [oQue, haSeg] = s.evento ?? [];
+    const alvo = oQue === 'tiro' || oQue === 'caiu' ? { x, z } : visao.estado.maquina;
+    visao.eventos = oQue && i === Math.round(haSeg * 60)
+      ? [{ nome: oQue, autor: 'eu', x: alvo.x, z: alvo.z, dados: { rotY, rotX: s.rotX, motivo: 'maquina' } }] : [];
+    cena.atualizar(1 / 30, visao);
+    entidades.atualizar(1 / 60, visao);
+  }
+  document.querySelector('#hud').hidden = !s.hud;
+  hud.atualizar(0.016, visao);
+  renderer.render(scene, camera);
+};
+
+/** Chamadas com sombra; triângulos só da câmera, sem o passe de sombra. */
+window.contar = () => {
+  renderer.render(scene, camera);
+  const { calls } = renderer.info.render;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.render(scene, camera);
+  const { triangles } = renderer.info.render;
+  renderer.shadowMap.autoUpdate = true;
+  return { chamadas: calls, triangulos: triangles };
+};
+
+const meio = (lista, parte) => lista.toSorted((a, b) => a - b)[Math.min(lista.length - 1, Math.floor(lista.length * parte))];
+
+/**
+ * Tempo entre quadros do navegador, com o limite de 60 do jogo, e o custo de cada um: CPU é o trabalho de
+ * JavaScript; "total" espera a placa terminar, lendo um ponto da tela.
+ */
+window.medir = (seg) => new Promise((pronto) => {
+  const gl = renderer.getContext();
+  const ponto = new Uint8Array(4);
+  const cpu = [];
+  const total = [];
+  const entre = [];
+  let antes = null;
+  let proximo = performance.now();
+  const fim = proximo + seg * 1000;
+  let aquecer = 20;
+  const quadro = (agora) => {
+    if (agora >= fim) {
+      pronto({
+        quadros: entre.length, entreMeio: meio(entre, 0.5), entreP95: meio(entre, 0.95),
+        cpuMedia: cpu.reduce((a, b) => a + b, 0) / cpu.length, totalMeio: meio(total, 0.5), totalP95: meio(total, 0.95),
+      });
+      return;
+    }
+    requestAnimationFrame(quadro);
+    if (agora < proximo - 2) return;
+    proximo = Math.max(proximo + 1000 / 60, agora);
+    const a = performance.now();
+    cena.atualizar(1 / 60, visao);
+    entidades.atualizar(1 / 60, visao);
+    renderer.render(scene, camera);
+    const b = performance.now();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ponto);
+    const c = performance.now();
+    if (aquecer-- > 0) { antes = agora; return; }
+    cpu.push(b - a);
+    total.push(c - a);
+    entre.push(agora - antes);
+    antes = agora;
+  };
+  requestAnimationFrame(quadro);
+});
+
+window.qualidade = (nivel) => cena.qualidade(nivel);
+window.placa = () => {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'desconhecida';
+};
+window.pronto = true;
+`;
+
+const HTML = `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/fotos.css">
+<style>body{margin:0;overflow:hidden;background:#000}#cena{position:fixed;inset:0}#hud{position:fixed;inset:0}</style>
+<div id="cena"></div><div id="hud"></div><script type="module" src="/fotos.js"></script>`;
+
+/** @returns {number|null} °C, ou null sem placa da NVIDIA */
+export function temperaturaDaPlaca() {
+  try {
+    return Number(execFileSync('nvidia-smi', ['--query-gpu=temperature.gpu', '--format=csv,noheader,nounits']).toString());
+  } catch {
+    return null;
+  }
+}
+
+async function compilar() {
+  const ENTRADA = 'virtual:fotos';
+  const saida = await build({
+    configFile: false, root: RAIZ, logLevel: 'error',
+    plugins: [{
+      name: 'pagina-de-fotos',
+      resolveId: (id) => {
+        if (id === ENTRADA) return `\0${ENTRADA}`;
+        return /^\/(client|shared)\//.test(id) ? join(RAIZ, id) : null;
+      },
+      load: (id) => (id === `\0${ENTRADA}` ? PAGINA : null),
+    }],
+    build: { write: false, rollupOptions: { input: ENTRADA, output: { entryFileNames: 'fotos.js', assetFileNames: 'fotos.[ext]' } } },
+  });
+  const arquivos = new Map((Array.isArray(saida) ? saida[0] : saida).output.map((o) => [`/${o.fileName}`, o.code ?? o.source]));
+  arquivos.set('/', HTML);
+  return arquivos;
+}
+
+function servir(arquivos) {
+  const tipos = { js: 'text/javascript', css: 'text/css' };
+  const servidor = createServer((req, res) => {
+    const corpo = arquivos.get(req.url);
+    res.writeHead(corpo === undefined ? 404 : 200, { 'content-type': `${tipos[req.url.split('.').pop()] ?? 'text/html'}; charset=utf-8` });
+    res.end(corpo);
+  });
+  return new Promise((pronto) => servidor.listen(PORTA, '127.0.0.1', () => pronto(servidor)));
+}
+
+/** Uma aba do Chrome sem janela, comandada pelo protocolo de depuração. */
+async function abrirChrome() {
+  const perfil = await mkdtemp(join(tmpdir(), 'horizonte-fotos-'));
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--use-angle=d3d11', '--no-first-run', '--mute-audio', '--hide-scrollbars', '--window-size=1920,1080',
+    `--remote-debugging-port=${PORTA_DO_CHROME}`, `--user-data-dir=${perfil}`, 'about:blank',
+  ]);
+  const saiu = new Promise((pronto) => chrome.once('exit', pronto));
+  let alvo = null;
+  for (let i = 0; i < 60 && !alvo; i++) {
+    await espera(200);
+    alvo = await fetch(`http://127.0.0.1:${PORTA_DO_CHROME}/json`).then((r) => r.json())
+      .then((abas) => abas.find(({ type }) => type === 'page')).catch(() => null);
+  }
+  if (!alvo) {
+    chrome.kill();
+    throw new Error('O Chrome não abriu');
+  }
+  const ws = new WebSocket(alvo.webSocketDebuggerUrl, { maxPayload: 2 ** 28 });
+  await new Promise((pronto) => ws.once('open', pronto));
+  const esperando = new Map();
+  const avisos = new Set();
+  let id = 0;
+  ws.on('message', (dados) => {
+    const { id: qual, result, error, method, params } = JSON.parse(dados);
+    if (qual) {
+      const { pronto, falhou } = esperando.get(qual);
+      esperando.delete(qual);
+      if (error) falhou(new Error(error.message));
+      else pronto(result);
+    } else if (method === 'Runtime.exceptionThrown') avisos.add(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+    else if (method === 'Runtime.consoleAPICalled' && params.type !== 'log') avisos.add(params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 1500));
+  });
+  const comando = (method, params = {}) => new Promise((pronto, falhou) => {
+    esperando.set(++id, { pronto, falhou });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  async function rodar(expression) {
+    const { result, exceptionDetails } = await comando('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+  await comando('Runtime.enable');
+  await comando('Page.enable');
+  await comando('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+  return {
+    comando, rodar, avisos,
+    async fechar() {
+      ws.close();
+      chrome.kill();
+      await saiu;
+      await espera(500);
+      await rm(perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
+    },
+  };
+}
+
+async function fotografar(pasta, cenas, { medir, baixa }) {
+  await mkdir(pasta, { recursive: true });
+  const servidor = await servir(await compilar());
+  const chrome = await abrirChrome();
+  const medidas = [];
+  let maxima = 0;
+  const conferirCalor = () => {
+    const graus = temperaturaDaPlaca();
+    if (graus === null) return;
+    maxima = Math.max(maxima, graus);
+    if (graus > TEMPERATURA_MAXIMA) throw new Error(`Parei: a placa chegou a ${graus} °C`);
+  };
+  try {
+    await chrome.comando('Page.navigate', { url: `http://127.0.0.1:${PORTA}/` });
+    for (let i = 0; i < 100 && !(await chrome.rodar('window.pronto === true')); i++) await espera(200);
+    console.log('placa:', await chrome.rodar('placa()'));
+    if (baixa) await chrome.rodar("qualidade('baixa')");
+    for (const pedido of cenas) {
+      conferirCalor();
+      const [nome, min = '30'] = pedido.split('@');
+      const arquivo = `${nome}-min${min.padStart(2, '0')}${baixa ? '-baixa' : ''}`;
+      await chrome.rodar(`montar('${nome}', ${Number(min)}, false)`);
+      const { data } = await chrome.comando('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(pasta, `${arquivo}.png`), Buffer.from(data, 'base64'));
+      if (medir) {
+        await chrome.rodar(`montar('${nome}', ${Number(min)}, true)`);
+        const medida = { cena: arquivo, ...await chrome.rodar('contar()'), ...await chrome.rodar(`medir(${MEDIR_SEG})`) };
+        medidas.push(medida);
+        conferirCalor();
+        await espera(PAUSA_MS);
+      }
+      console.log('pronta:', arquivo);
+    }
+  } finally {
+    await chrome.fechar();
+    servidor.close();
+    if (medidas.length > 0) {
+      const curto = (n) => Math.round(n * 10) / 10;
+      console.table(medidas.map(({ cena, chamadas, triangulos, ...t }) => ({
+        cena, chamadas, 'triângulos (mil)': Math.round(triangulos / 1000), quadros: t.quadros,
+        'entre quadros (ms)': curto(t.entreMeio), 'p95 (ms)': curto(t.entreP95), 'CPU média (ms)': curto(t.cpuMedia),
+        'CPU + placa (ms)': curto(t.totalMeio), 'CPU + placa p95 (ms)': curto(t.totalP95),
+      })));
+      await writeFile(join(pasta, `medidas${baixa ? '-baixa' : ''}.json`), `${JSON.stringify(medidas, null, 2)}\n`);
+    }
+    console.log('console da página:', chrome.avisos.size ? [...chrome.avisos].join('\n') : 'limpo');
+    console.log('placa, máxima lida:', maxima || 'sem leitura', '°C');
+  }
+}
+
+const argumentos = process.argv.slice(2);
+if (import.meta.filename === process.argv[1]) {
+  const [pasta, cenas] = argumentos.filter((a) => !a.startsWith('--'));
+  if (!pasta) {
+    console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--baixa]');
+    process.exit(1);
+  }
+  await fotografar(pasta, cenas?.split(',') ?? PADRAO, {
+    medir: argumentos.includes('--medir'), baixa: argumentos.includes('--baixa'),
+  });
+}

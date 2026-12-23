@@ -31,6 +31,7 @@ const RUIDO_DA_POSTURA = { agachado: RUIDO.agachado, pe: RUIDO.andando, correndo
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const dentroDaNave = (p) => distancia(p, NAVE) <= NAVE.raio;
+const FOLGA_DA_RAMPA = 2.5; // a rampa sai do raio da nave: dá para entrar já no pé dela
 const arredondar = (n) => Math.round(n * 1000) / 1000;
 const direcao = (rotY) => ({ x: -Math.sin(rotY), z: -Math.cos(rotY) });
 const estacao = (pos) => ({ x: GUINCHO.x, z: pos === 0 ? GUINCHO.zCima : GUINCHO.zBaixo });
@@ -134,6 +135,7 @@ export function criarPartida(
     municao: PERFIL.municao + PERFIL.coldrePorNivel * niveis.coldre + extras.municao,
     iscas: PERFIL.iscas + extras.iscas,
     noGuincho: false,
+    naNave: false,
     segurando: false,
     alvo: null,
     progresso: 0,
@@ -192,7 +194,7 @@ export function criarPartida(
     if (![x, z, rotY, rotX].every(Number.isFinite)) return { x: j.x, z: j.z };
     j.rotY = rotY;
     j.rotX = rotX;
-    if (j.noGuincho) return null; // a cabine leva
+    if (j.noGuincho || j.naNave) return null; // a cabine leva
     const andou = Math.hypot(x - j.x, z - j.z);
     if (j.estado === 'caido') return andou > FOLGA_DA_POSICAO ? { x: j.x, z: j.z } : null;
 
@@ -223,6 +225,7 @@ export function criarPartida(
     if (leva(j)) largarNucleo(j, j);
     guincho.passageiros = guincho.passageiros.filter((id) => id !== j.id);
     if (j.noGuincho) sairDaCabine(j);
+    if (j.naNave) descerDaNave(j);
     Object.assign(j, { segurando: false, alvo: null, progresso: 0 });
   }
 
@@ -277,7 +280,7 @@ export function criarPartida(
       tipo: 'dividir',
       duracao: AR.dividirSeg,
       alvos: (j) => (j.ar > AR.dividirMinimoProprio
-        ? jogadores.filter((o) => o !== j && o.estado === 'ativo' && !o.noGuincho
+        ? jogadores.filter((o) => o !== j && o.estado === 'ativo' && !o.noGuincho && !o.naNave
           && o.ar < AR.dividirAmigoAbaixoDe)
         : []),
       texto: (o) => `Dividir ar com ${o.nome}`,
@@ -346,6 +349,18 @@ export function criarPartida(
       texto: () => 'Operar o guincho',
     },
     {
+      tipo: 'embarcar',
+      duracao: NAVE.embarcarSeg,
+      alvos: (j) => (motorRestaSeg !== null && distancia(j, NAVE) <= NAVE.raio + FOLGA_DA_RAMPA
+        ? [{ id: 'nave', x: j.x, z: j.z }] : []),
+      texto: () => 'Entrar na nave',
+      concluir(j) {
+        Object.assign(j, { naNave: true, x: NAVE.x, z: NAVE.z, postura: 'pe' });
+        seguirPortador(j);
+        avisar('embarcou', NAVE, j.id);
+      },
+    },
+    {
       tipo: 'recarregar',
       duracao: AR.recargaSeg,
       alvos: (j) => (recargasDaNave > 0 && j.ar < AR.recargaAbaixoDe
@@ -375,6 +390,12 @@ export function criarPartida(
     avisar('motorLigou', NAVE, autor);
   }
 
+  function descerDaNave(j) {
+    Object.assign(j, { naNave: false, saldoSeg: SALDO_DE_MOVIMENTO_SEG },
+      resolverColisao(NAVE.x, NAVE.z + NAVE.raio - 0.5, RAIO_DO_JOGADOR));
+    seguirPortador(j);
+  }
+
   function escolherAlvo(j) {
     for (const acao of ACOES) {
       let melhor = null;
@@ -400,7 +421,7 @@ export function criarPartida(
     guincho.operador = porId.get(guincho.operador)?.segurando ? guincho.operador : null;
     let operador = null;
     for (const j of jogadores) {
-      const escolha = j.estado === 'ativo' && !j.noGuincho ? escolherAlvo(j) : null;
+      const escolha = j.estado === 'ativo' && !j.noGuincho && !j.naNave ? escolherAlvo(j) : null;
       if (!escolha) {
         j.alvo = null;
         j.progresso = 0;
@@ -593,7 +614,7 @@ export function criarPartida(
 
   function passoDaMaquina(dt) {
     const visiveis = jogadores
-      .filter((j) => !j.noGuincho) // na cabine, ninguém é atacado
+      .filter((j) => !j.noGuincho && !j.naNave) // na cabine, ninguém é atacado
       .map(({ id, x, z, estado }) => ({ id, x, z, estado }));
     const { derrubados } = maquina.passo(dt, { jogadores: visiveis, planetaMin });
     const agora = maquina.estado();
@@ -667,6 +688,11 @@ export function criarPartida(
 
   function passoDoFim(dt) {
     if (motorRestaSeg !== null) {
+      // Com todos os vivos a bordo, não há por que esperar o motor inteiro.
+      const vivos = jogadores.filter((j) => conta(j) || j.estado === 'ausente');
+      if (vivos.some((j) => j.naNave) && vivos.every((j) => j.naNave || (j.estado === 'caido' && dentroDaNave(j)))) {
+        motorRestaSeg = Math.min(motorRestaSeg, NAVE.todosABordoSeg);
+      }
       motorRestaSeg = Math.max(0, motorRestaSeg - dt);
       if (motorRestaSeg <= 1e-9) return terminar('decolagem');
     }
@@ -682,16 +708,18 @@ export function criarPartida(
 
     interagir(id, segurando) {
       const j = jogando(id);
-      if (!j || j.noGuincho) return;
+      if (!j || j.noGuincho || j.naNave) return;
       j.segurando = segurando;
       if (!segurando) j.progresso = 0;
     },
 
-    /** G: sai da cabine ou larga o Núcleo 1 m à frente. */
+    /** G: desce da nave, sai da cabine ou larga o Núcleo 1 m à frente. */
     largar(id) {
       const j = jogando(id);
       if (!j) return;
-      if (j.noGuincho) {
+      if (j.naNave) {
+        descerDaNave(j);
+      } else if (j.noGuincho) {
         guincho.passageiros = guincho.passageiros.filter((outro) => outro !== id);
         sairDaCabine(j);
       } else if (leva(j)) {
@@ -704,7 +732,7 @@ export function criarPartida(
       const j = jogando(id);
       // Um passo de folga, porque a mensagem pode chegar adiantada em relação à anterior.
       const pronta = j && tSeg - j.atirouEm >= ARMA.cadenciaSeg - 1 / CONFIG.tickHz - 1e-9;
-      if (!pronta || leva(j) || j.municao <= 0) return;
+      if (!pronta || leva(j) || j.naNave || j.municao <= 0) return;
       j.municao--;
       j.atirouEm = tSeg;
       fazerSom('tiro', j, RUIDO.tiro, id);
@@ -731,7 +759,7 @@ export function criarPartida(
     /** Cai onde o olhar encontra o chão, a até 20 m. */
     lancarIsca(id, { rotY, rotX }) {
       const j = jogando(id);
-      if (!j || leva(j) || j.iscas <= 0) return;
+      if (!j || leva(j) || j.naNave || j.iscas <= 0) return;
       j.iscas--;
       const frente = direcao(rotY);
       const olhos = altura(j.z) + OLHOS[j.postura];
@@ -808,6 +836,7 @@ export function criarPartida(
           iscas: j.iscas,
           nucleo: leva(j),
           noGuincho: j.noGuincho,
+          naNave: j.naNave,
           alvo: j.alvo && { ...j.alvo },
           progresso: arredondar(j.progresso),
         })),
@@ -864,7 +893,7 @@ export function criarPartida(
       if (cmd === 'camada' && j) {
         const camada = CONFIG.camadas.find(({ nome }) => nome === arg.camada);
         if (!camada) return;
-        if (j.noGuincho) this.largar(j.id);
+        if (j.noGuincho || j.naNave) this.largar(j.id);
         const z = Math.max(camada.zMin, NAVE.z) + 10;
         Object.assign(j, { x: centroDaTrilha(z), z });
         seguirPortador(j);

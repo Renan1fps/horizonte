@@ -37,7 +37,7 @@ export const CONFIG = {
   },
 
   guincho: { x: 12, zCima: 290, zBaixo: 440, viagemSeg: 12, raio: 3 },
-  nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60 },
+  nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
   arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1 },

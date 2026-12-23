@@ -534,6 +534,35 @@ test('pass list 11: decolagem extrai só quem está na nave, de pé ou caído', 
   assert.ok(t.nomes().includes('decolou'));
 });
 
+test('nave: com o motor ligado dá para entrar, G desce, e com todos a bordo ela parte em 10 s', () => {
+  const t = montar(2);
+  t.passar(DT);
+  assert.notEqual(t.j('a').alvo?.tipo, 'embarcar', 'sem motor não há o que fazer lá dentro');
+  t.p.depurar('motor');
+  t.andar('a', { x: 0, z: nave.z + 6.5 });
+  t.passar(DT);
+  assert.deepEqual([t.j('a').alvo.tipo, t.j('a').alvo.texto], ['embarcar', 'Entrar na nave']);
+  t.segurar('a', 0.5);
+  assert.deepEqual([t.j('a').naNave, t.j('a').x, t.j('a').z], [true, nave.x, nave.z]);
+  t.p.mover('a', { x: 3, z: nave.z, rotY: 0, rotX: 0, postura: 'pe' });
+  assert.equal(t.j('a').x, nave.x, 'lá dentro não anda');
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  assert.equal(t.j('a').municao, 6);
+  assert.deepEqual(t.maquina.vistos.map((j) => j.id), ['b']);
+  assert.ok(t.p.estado().motorRestaSeg > 50, 'falta gente: o motor segue os 60 s');
+  t.p.largar('a');
+  assert.equal(t.j('a').naNave, false);
+  t.passar(DT);
+  t.segurar('a', 0.5);
+  t.p.interagir('b', false);
+  t.segurar('b', 0.5);
+  assert.ok(t.j('b').naNave && t.p.estado().motorRestaSeg <= 10);
+  t.passar(9.7);
+  assert.equal(t.p.resultado(), null);
+  t.passar(0.5);
+  assert.deepEqual(t.p.resultado().jogadores.map((j) => j.extraido), [true, true]);
+});
+
 test('extras gastos não voltam', () => {
   const t = montar(1, { extras: { municao: 2, iscas: 1 } });
   for (let i = 0; i < 7; i++) {

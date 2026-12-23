@@ -9,6 +9,7 @@ export const AR = {
   uNeblina: { value: new Color(0.5, 0.55, 0.6) },
   uEspalha: { value: new Color(1, 0.8, 0.5) },
   uZenite: { value: new Color(0.2, 0.3, 0.5) },
+  uClarao: { value: 0 }, // com o buraco negro alto e fora da vista, o clarão dele ainda enche o céu
   uDensidade: { value: 0.01 },
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
   uVento: { value: 0 },
@@ -24,7 +25,7 @@ const trechos = CONFIG.vale.perfil.slice(1).map(([z, y], i) => {
 
 export const GLSL_AR = /* glsl */ `
 uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite;
-uniform float uDensidade, uFechado, uVento, uNuvens;
+uniform float uDensidade, uFechado, uVento, uNuvens, uClarao;
 uniform sampler2D uRuido;
 
 float alturaDoVale(float z) {
@@ -38,7 +39,16 @@ float noFundo(float z) { return smoothstep(340., 385., z); }
 vec3 corDoAr(vec3 dir) {
   float s = max(dot(dir, uParaLuz), 0.);
   float s2 = s * s, s8 = s2 * s2 * s2 * s2;
-  return uNeblina + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8);
+  return uNeblina + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8 + .75 * uClarao * s2 * s);
+}
+// O buraco negro alto fica fora da vista: o clarão desce do alto do céu em raios largos.
+vec3 claraoDoAlto(vec3 dir) {
+  float s = max(dot(dir, uParaLuz), 0.);
+  vec3 lado = normalize(cross(vec3(0., 1., 0.), uParaLuz));
+  float volta = atan(dot(dir, cross(uParaLuz, lado)), dot(dir, lado)) / 6.2832;
+  float leque = texture2D(uRuido, vec2(volta * 3., .3 + uNuvens * .0015)).a;
+  float s2 = s * s;
+  return uEspalha * uClarao * s2 * s2 * s * (.9 + 2.4 * smoothstep(.38, .7, leque));
 }
 // Mais densa junto do chão, com manchas que andam.
 vec3 comNeblina(vec3 cor, vec3 pos) {

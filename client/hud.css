@@ -127,6 +127,10 @@
 .hud .centro { position: absolute; top: 50%; left: 50%; }
 .hud .ponto { position: absolute; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgb(255 246 230 / 0.85); box-shadow: 0 0 3px 1px rgb(0 0 0 / 0.7); }
 .hud .acao { position: absolute; top: 3.2em; left: 0; transform: translateX(-50%); display: grid; justify-items: center; gap: 0.45em; font-size: 1.1em; white-space: nowrap; }
+/* Preso a um item: o aviso para um pouco acima do topo dele. A seta aparece se o item está fora da tela. */
+.hud .acao:is([data-preso='sim'], [data-preso='fora']) { top: var(--y, 0); left: var(--x, 0); transform: translate(-50%, calc(-100% - 1.1em)); }
+.hud .acao .seta { display: none; width: 1.3em; height: 0.8em; background: var(--texto); clip-path: polygon(0 0, 100% 0, 50% 100%); filter: drop-shadow(0 0 2px #000); }
+.hud .acao[data-preso='fora'] .seta { display: block; }
 .hud .anel {
   display: grid;
   place-items: center;
@@ -144,12 +148,19 @@
 .hud .topo { position: absolute; top: calc(var(--margem) + 0.2em); left: 50%; transform: translateX(-50%); width: min(38em, 46vw); display: grid; justify-items: center; gap: 0.6em; text-align: center; }
 .hud .motor { padding: 0.35em 0.9em; background: var(--ambar); color: #1c1005; text-shadow: none; border-radius: 3px; font-size: 1.15em; font-weight: 600; }
 .hud .motor strong { display: inline-block; min-width: 2.3em; font-size: 1.25em; }
+.hud .motor .como { display: block; font-size: 0.86em; font-weight: 500; }
+.hud .motor[data-bordo='sim'] { background: #b9e08a; color: #10200a; }
 .hud .rede { padding: 0.25em 0.8em; background: rgb(14 10 7 / 0.8); border-left: 4px solid var(--perigo); }
 .hud .aviso { font-size: 1.35em; line-height: 1.25; padding: 0.4em 1em; background: rgb(14 10 7 / 0.72); border-radius: 3px; text-wrap: balance; transition: opacity 0.25s; }
 .hud .aviso[data-mostra='nao'] { opacity: 0; }
 
 /* Pouco ar: a vista fecha pelas bordas */
 .hud .bordas { position: absolute; inset: 0; z-index: -2; opacity: var(--escuro, 0); background: radial-gradient(ellipse at center, transparent 32%, rgb(8 3 2 / 0.75) 68%, #050201 100%); transition: opacity 0.4s; }
+
+/* O golpe da máquina, no tempo de QUEDA em jogador.js */
+.hud .golpe { position: absolute; inset: 0; z-index: -2; opacity: 0; background: radial-gradient(ellipse at center, rgb(160 24 8 / 0.25), rgb(120 10 4 / 0.85)); animation: golpe 0.9s 0.38s ease-out; }
+@keyframes golpe { 0% { opacity: 0; } 7% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes escurece { from { opacity: 0; } to { opacity: 1; } }
 
 /* Caído, morto e reconectando */
 .hud { isolation: isolate; }
@@ -158,6 +169,7 @@
 .hud .propria p { font-size: 1.3em; text-wrap: balance; }
 .hud .propria .conta { font-size: 4.6em; line-height: 1.1; color: var(--perigo); }
 .hud[data-eu='caido'] .propria { background: radial-gradient(ellipse at center, rgb(20 5 2 / 0.6), rgb(20 4 2 / 0.92)); }
+.hud[data-eu='caido'] .propria[data-queda='maquina'] { animation: escurece 0.7s 1.5s both; }
 .hud[data-eu='morto'] .propria { background: rgb(6 5 5 / 0.86); }
 .hud[data-eu='reconectando'] .propria { background: rgb(14 10 7 / 0.88); }
 .hud:not([data-eu='ativo']) :is(.centro, .bordas) { display: none; }

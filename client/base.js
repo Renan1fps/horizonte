@@ -14,7 +14,7 @@ const TECLAS = [
   ['Shift', 'correr, com barulho'],
   ['C', 'agachar, quase sem som'],
   ['E', 'segurar para interagir'],
-  ['G', 'largar o Núcleo ou sair do guincho'],
+  ['G', 'largar o Núcleo, sair do guincho ou da nave'],
   ['Q', 'acenar'],
   ['Botão esquerdo', 'atirar'],
   ['Botão direito', 'lançar isca'],

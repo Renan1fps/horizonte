@@ -25,7 +25,8 @@ const CHAVE_DO_NOME = 'horizonte.nome';
 const DT_MAXIMO = 0.1;
 const FPS_MAXIMO = 60; // num monitor de 144 Hz, desenhar mais só esquentaria a placa
 const EVENTOS_GUARDADOS = 60; // com a aba escondida não há quadros, e eles se acumulariam
-const DESPEDIDA_SEG = { decolagem: 4, mare: 2, 'todos-perdidos': 2 }; // da última cena até o resumo
+const ACELERACAO_DA_NAVE = 5; // m/s², na decolagem
+const DESPEDIDA_SEG = { decolagem: 6, mare: 2, 'todos-perdidos': 4 }; // da última cena até o resumo
 
 const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 document.querySelector('#cena').append(renderer.domElement);
@@ -83,7 +84,7 @@ function jogar() {
   let prontoNoAr = false;
   /** @type {null | {partidaId:string, jogador:ReturnType<typeof criarJogador>,
    *   entidades:ReturnType<typeof criarEntidades>, mundo:object|null, eventos:object[],
-   *   realinhar:boolean, visao:Visao|null, fim:null|{resultado:Resultado, restaSeg:number}}} */
+   *   decolouSeg:number|null, realinhar:boolean, visao:Visao|null, fim:null|{resultado:Resultado, restaSeg:number}}} */
   let expedicao = null;
 
   function lerNome() {
@@ -151,7 +152,7 @@ function jogar() {
       partidaId,
       jogador: criarJogador({ camera, elemento, enviar: rede.enviar }),
       entidades: criarEntidades({ scene }),
-      mundo: null, eventos: [], realinhar: false, visao: null, fim: null,
+      mundo: null, eventos: [], realinhar: false, visao: null, fim: null, decolouSeg: null,
     };
     hud.aviso('Clique na tela para controlar. Esc solta o mouse.');
   }
@@ -268,13 +269,20 @@ function jogar() {
     /** @type {Visao} */
     const visao = {
       meuId, estado, mundo, eventos: expedicao.eventos.splice(0), eu: noServidor,
-      camera: verDaCamera(), distMaquina: Infinity,
+      camera: verDaCamera(), distMaquina: Infinity, naveSubiu: 0,
     };
+    if (visao.eventos.some((e) => e.nome === 'decolou')) expedicao.decolouSeg = 0;
+    if (expedicao.decolouSeg !== null) {
+      expedicao.decolouSeg += dt;
+      visao.naveSubiu = (ACELERACAO_DA_NAVE / 2) * expedicao.decolouSeg ** 2;
+    }
     // A câmera anda primeiro: todo o resto é desenhado e ouvido a partir dela.
     jogador.atualizar(dt, visao);
     visao.camera = verDaCamera();
     if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
       visao.eu = { ...noServidor, ...jogador.posicao() };
+    } else if (noServidor.estado === 'extraido') {
+      visao.eu = { ...noServidor, naNave: true }; // quem esperava na rampa também sobe
     }
     const ouvido = noServidor.estado === 'morto' ? visao.camera : visao.eu;
     visao.distMaquina = Math.hypot(estado.maquina.x - ouvido.x, estado.maquina.z - ouvido.z);

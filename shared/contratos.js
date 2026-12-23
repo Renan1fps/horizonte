@@ -32,6 +32,7 @@
  *  @property {number} municao @property {number} iscas
  *  @property {boolean} nucleo             está carregando
  *  @property {boolean} noGuincho
+ *  @property {boolean} naNave             entrou na nave e não anda; G desce
  *  @property {{tipo:string, id:string, texto:string}|null} alvo
  *  @property {number} progresso           0 a 1 */
 
@@ -74,7 +75,8 @@
  *  @property {Evento[]} eventos           novos neste quadro
  *  @property {JogadorEstado} eu
  *  @property {{x:number,y:number,z:number,rotY:number,rotX:number}} camera
- *  @property {number} distMaquina */
+ *  @property {number} distMaquina
+ *  @property {number} [naveSubiu]         metros acima do chão, depois do evento 'decolou' */
 
 // Só para o arquivo ser um módulo, e os tipos poderem ser usados com import().
 export {};

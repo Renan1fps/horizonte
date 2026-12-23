@@ -126,6 +126,25 @@ test('avisos: um por vez, na ordem, e os de primeira vez não repetem', () => {
   assert.match(naTela(), /^Maré em 3 minutos/);
 });
 
+test('com o motor ligado, a tela diz o que fazer e avisa quem já está a bordo', () => {
+  const raiz = new Elemento('div');
+  const hud = criarHud({ raiz });
+  hud.atualizar(0.1, visao({ z: 200 }, { motorRestaSeg: 50 }));
+  assert.match(raiz.tudo(), /Motor ligado\. Decola em 50 sVolte para a nave/);
+  hud.atualizar(0.1, visao({ z: 23 }, { motorRestaSeg: 50 }));
+  assert.match(raiz.tudo(), /segure E para entrar na nave/);
+  hud.atualizar(0.1, visao({ z: 15, naNave: true }, { motorRestaSeg: 50 }));
+  assert.match(raiz.tudo(), /Você está a bordo\. Decola em 50 sFalta gente/);
+});
+
+test('sozinho e derrubado: a tela ainda diz o que houve', () => {
+  const raiz = new Elemento('div');
+  const hud = criarHud({ raiz });
+  const queda = { nome: 'caiu', autor: 'a', dados: { motivo: 'maquina', som: 'tiro', autorDoSom: 'a' } };
+  hud.atualizar(0.1, visao({ estado: 'perdido' }, {}, [queda]));
+  assert.match(raiz.tudo(), /Você caiu.*Seu tiro atraiu a máquina.*A expedição acabou/);
+});
+
 test('caído, morto, motor e conexão aparecem', () => {
   const raiz = new Elemento('div');
   const hud = criarHud({ raiz });

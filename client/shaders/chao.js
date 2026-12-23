@@ -124,5 +124,7 @@ export const CASCA = {
     vec3 n = inverseTransformDirection(normal, viewMatrix);
     float f = pow(1. - saturate(-dot(olhar, n)), 4.);
     outgoingLight += corDoAr(reflect(olhar, n)) * f * mix(.05, .3, gBrilho);
+    float contra = max(dot(olhar, uParaLuz), 0.);
+    outgoingLight += uLuzCor * f * (.004 + .035 * contra) * smoothstep(-.3, .6, dot(n, uParaLuz)) * (1. - gBrilho);
   `,
 };

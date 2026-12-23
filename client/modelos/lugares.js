@@ -14,6 +14,7 @@ const CASCO = '#a89a80';
 const CASCO_ESCURO = '#6d6353';
 const REMENDO = '#8c4f30';
 const FERRO = '#33363a';
+const COBRE_DO_CANO = '#7a4a2c';
 
 /** Plano aditivo. `giraSo` gira só em volta do eixo vertical, como um facho. */
 function criarLuz({ largura, alto, giraSo = false, desenho, uniforms = {} }) {
@@ -57,11 +58,55 @@ function liberar(scene, ...malhas) {
   }
 }
 
+const CHAO_DA_NAVE = 3.5;
+/** O olho de quem está a bordo, medido do centro da nave no chão: de pé, de frente para a porta. */
+export const OLHO_NA_NAVE = { y: CHAO_DA_NAVE + 2.2, z: 0.7 };
+
+/** O que se vê de dentro: uma cabine estreita com a porta aberta para o vale. */
+function geometriaDaCabineDaNave() {
+  const p = [];
+  const por = (g, c, em, resto) => p.push(peca(g, c, { em: [em[0], em[1] + CHAO_DA_NAVE, em[2]], ...resto }));
+  por(caixa(3.8, 0.1, 5.2, 0.02), FERRO, [0, 0.62, 0.4]);
+  por(caixa(3.8, 0.1, 5.2, 0.02), CASCO_ESCURO, [0, 3.2, 0.4]);
+  por(caixa(3.8, 2.7, 0.1, 0.02), CASCO_ESCURO, [0, 1.9, -2.1]);
+  for (const s of [-1, 1]) {
+    por(caixa(0.1, 2.7, 5.2, 0.02), CASCO_ESCURO, [s * 1.85, 1.9, 0.4]);
+    por(caixa(0.95, 2.7, 0.16, 0.03), CASCO, [s * 1.45, 1.9, 2.95]); // o batente
+    por(caixa(0.1, 2.2, 0.26, 0.03), REMENDO, [s * 0.99, 1.75, 2.95]);
+    por(caixa(0.03, 1.7, 0.03, 0.01), AMBAR, [s * 1.07, 1.75, 2.83], { luz: 1.8 });
+    por(caixa(0.55, 0.12, 3.2, 0.04), REMENDO, [s * 1.52, 1.12, 0.6]); // bancos
+    por(caixa(0.1, 0.6, 3.2, 0.04), REMENDO, [s * 1.76, 1.55, 0.6]);
+    por(cilindro(0.025, 0.025, 1.5, 8), CASCO, [s * 1.2, 1.75, 2.75]);
+    for (const z of [0.1, 1.3, 2.4]) por(caixa(0.09, 2.6, 0.12, 0.02), FERRO, [s * 1.78, 1.9, z]);
+    por(cilindro(0.05, 0.05, 4.6, 8), COBRE_DO_CANO, [s * 1.55, 3.05, 0.4], { gira: [Math.PI / 2, 0, 0] });
+  }
+  por(caixa(3.8, 0.42, 0.16, 0.03), CASCO, [0, 3.02, 2.95]);
+  por(caixa(1.9, 0.08, 0.24, 0.02), REMENDO, [0, 2.8, 2.95]);
+  por(caixa(0.5, 0.06, 0.12, 0.02), AMBAR, [0, 3.1, 1.6], { luz: 2.4 });
+  por(caixa(2, 0.05, 0.3, 0.01), AMBAR, [0, 0.66, 2.95], { luz: 0.6 });
+  return juntar(p);
+}
+
+/** A rampa dobra na soleira da porta e desce até o chão. Estica em Z ao abrir. */
+const RAMPA = { comprida: 6, desce: 0.74, segundos: 1.6 };
+function geometriaDaRampa() {
+  const p = [];
+  const por = (g, c, em, resto) => p.push(peca(g, c, { em, ...resto }));
+  const { comprida: L } = RAMPA;
+  por(caixa(1.5, 0.08, L, 0.02), CASCO_ESCURO, [0, 0, L / 2]);
+  for (let i = 0; i < 13; i++) por(caixa(1.4, 0.05, 0.08, 0.01), FERRO, [0, 0.06, 0.3 + (i * (L - 0.5)) / 12]);
+  for (const s of [-1, 1]) {
+    por(caixa(0.07, 0.16, L, 0.02), REMENDO, [s * 0.77, 0.05, L / 2]);
+    por(caixa(0.05, 0.03, L - 0.3, 0.01), AMBAR, [s * 0.68, 0.075, L / 2], { luz: 2 });
+  }
+  return juntar(p);
+}
+
 /** Casco sobre pernas: anda-se embaixo dele, porque a nave não tem colisão nas regras. */
 export function criarNave({ scene }) {
   const p = [];
   const por = (g, c, em, resto) => p.push(peca(g, c, { em, ...resto }));
-  const CHAO = 3.5;
+  const CHAO = CHAO_DA_NAVE;
 
   por(cilindro(2.5, 3.4, 0.7, 20), CASCO_ESCURO, [0, CHAO + 0.35, 0]);
   por(cilindro(3.1, 3.4, 1.7, 20), CASCO, [0, CHAO + 1.5, 0]);
@@ -104,8 +149,16 @@ export function criarNave({ scene }) {
   por(esfera(0.17, 12), AMBAR, [0.5, CHAO + 8.3, -0.4], { luz: 5 });
 
   const chao = altura(NAVE.z);
-  const malha = malhaFixa(juntar(p), criarTinta('nave', { metal: 0.6, ferrugem: 0.7 }));
+  const tinta = criarTinta('nave', { metal: 0.6, ferrugem: 0.7 });
+  const malha = malhaFixa(juntar(p), tinta);
   malha.position.set(NAVE.x, chao, NAVE.z);
+  const rampa = malhaFixa(geometriaDaRampa(), tinta);
+  rampa.rotation.x = RAMPA.desce;
+  rampa.visible = false;
+  // Lá dentro não bate sol: a luz vem das lâmpadas e do que entra pela porta.
+  const dentro = malhaFixa(geometriaDaCabineDaNave(), criarTinta('cabine', { metal: 0.25, ferrugem: 0.6, claro: 0.5, neblina: 'gl_FragColor.rgb' }));
+  dentro.castShadow = dentro.receiveShadow = false;
+  dentro.visible = false;
 
   const uForca = { value: 1 };
   const farol = criarLuz({
@@ -122,13 +175,14 @@ export function criarNave({ scene }) {
       c = vec3(1., .55, .2) * x * x * x * .33 * pow(1. - vUv2.y, 1.4) * smoothstep(0., .03, vUv2.y)
         * exp(-vLonge * .005) * smoothstep(8., 30., vLonge) * uForca;`,
   });
-  scene.add(malha, farol, facho);
+  scene.add(malha, rampa, dentro, farol, facho);
 
   let subiu = 0;
-  let rapidez = 0;
-  let partindo = false;
+  let aberta = 0;
   function posicionar() {
     malha.position.y = chao + subiu;
+    rampa.position.set(NAVE.x, chao + CHAO + 0.55 + subiu, NAVE.z + 3.3);
+    dentro.position.set(NAVE.x, chao + subiu, NAVE.z);
     farol.position.set(NAVE.x + 0.5, chao + CHAO + 8.3 + subiu, NAVE.z - 0.4);
     facho.position.set(NAVE.x + 0.5, chao + CHAO + 8.3 + subiu + 30, NAVE.z - 0.4);
   }
@@ -137,22 +191,23 @@ export function criarNave({ scene }) {
   return {
     malha,
     bocais: () => ({ x: NAVE.x, y: malha.position.y + CHAO - 0.6, z: NAVE.z, raio: 1.9 }),
-    decolar() {
-      partindo = true;
-    },
-    atualizar(dt, estado, relogio) {
+    atualizar(dt, { estado, eu, naveSubiu = 0 }, relogio) {
+      const partindo = naveSubiu > 0;
+      const aBordo = Boolean(eu.naNave);
+      subiu = naveSubiu;
       const ligado = estado.motorRestaSeg !== null || partindo;
       uForca.value = ligado ? 1.25 + 0.5 * Math.sin(relogio * 6) : 1;
-      if (partindo) {
-        rapidez += 7 * dt;
-        subiu += rapidez * dt;
-        malha.visible = farol.visible = facho.visible = subiu < 600;
-      }
+      aberta = Math.min(1, Math.max(0, aberta + (estado.motorRestaSeg !== null && !partindo ? dt : -dt) / RAMPA.segundos));
+      rampa.scale.z = Math.max(0.02, aberta);
+      rampa.visible = aberta > 0 && subiu < 600;
+      dentro.visible = aBordo;
+      malha.visible = !aBordo && subiu < 600;
+      farol.visible = facho.visible = subiu < 600;
       posicionar();
       if (ligado && !partindo) malha.position.x = NAVE.x + Math.sin(relogio * 61) * 0.012;
       return ligado;
     },
-    destruir: () => liberar(scene, malha, farol, facho),
+    destruir: () => liberar(scene, malha, rampa, dentro, farol, facho),
   };
 }
 

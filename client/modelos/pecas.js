@@ -64,8 +64,9 @@ const PINTURA = {
     vec3 tinta = vColor.rgb;
     float forte = max(tinta.r, max(tinta.g, tinta.b));
     gLuz = step(1.001, forte) * forte;
-    vec4 r = texture2D(uRuido, vLocal.xy * .31 + vLocal.z * .23);
-    vec4 r2 = texture2D(uRuido, vLocal.zy * 1.7 + vLocal.x * 1.1);
+    vec3 onde = vLocal * DETALHE;
+    vec4 r = texture2D(uRuido, onde.xy * .31 + onde.z * .23);
+    vec4 r2 = texture2D(uRuido, onde.zy * 1.7 + onde.x * 1.1);
     float gasto = smoothstep(.5, .66, r.g * .45 + r2.g * .35 + r2.b * .2);
     vec3 c = tinta * (.72 + .5 * r2.a);
     c = mix(c, mix(tinta * .3, vec3(.10, .05, .025), FERRUGEM), gasto * .75);
@@ -81,14 +82,18 @@ const PINTURA = {
   `,
 };
 
-/** Pano e plástico gastos (`tecido`) ou chapa com ferrugem (`metal`). */
-export function criarTinta(nome, { metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina } = {}) {
+/** Pano, plástico ou chapa gastos. `detalhe` aperta as manchas, para peças pequenas; `brilho` e `funcoes`
+ *  são GLSL somado ao da pintura. */
+export function criarTinta(nome, {
+  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms,
+} = {}) {
   return criarMaterial({ vertexColors: true, side: lados ? DoubleSide : 0 }, {
     nome: `tinta-${nome}`,
-    funcoes: PINTURA.funcoes,
-    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)),
-    brilho: PINTURA.brilho.replace('METAL', metal.toFixed(2)).replace('CLARO', claro.toFixed(2)),
+    funcoes: PINTURA.funcoes + funcoes,
+    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)),
+    brilho: PINTURA.brilho.replace('METAL', metal.toFixed(2)).replace('CLARO', claro.toFixed(2)) + brilho,
     neblina,
+    uniforms,
   });
 }
 

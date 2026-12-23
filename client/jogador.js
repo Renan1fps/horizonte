@@ -2,10 +2,11 @@
 // rotY 0 olha para -Z (a nave) e π para +Z (o Fundo), como a câmera do Three.js.
 import { CONFIG } from '../shared/config.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
+import { OLHO_NA_NAVE } from './modelos/lugares.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
-const { velocidade: VELOCIDADE } = CONFIG;
+const { velocidade: VELOCIDADE, nave: NAVE } = CONFIG;
 
 export const RAIO = 0.4;
 const ACELERACAO_SEG = 0.05; // constante de tempo: 95% da velocidade em 0,15 s
@@ -28,6 +29,10 @@ const SENSIBILIDADE = { chave: 'horizonte.sensibilidade', padrao: 1, min: 0.2, m
 const CHAVE_DO_BALANCO = 'horizonte.balanco';
 const ESPECTADOR = { distancia: 3.2, altura: 2.1 };
 
+// A queda vista por quem cai: vira para a máquina, leva o golpe e tomba, ainda olhando para ela.
+const QUEDA = { vira: 0.25, golpe: 0.4, tomba: 0.55, fim: 1.9, olhar: 0.2, olharCaido: 0.3, inclina: 0.85 };
+
+const suave01 = (t) => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
 const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
 
 /**
@@ -121,6 +126,8 @@ export function criarJogador({ camera, elemento, enviar }) {
   let ultimoTiro = -Infinity;
   let relogio = 0;
   let naCabine = false;
+  let aBordo = false;
+  let queda = null; // { t, deY, paraY, deX }
   let assistindo = null;
   /** @type {import('../shared/contratos.js').JogadorEstado|null} */
   let eu = null;
@@ -190,7 +197,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (e.button === 2) trocarAmigo(-1);
       return;
     }
-    if (eu.estado !== 'ativo' || eu.nucleo) return;
+    if (eu.estado !== 'ativo' || eu.nucleo || eu.naNave) return;
     if (e.button === 0 && eu.municao > 0 && relogio - ultimoTiro >= CONFIG.arma.cadenciaSeg) {
       ultimoTiro = relogio;
       enviar('atirar', { rotY, rotX });
@@ -199,7 +206,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function aoMoverMouse(e) {
-    if (!capturado()) return;
+    if (!capturado() || queda) return;
     if (Math.abs(e.movementX) > SALTO_DO_MOUSE || Math.abs(e.movementY) > SALTO_DO_MOUSE) return;
     const fator = SENSIBILIDADE.rad * sensibilidade;
     rotY = Math.atan2(Math.sin(rotY - e.movementX * fator), Math.cos(rotY - e.movementX * fator));
@@ -255,6 +262,56 @@ export function criarJogador({ camera, elemento, enviar }) {
     camera.rotation.set(rotX, rotY, inclinacao);
   }
 
+  /** Em pé na cabine da nave, de frente para a porta aberta. Na decolagem, sobe com ela. */
+  function verDaNave(dt, { estado, naveSubiu = 0 }) {
+    if (!aBordo) {
+      aBordo = true;
+      rotY = Math.PI;
+      rotX = -0.05;
+      interagir(false);
+    }
+    const altoOlho = eu.estado === 'caido' ? 1.1 : OLHO_NA_NAVE.y - 3.5;
+    olhos += (altoOlho - olhos) * (1 - Math.exp(-dt * SUAVIDADE_DOS_OLHOS));
+    const ligado = estado.motorRestaSeg === null ? 0 : 1 - estado.motorRestaSeg / NAVE.motorSeg;
+    const treme = balancoLigado ? 0.002 + ligado * 0.005 + (naveSubiu > 0 ? 0.014 * Math.exp(-naveSubiu / 60) : 0) : 0;
+    camera.position.set(
+      NAVE.x + Math.sin(relogio * 47) * treme,
+      altura(NAVE.z) + 3.5 + olhos + naveSubiu + Math.sin(relogio * 61) * treme,
+      NAVE.z + OLHO_NA_NAVE.z,
+    );
+    // Subindo, o olhar desce sozinho para o vale que fica.
+    camera.rotation.set(limitar(rotX - 0.22 * suave01(naveSubiu / 60), -OLHAR_MAXIMO, OLHAR_MAXIMO), rotY, Math.sin(relogio * 53) * treme * 0.4);
+  }
+
+  function comecarQueda(maquina) {
+    const paraY = Math.atan2(-(maquina.x - m.x), -(maquina.z - m.z));
+    const falta = Math.atan2(Math.sin(paraY - rotY), Math.cos(paraY - rotY));
+    queda = { t: 0, deY: rotY, paraY: rotY + falta, deX: rotX };
+    interagir(false);
+  }
+
+  function cair(dt) {
+    queda.t += dt;
+    const { t } = queda;
+    const virou = suave01(t / QUEDA.vira);
+    const tomba = suave01((t - QUEDA.golpe) / QUEDA.tomba);
+    rotY = queda.deY + (queda.paraY - queda.deY) * virou;
+    rotX = queda.deX + (QUEDA.olhar - queda.deX) * virou + (QUEDA.olharCaido - QUEDA.olhar) * tomba;
+    // O golpe empurra a cabeça para trás e treme; o chão bate uma vez mais.
+    const pancada = (em, forca) => (t > em ? forca * Math.exp(-(t - em) * 7) : 0);
+    const treme = pancada(QUEDA.golpe, 1) + pancada(QUEDA.golpe + QUEDA.tomba * 0.85, 0.45);
+    olhos = OLHOS.pe + (OLHOS.caido - OLHOS.pe) * tomba;
+    inclinacao = QUEDA.inclina * tomba + (t > QUEDA.golpe + QUEDA.tomba ? (INCLINACAO_CAIDO - QUEDA.inclina) * suave01((t - 1) / 0.9) : 0);
+    const recua = 0.5 * tomba;
+    camera.position.set(
+      m.x + Math.sin(rotY) * recua + Math.sin(t * 71) * treme * 0.07,
+      altura(m.z) + olhos + Math.sin(t * 93) * treme * 0.06,
+      m.z + Math.cos(rotY) * recua,
+    );
+    camera.rotation.set(rotX + treme * 0.28 + Math.sin(t * 83) * treme * 0.04, rotY + Math.sin(t * 67) * treme * 0.06, inclinacao + treme * 0.2);
+    if (t >= QUEDA.fim) queda = null;
+  }
+
   function assistir(estado) {
     if (!vivos.includes(assistindo)) assistindo = vivos[0] ?? null;
     const amigo = estado.jogadores.find(({ id }) => id === assistindo);
@@ -286,6 +343,23 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (!m) {
         m = movimentoEm(noServidor.x, noServidor.z);
         rotY = noServidor.rotY;
+      }
+      const golpe = visao.eventos?.find((e) => e.nome === 'caiu' && e.autor === visao.meuId && e.dados?.motivo === 'maquina');
+      if (golpe) comecarQueda(visao.estado.maquina);
+      if (queda) {
+        // Sozinho, a expedição acaba no mesmo instante; a cena vai até o fim mesmo assim.
+        m = { ...m, vx: 0, vz: 0, postura: 'pe' };
+        cair(passo);
+        return;
+      }
+      if (eu.naNave || eu.estado === 'extraido') {
+        verDaNave(passo, visao);
+        return;
+      }
+      if (aBordo) {
+        aBordo = false;
+        olhos = OLHOS.pe;
+        m = { ...m, ...resolverColisao(NAVE.x, NAVE.z + NAVE.raio - 0.5, RAIO), vx: 0, vz: 0 };
       }
       if (eu.estado !== 'ativo' && eu.estado !== 'caido') {
         if (eu.estado === 'morto') assistir(visao.estado);

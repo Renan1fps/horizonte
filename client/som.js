@@ -202,7 +202,15 @@ export function criarSom({
       const quem = estado.jogadores.find(({ id }) => id === e.autor);
       tocarEm(e, ALCANCE_DO_PASSO[postura], timbres.passo(quem?.camada ?? eu.camada, postura), camera);
     },
-    tiro: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.tiro(), camera, { prioridade: 6 }),
+    tiro(e, { meuId, camera }) {
+      if (e.autor === meuId) tocarAqui(timbres.tiro(true), { prioridade: 7 });
+      else tocarEm(e, RUIDO.tiro, timbres.tiro(), camera, { prioridade: 6 });
+    },
+    caiu(e, { meuId, camera }) {
+      if (e.dados?.motivo !== 'maquina') return;
+      if (e.autor === meuId) tocarAqui(timbres.golpeDaMaquina(), { prioridade: 8 });
+      else tocarEm(e, ALCANCE_DA_MAQUINA, timbres.golpeDaMaquina(), camera, { prioridade: 7 });
+    },
     acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     atordoada: (e, { camera }) =>

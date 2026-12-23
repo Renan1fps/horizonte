@@ -54,7 +54,7 @@ export const CEU = {
       float cobre = smoothstep(.42, .64, n);
       float lado = clamp((n - n2) * 7. + .5, 0., 1.); // o lado voltado para a luz é claro
       vec3 nuvemCor = mix(uZenite * .55 + uNeblina * .16, uNeblina * .75 + uEspalha * .3, lado);
-      nuvemCor += uLuzCor * .1 * pow(s, 10.) * (1. - cobre * .6);
+      nuvemCor += uLuzCor * (.1 * pow(s, 10.) + .09 * uClarao * s * s * lado) * (1. - cobre * .6);
       vec3 cor = mix(fundo, nuvemCor, cobre * .85 * smoothstep(.0, .12, alto));
 
       // O buraco negro.
@@ -79,6 +79,7 @@ export const CEU = {
       float veu = exp(-max(d.y, 0.) * mix(16., 5., uFechado));
       float some = clamp(veu * mix(.75, 1., uFechado), 0., 1.) * mix(1., .35, exp(-max(r - 1., 0.) * 1.3));
       cor = mix(cor, corDoAr(d), some);
+      cor += claraoDoAlto(d) * (1. - dentro);
 
       gl_FragColor = vec4(cor, 1.);
       #include <tonemapping_fragment>
@@ -128,6 +129,7 @@ export const NA_SERRA = {
       vec3 clara = uNeblina * 1.15 + uEspalha * (.18 + .5 * contra);
       c = mix(c, clara, nuvem * .85);
       c = mix(c, corDoAr(dir), 1. - smoothstep(-.04, .07, dir.y));
+      c += claraoDoAlto(dir) * .75;
       gl_FragColor = vec4(c, uSerra);
     }`,
 };
