@@ -60,7 +60,7 @@ function alturaVisual(x, z) {
   const fim = Math.max(0, z - vale.zMax - 3);
   const atras = Math.max(0, -z - 3);
   // No fim do vale a parede é baixa no meio, para o buraco negro aparecer.
-  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) * (1 + 0.45 * ondula(x * 3.1, z * 1.7)) + atras ** 1.15 * 0.3;
+  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) * (1 + 0.4 * ondula(x * 1.1 + 9, z * 0.4)) + atras ** 1.15 * 0.3;
   return base + Math.max(0, sobe) - (lado > 0 ? 0 : 0.02);
 }
 
