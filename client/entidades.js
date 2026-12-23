@@ -25,7 +25,7 @@ const DE_LONGE = 0.45; // dos lados de cada peça
 export function criarEntidades({ scene }) {
   const amigos = criarAmigos({ scene });
   const daMaquina = { perto: geometriaDaMaquina(), longe: geometriaDaMaquina(DE_LONGE) };
-  const doSifao = { perto: geometriaDoSifao(), longe: geometriaDoSifao(DE_LONGE) };
+  const doSifao = { perto: geometriaDoSifao(), longe: geometriaDoSifao(DE_LONGE), vulto: geometriaDoSifao(DE_LONGE, { vulto: true }) };
   let maquina = criarMaquinaVisivel({ scene, geometrias: daMaquina });
   let maquinaVista = null; // onde ela estava no último quadro em que vivia
   const sifoes = new Map(); // id -> modelo, vivo

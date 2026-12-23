@@ -34,60 +34,65 @@ const PASSO_SEG = 0.17;
 const TORTO = 0.3; // m fora do lugar para levantar o pé
 
 const SOME_A = 130; // m
+const VULTO_A = 45; // m: daqui para longe, só a silhueta, sem sombra no chão
 const PARA_DE_SE_MEXER_SEG = 3; // depois de morto
 
-/** @param {number} [parte] de 0 a 1: quantos lados cada peça mantém */
-export function geometriaDoSifao(parte = 1) {
+/**
+ * @param {number} [parte] de 0 a 1: quantos lados cada peça mantém
+ * @param {{vulto?: boolean}} [opcoes] vulto: só o que forma a silhueta e a luz da barriga, para bem longe
+ */
+export function geometriaDoSifao(parte = 1, { vulto = false } = {}) {
   const { anel, caixa, cilindro, esfera } = formas(parte);
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
+  const miudo = vulto ? () => {} : por; // aros, varetas e juntas: de longe, menores que um ponto da tela
 
   // Base: uma bacia de cobre, de onde saem as pernas.
   por(BASE, cilindro(0.3, 0.17, 0.16, 16), COBRE, [0, 0, 0]);
-  por(BASE, anel(0.3, 0.028, 22), GRAFITE, [0, 0.08, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(BASE, esfera(0.15, 12), GRAFITE, [0, -0.08, 0], { escala: [1, 0.7, 1] });
+  miudo(BASE, anel(0.3, 0.028, 22), GRAFITE, [0, 0.08, 0], { gira: [Math.PI / 2, 0, 0] });
+  miudo(BASE, esfera(0.15, 12), GRAFITE, [0, -0.08, 0], { escala: [1, 0.7, 1] });
   for (const { angulo } of PERNAS) {
-    por(BASE, esfera(0.075, 10), COBRE, [-Math.sin(angulo) * 0.22, -0.04, -Math.cos(angulo) * 0.22]);
+    miudo(BASE, esfera(0.075, 10), COBRE, [-Math.sin(angulo) * 0.22, -0.04, -Math.cos(angulo) * 0.22]);
   }
 
   // Fole: gomos de couro com aro de metal; o vão entre eles mostra a luz de dentro.
   DOBRAS.forEach((osso, i) => {
     const r = [0.31, 0.335, 0.33, 0.29][i];
     por(osso, cilindro(r * 0.8, r, GOMO * 0.5, 18), COURO_VELHO, [0, GOMO * 0.25, 0], { tipo: 2 });
-    por(osso, cilindro(r, r * 0.8, GOMO * 0.5, 18), COURO_VELHO, [0, -GOMO * 0.25, 0], { tipo: 2 });
-    por(osso, anel(r, 0.013, 24), i % 2 ? COBRE : ESMALTE, [0, 0, 0], { gira: [Math.PI / 2, 0, 0] });
+    miudo(osso, cilindro(r, r * 0.8, GOMO * 0.5, 18), COURO_VELHO, [0, -GOMO * 0.25, 0], { tipo: 2 });
+    miudo(osso, anel(r, 0.013, 24), i % 2 ? COBRE : ESMALTE, [0, 0, 0], { gira: [Math.PI / 2, 0, 0] });
     por(osso, cilindro(r * 0.79, r * 0.79, GOMO * 0.36, 18), LUZ, [0, GOMO * 0.5, 0], { luz: 1.6 });
   });
 
   // Topo: a tampa de esmalte amassada, com duas varetas que guiam o fole.
   por(TOPO, esfera(0.27, 18), ESMALTE, [0, 0.02, 0], { escala: [1, 0.55, 1] });
-  por(TOPO, anel(0.265, 0.03, 22), ESMALTE_VELHO, [0, 0, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(TOPO, caixa(0.1, 0.05, 0.34, 0.02), ESMALTE_VELHO, [0, 0.15, 0.03], { gira: [0.12, 0, 0] });
-  por(TOPO, cilindro(0.05, 0.065, 0.09, 10), COBRE, [0, 0.17, 0.16], { gira: [0.4, 0, 0] });
+  miudo(TOPO, anel(0.265, 0.03, 22), ESMALTE_VELHO, [0, 0, 0], { gira: [Math.PI / 2, 0, 0] });
+  miudo(TOPO, caixa(0.1, 0.05, 0.34, 0.02), ESMALTE_VELHO, [0, 0.15, 0.03], { gira: [0.12, 0, 0] });
+  miudo(TOPO, cilindro(0.05, 0.065, 0.09, 10), COBRE, [0, 0.17, 0.16], { gira: [0.4, 0, 0] });
   for (const s of [-1, 1]) {
-    por(TOPO, cilindro(0.013, 0.013, 0.62, 6), GRAFITE, [s * 0.35, -0.24, 0.04]);
-    por(TOPO, caixa(0.13, 0.03, 0.05, 0.01), GRAFITE, [s * 0.3, 0.02, 0.04]);
-    por(TOPO, esfera(0.026, 8), COBRE, [s * 0.35, -0.56, 0.04]);
+    miudo(TOPO, cilindro(0.013, 0.013, 0.62, 6), GRAFITE, [s * 0.35, -0.24, 0.04]);
+    miudo(TOPO, caixa(0.13, 0.03, 0.05, 0.01), GRAFITE, [s * 0.3, 0.02, 0.04]);
+    miudo(TOPO, esfera(0.026, 8), COBRE, [s * 0.35, -0.56, 0.04]);
   }
 
   // Tromba: elos que afinam, e no fim a corneta. Cada osso desce em -Y.
   TROMBA.forEach((osso, i) => {
     const r = 0.085 - i * 0.007;
     por(osso, cilindro(r, r * 0.92, ELO * 1.04, 10), COURO_VELHO, [0, -ELO / 2, 0], { tipo: 2 });
-    for (const y of [0.15, 0.5, 0.85]) por(osso, anel(r * 1.02, 0.011, 14), i % 2 ? COBRE : GRAFITE, [0, -ELO * y, 0], { gira: [Math.PI / 2, 0, 0] });
+    for (const y of [0.15, 0.5, 0.85]) miudo(osso, anel(r * 1.02, 0.011, 14), i % 2 ? COBRE : GRAFITE, [0, -ELO * y, 0], { gira: [Math.PI / 2, 0, 0] });
   });
   const boca = TROMBA.at(-1);
   por(boca, cilindro(0.05, 0.13, 0.15, 16), COBRE, [0, -ELO - 0.05, 0]);
-  por(boca, anel(0.13, 0.014, 20), ESMALTE, [0, -ELO - 0.125, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(boca, cilindro(0.1, 0.1, 0.012, 16), LUZ, [0, -ELO - 0.1, 0], { luz: 1.3 });
+  miudo(boca, anel(0.13, 0.014, 20), ESMALTE, [0, -ELO - 0.125, 0], { gira: [Math.PI / 2, 0, 0] });
+  miudo(boca, cilindro(0.1, 0.1, 0.012, 16), LUZ, [0, -ELO - 0.1, 0], { luz: 1.3 });
 
   // Pernas de arame, com um pé pequeno.
   for (const { ossos: [coxa, canela] } of PERNAS) {
     por(coxa, cilindro(0.034, 0.026, COXA, 8), GRAFITE, [0, -COXA / 2, 0]);
-    por(coxa, caixa(0.075, 0.34, 0.03, 0.012), ESMALTE, [0, -0.24, 0.036]);
-    por(canela, esfera(0.045, 8), COBRE, [0, 0, 0]);
+    miudo(coxa, caixa(0.075, 0.34, 0.03, 0.012), ESMALTE, [0, -0.24, 0.036]);
+    miudo(canela, esfera(0.045, 8), COBRE, [0, 0, 0]);
     por(canela, cilindro(0.024, 0.012, CANELA, 7), GRAFITE, [0, -CANELA / 2, 0]);
-    por(canela, cilindro(0.014, 0.05, 0.04, 8), COBRE, [0, -CANELA + 0.02, 0]);
+    miudo(canela, cilindro(0.014, 0.05, 0.04, 8), COBRE, [0, -CANELA + 0.02, 0]);
   }
   return juntar(p, { articulada: true });
 }
@@ -103,7 +108,7 @@ const CHEIO = new Color(0.55, 1.75, 2.1); // farto de ar
 
 /**
  * Um sifão. Vivo ou morto é o mesmo corpo: ao morrer, ele cai e para onde está.
- * @param {{scene: import('three').Scene, geometrias: {perto: import('three').BufferGeometry, longe?: import('three').BufferGeometry}}} opcoes
+ * @param {{scene: import('three').Scene, geometrias: {perto: import('three').BufferGeometry, longe?: import('three').BufferGeometry, vulto?: import('three').BufferGeometry}}} opcoes
  */
 export function criarSifaoVisivel({ scene, geometrias }) {
   const uDentro = { value: new Color() };
@@ -126,6 +131,7 @@ export function criarSifaoVisivel({ scene, geometrias }) {
   let caido = 0;
   let mortoSeg = 0;
   let estica = 0; // 0 a tromba fareja o chão, 1 aponta para a presa
+  let vulto = false;
   let andando = -1; // qual perna está no ar
   const pes = PERNAS.map(() => ({ chao: new Vector3(), de: new Vector3(), t: 1 }));
   const v = Array.from({ length: 10 }, () => new Vector3());
@@ -172,8 +178,13 @@ export function criarSifaoVisivel({ scene, geometrias }) {
     /** @param {{x:number,z:number,rotY:number,estado:string}} m @param {{x:number,y:number,z:number}|null} presa */
     atualizar(dt, m, presa, camera) {
       const morto = m.estado === 'morto';
-      malha.visible = !camera || Math.hypot(m.x - camera.x, m.z - camera.z) < SOME_A;
-      trocarPorDistancia(malha, geometrias, m, camera);
+      const longe = camera ? Math.hypot(m.x - camera.x, m.z - camera.z) : 0;
+      malha.visible = longe < SOME_A;
+      // Com folga, para não trocar a cada quadro em cima da linha. Na queda todos correm juntos pela tela.
+      vulto = Boolean(geometrias.vulto) && longe > VULTO_A - (vulto ? 3 : 0) && AR.uEngole.value === 0;
+      if (vulto) malha.geometry = geometrias.vulto;
+      else trocarPorDistancia(malha, geometrias, m, camera);
+      malha.castShadow = !vulto;
       // O buraco negro tira o chão dele: o servidor diz quanto e a que altura; na queda, todos.
       const solto = morto ? 0 : Math.max(m.solto ?? 0, quantoSolta(AR.uEngole.value));
       const ergue = m.ergue ?? 0;
@@ -197,7 +208,7 @@ export function criarSifaoVisivel({ scene, geometrias }) {
       }
       antes = { x: m.x, z: m.z };
       caido = aproximar(caido, morto ? 1 : 0, 5, passo);
-      malha.userData.anda = !morto || caido < 0.99; // corpo parado não precisa medir velocidade em pos.js
+      malha.userData.anda = !vulto && (!morto || caido < 0.99); // corpo parado não precisa medir velocidade em pos.js
       if (!morto && !saltou) pisar(passo, m);
 
       const suga = m.estado === 'sugar';
