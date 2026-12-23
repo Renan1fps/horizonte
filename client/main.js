@@ -18,6 +18,7 @@ import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
 import { criarRitmo } from './ritmo.js';
 import { criarSom, iniciarNoGesto } from './som.js';
+import { quantoEngoliu } from './voo.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
@@ -65,7 +66,7 @@ function repetir(quadro) {
 const verDaCamera = () => ({
   fov: camera.fov,
   x: camera.position.x, y: camera.position.y, z: camera.position.z,
-  rotY: camera.rotation.y, rotX: camera.rotation.x,
+  rotY: camera.rotation.y, rotX: camera.rotation.x, rotZ: camera.rotation.z,
 });
 
 if (FOTO) fotografar(FOTO, Number(parametros.get('min') ?? CONFIG.mareMin / 12));
@@ -213,6 +214,7 @@ function jogar() {
     base.esconder();
     hud.reiniciar();
     raizDoHud.hidden = false;
+    raizDoHud.style.opacity = 1;
     cena.cortar();
     expedicao = {
       partidaId,
@@ -362,6 +364,7 @@ function jogar() {
     som.atualizar(dt, visao);
     hud.conexao(status, rede.atrasoMs());
     hud.atualizar(dt, visao);
+    raizDoHud.style.opacity = Math.max(0, 1 - quantoEngoliu(estado) * 6); // no fim, só o buraco negro
     cena.desenhar(dt);
 
     if (fim) {

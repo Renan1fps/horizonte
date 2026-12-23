@@ -17,6 +17,7 @@ export const CEU = {
     varying vec3 vDir;
     uniform float uRaio;     // raio aparente da sombra do buraco negro, em radianos
     uniform float uAtracao;  // quanto ele puxa o planeta, de 0 a 1
+    uniform float uEngole;   // na queda, de 0 a 1
     uniform float uEspiral;  // quanto as nuvens já caíram na direção dele
     uniform vec3 uBuraco;    // para onde fica o centro dele
     ${GLSL_AR}
@@ -54,7 +55,7 @@ export const CEU = {
       // A gravidade entorta o que está atrás.
       vec3 dc = normalize(d - (eixoX * p.x + eixoY * p.y) * abre * min(1.6 / max(r * r, .2), 3.) * perto);
       // E torce as nuvens em volta dele, cada vez mais.
-      float torce = uAtracao * 2.6 * exp(-r * abre * 1.7);
+      float torce = (uAtracao * 2.6 + uEngole * 3.) * exp(-r * abre * 1.7);
       vec2 pt = mat2(cos(torce), sin(torce), -sin(torce), cos(torce)) * p;
       vec3 dn = normalize(dc + (eixoX * (pt.x - p.x) + eixoY * (pt.y - p.y)) * abre * perto);
       float alto = max(dc.y, 0.);
@@ -97,6 +98,7 @@ export const CEU = {
       float veu = exp(-max(d.y, 0.) * mix(16., 5., uFechado));
       float some = clamp(veu * mix(.75, 1., uFechado), 0., 1.) * mix(1., .3, exp(-max(r - 1., 0.) * 1.3));
       some = max(some, smoothstep(.01, -.03, d.y)); // o que passa do horizonte some no ar
+      some *= 1. - smoothstep(.04, .3, uEngole); // na queda não há mais chão nem ar na frente dele
       some = max(some, mata * mix(.85, .45, uAtracao) * perto);
       cor = mix(min(cor, vec3(mix(12., .5, mata))), corDoAr(d), some);
       cor += claraoDoAlto(d) * smoothstep(1., 6., r);

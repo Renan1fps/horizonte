@@ -4,7 +4,7 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3,
 } from 'three';
 import { altura } from '../../shared/terreno.js';
-import { AR } from '../shaders/atmosfera.js';
+import { AR, VIVO } from '../shaders/atmosfera.js';
 import {
   apontar, aproximar, criarCorpo, criarTinta, formas, giroCurto, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
@@ -212,6 +212,7 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
   const uOlho = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('maquina', {
+    puxa: VIVO,
     metal: 0.4, ferrugem: 1, corroi: 0.06, detalhe: 1.7, relevo: 0.005, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
     neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .36)', // escura contra a névoa
   });

@@ -3,9 +3,9 @@
 //   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--filme] [--sem-balanco] [--baixa | --media]
 //
 // cenas: nomes separados por vírgula, com o minuto opcional: F1@2.5,F1@25,cristal. Sem nada, F1 a F6 no
-// começo e perto do fim. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
+// começo e perto do fim. F1@30+4 é 4 s depois da Maré, já no voo do fim. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
 // pausa; --tecnicas mede também sem cada técnica; --filme grava 15 s de cada câmera, do minuto pedido até a
-// Maré; --sem-balanco é a tecla B desligada. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
+// Maré, e o voo do fim; --sem-balanco é a tecla B desligada. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -38,6 +38,8 @@ import { criarHud } from '/client/hud.js';
 import { criarRitmo } from '/client/ritmo.js';
 import { CONFIG } from '/shared/config.js';
 import { altura, centroDaTrilha } from '/shared/terreno.js';
+import { AR } from '/client/shaders/atmosfera.js';
+import { quantoEngoliu, voar } from '/client/voo.js';
 
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -56,6 +58,8 @@ const naMata = (m, rotX = -0.01) => ({ z: 220, rotX, m });
 const olharPara = (x, z, alvo) => Math.atan2(x - alvo.x, z - alvo.z);
 const CENAS = {
   F1: { z: 50, dx: 2, rotX: -0.13 },
+  // O pior caso dos bichos: todos os corpos que cabem na partida e três sifões vivos, perto e na vista.
+  'F1-bichos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true },
   F2: { z: 125, rotX: -0.03 },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
@@ -121,8 +125,24 @@ let entidades = null;
 let visao = null;
 let versao = 0;
 
-window.montar = (nome, min, comAmigos) => {
+// O fim, depois da Maré: a câmera voa como no jogo.
+let deOnde = null;
+const cairNele = (dt) => {
+  const { estado, camera: vista } = visao;
+  estado.colapsoRestaSeg = Math.max(0, (estado.colapsoRestaSeg ?? CONFIG.colapsoSeg) - dt);
+  deOnde ??= { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotX: camera.rotation.x, rotY: camera.rotation.y, fov: camera.fov };
+  const v = voar(deOnde, AR.uBuraco.value, quantoEngoliu(estado), localStorage.getItem('horizonte.balanco') === '0');
+  camera.position.set(v.x, v.y, v.z);
+  camera.rotation.set(v.rotX, v.rotY, v.rotZ);
+  camera.fov = v.fov;
+  camera.updateProjectionMatrix();
+  Object.assign(vista, { x: v.x, y: v.y, z: v.z, rotX: v.rotX, rotY: v.rotY, rotZ: v.rotZ });
+};
+
+window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const s = CENAS[nome];
+  deOnde = null;
+  camera.fov = 70;
   const z = s.z;
   const x = s.x ?? T(z, s.dx ?? 0);
   const rotY = s.rotY ?? (s.olhar ? olharPara(x, z, s.olhar) : Math.PI);
@@ -146,17 +166,24 @@ window.montar = (nome, min, comAmigos) => {
   if (s.naNave) for (const o of outros) o.naNave = true;
   const m = s.m ?? { x: 0, z: 0, rotY: 0, estado: 'vagar', v: 0 };
   const longe = m.z === 0 ? CONFIG.vale.zMax : Math.hypot(m.x - x, m.z - z);
+  const naFrente = (i, quantos, perto, passo) => ({
+    x: x + (((i * 5) % quantos) / (quantos - 1) - 0.5) * (perto + i * passo) * 1.1, z: z + perto + i * passo, rotY: i * 1.7,
+  });
+  const corpos = s.bichos ? Array.from({ length: CONFIG.corposMax }, (_, i) => (
+    { id: 'c' + versao + '-' + i, tipo: i % 4 === 3 ? 'maquina' : 'sifao', em: -99, ...naFrente(i, CONFIG.corposMax, 5, 1) })) : [];
+  const sifoes = s.bichos ? [0, 1, 2].map((i) => (
+    { id: 's' + i, estado: i === 1 ? 'sugar' : 'vagar', cheio: 0.5, alvo: 'eu', ...naFrente(i, 3, 6, 2) })) : [];
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
     naveSubiu: s.subiu ?? 0,
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY, rotX: s.rotX },
     mundo: {
-      versao: ++versao, recargasDaNave: 2,
+      versao: ++versao, recargasDaNave: 2, corpos,
       itens: coisas.filter(({ tipo }) => tipo !== 'capsula'), capsulas: coisas.filter(({ tipo }) => tipo === 'capsula'),
     },
     estado: {
       seq: 0, tSeg: 0, planetaMin: min, ritmo: s.ritmo ?? camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
-      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado },
+      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado }, sifoes,
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
     },
@@ -182,6 +209,11 @@ window.montar = (nome, min, comAmigos) => {
   camera.updateProjectionMatrix();
   hud.atualizar(0.016, visao);
   cena.cortar?.();
+  for (let t = 0; t < caindoSeg; t += 1 / 30) {
+    cairNele(1 / 30);
+    cena.atualizar(1 / 30, visao);
+    entidades.atualizar(1 / 30, visao);
+  }
   gira = s.gira ?? 0;
   if (gira) camera.rotation.y -= gira * 40;
   for (let i = 0; i < (cena.desenhar ? 40 : 1); i++) desenhar(); // o antisserrilhado junta vários quadros
@@ -261,7 +293,7 @@ window.medir = (seg, vezes = 1) => new Promise((pronto) => {
 });
 
 /** Grava a cena enquanto o tempo do planeta corre de \`de\` até \`ate\`. @returns {Promise<string>} data URL */
-window.filmar = (seg, de, ate) => new Promise((pronto) => {
+window.filmar = (seg, de, ate, caindoSeg = 0) => new Promise((pronto) => {
   const tipo = ['video/mp4;codecs=avc1.640028', 'video/webm;codecs=vp9'].find((t) => MediaRecorder.isTypeSupported(t));
   const gravador = new MediaRecorder(renderer.domElement.captureStream(30), { mimeType: tipo, videoBitsPerSecond: 9e6 });
   const partes = [];
@@ -275,10 +307,11 @@ window.filmar = (seg, de, ate) => new Promise((pronto) => {
   const comeco = performance.now();
   const quadro = (agora) => {
     const t = Math.max(0, agora - comeco) / 1000 / seg;
-    if (t >= 1) { gravador.stop(); return; }
+    if (t >= 1 + caindoSeg / seg) { gravador.stop(); return; }
     requestAnimationFrame(quadro);
     if (!naHora(agora)) return;
-    visao.estado.planetaMin = de + (ate - de) * t;
+    visao.estado.planetaMin = Math.min(ate, de + (ate - de) * t);
+    if (t > 1) cairNele(1 / 30);
     cena.atualizar(1 / 30, visao);
     entidades.atualizar(1 / 30, visao);
     desenhar();
@@ -417,18 +450,19 @@ async function fotografar(pasta, cenas, { medir, nivel, tecnicas, filme, semBala
     if (semBalanco) await chrome.rodar("localStorage.setItem('horizonte.balanco', '0')");
     for (const pedido of cenas) {
       conferirCalor();
-      const [nome, min = String(CONFIG.mareMin / 2)] = pedido.split('@');
-      const arquivo = `${nome}-min${min.padStart(2, '0')}${sufixo}`;
-      await chrome.rodar(`montar('${nome}', ${Number(min)}, false)`);
+      const [nome, quando = String(CONFIG.mareMin / 2)] = pedido.split('@');
+      const [min, caindo = 0] = quando.split('+');
+      const arquivo = `${nome}-min${min.padStart(2, '0')}${caindo ? `-queda${caindo}` : ''}${sufixo}`;
+      await chrome.rodar(`montar('${nome}', ${Number(min)}, false, ${Number(caindo)})`);
       const { data } = await chrome.comando('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(pasta, `${arquivo}.png`), Buffer.from(data, 'base64'));
       if (filme) {
-        const url = await chrome.rodar(`filmar(15, ${Number(min)}, ${CONFIG.mareMin})`);
+        const url = await chrome.rodar(`filmar(15, ${Number(min)}, ${CONFIG.mareMin}, ${CONFIG.colapsoSeg + 0.3})`);
         await writeFile(join(pasta, `${arquivo}.${url.startsWith('data:video/mp4') ? 'mp4' : 'webm'}`), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
         await espera(PAUSA_MS);
       }
       if (medir) {
-        await chrome.rodar(`montar('${nome}', ${Number(min)}, true)`);
+        await chrome.rodar(`montar('${nome}', ${Number(min)}, true, ${Number(caindo)})`);
         const medida = { cena: arquivo, ...await chrome.rodar('contar()'), ...await chrome.rodar(`medir(${MEDIR_SEG})`) };
         medidas.push(medida);
         conferirCalor();

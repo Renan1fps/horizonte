@@ -8,6 +8,7 @@ import { CONFIG } from '../shared/config.js';
 import { gerador } from '../shared/terreno.js';
 import { AR, criarMaterial } from './shaders/atmosfera.js';
 import { texturaDosRaios } from './shaders/buraco.js';
+import { quantoEngoliu } from './voo.js';
 import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -16,6 +17,7 @@ const GRAU = Math.PI / 180;
 const ELEVACAO = [24, 5]; // graus, no começo e na Maré: sempre à frente de quem desce
 const AZIMUTE = [-8, 6]; // em volta de +Z: a luz vem do Fundo, um pouco de lado
 const RAIO_APARENTE = [4.2, 17]; // graus, sem atração e com toda ela
+const RAIO_AO_ENGOLIR = 76; // graus: maior que a tela, mesmo com a vista aberta do voo
 const GIRO_SEG = 45; // uma troca completa das camadas do disco
 const SOMBRA = { lado: 2048, meia: 48, recuo: 150, alcance: 300, ancora: 6 };
 
@@ -37,9 +39,15 @@ export function direcaoDaLuz(planetaMin) {
   );
 }
 
-/** Pura. Raio da sombra do buraco negro no céu, em radianos: cresce com a atração. */
-export function raioDoBuraco(planetaMin) {
-  return (RAIO_APARENTE[0] + (RAIO_APARENTE[1] - RAIO_APARENTE[0]) * forcaDaAtracao(planetaMin)) * GRAU;
+/** Pura. Raio da sombra do buraco negro no céu, em radianos: cresce com a atração e, na queda, tapa tudo. */
+export function raioDoBuraco(planetaMin, engoliu = 0) {
+  const raio = RAIO_APARENTE[0] + (RAIO_APARENTE[1] - RAIO_APARENTE[0]) * forcaDaAtracao(planetaMin);
+  return (raio + (RAIO_AO_ENGOLIR - raio) * Math.min(1, engoliu / 0.9) ** 2.4) * GRAU;
+}
+
+/** Pura. Quantas vezes mais depressa o céu corre: cada vez mais perto da Maré, e disparado na queda. */
+export function pressaDoCeu(desfez, engoliu) {
+  return 1 + 12 * desfez ** 2 + 45 * engoliu;
 }
 
 // Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré. `em` é a parte do tempo.
@@ -163,14 +171,14 @@ export function criarCeu({ scene, texturas }) {
   let direcao = direcaoDaLuz(0);
   const olhar = new Vector3();
 
-  function iluminar(planetaMin) {
+  function iluminar(planetaMin, engoliu = 0) {
     direcao = direcaoDaLuz(planetaMin);
     const hora = horaEm(planetaMin);
     AR.uParaLuz.value.copy(direcao).negate();
     AR.uAtracao.value = forcaDaAtracao(planetaMin);
     // Ao crescer, ele sobe um pouco: a luz continua rasante, e a sombra não se esconde atrás do vale.
     const raio = raioDoBuraco(planetaMin);
-    uniformes.uRaio.value = raio;
+    uniformes.uRaio.value = raioDoBuraco(planetaMin, engoliu);
     const sobe = Math.asin(-direcao.y) + (raio - RAIO_APARENTE[0] * GRAU) * 0.6;
     const chao = Math.cos(sobe) / Math.hypot(direcao.x, direcao.z);
     AR.uBuraco.value.set(-direcao.x * chao, Math.sin(sobe), -direcao.z * chao);
@@ -182,7 +190,7 @@ export function criarCeu({ scene, texturas }) {
     AR.uClarao.value = hora.clarao;
     uniformes.uDisco.value.setRGB(...hora.disco);
     luz.color.setRGB(...hora.luz);
-    luz.intensity = hora.forca;
+    luz.intensity = hora.forca * (1 - 0.6 * engoliu);
     luzDoChao.setRGB(...hora.chao).multiplyScalar(hora.ambiente / Math.PI);
   }
 
@@ -208,11 +216,12 @@ export function criarCeu({ scene, texturas }) {
   return {
     /** @param {number} dt @param {Visao} visao */
     atualizar(dt, visao) {
-      iluminar(visao.estado.planetaMin);
+      iluminar(visao.estado.planetaMin, quantoEngoliu(visao.estado));
+      const pressa = pressaDoCeu(AR.uDesfaz.value, AR.uEngole.value);
       // Quem está em cima vê as nuvens dispararem quando alguém desce.
-      AR.uNuvens.value += dt * visao.eu.fator;
-      uniformes.uGiro.value = (uniformes.uGiro.value + dt / GIRO_SEG) % 1;
-      uniformes.uEspiral.value = (uniformes.uEspiral.value + dt * 0.012 * AR.uAtracao.value) % 1;
+      AR.uNuvens.value += dt * visao.eu.fator * pressa;
+      uniformes.uGiro.value = (uniformes.uGiro.value + (dt / GIRO_SEG) * (1 + (pressa - 1) * 0.35)) % 1;
+      uniformes.uEspiral.value = (uniformes.uEspiral.value + dt * 0.012 * AR.uAtracao.value * pressa) % 1;
     },
     /** @returns {Vector3} para onde a luz viaja agora */
     direcaoDaLuz() {

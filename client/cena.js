@@ -2,7 +2,7 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide,
   IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh,
-  NoToneMapping, PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3,
+  NoToneMapping, PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3, Vector4,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
@@ -16,12 +16,13 @@ import { criarPos } from './pos.js';
 import { quantoDesfez, quantoEntorta } from './desfazer.js';
 import { criarPuxao, tremor } from './puxao.js';
 import { AR, GLSL_RECORTE, criarMaterial, criarSombra } from './shaders/atmosfera.js';
-import { CASCA, CASCA_DO_GALHO, CHAO, PEDRA } from './shaders/chao.js';
+import { BURACOS, CASCA, CASCA_DO_GALHO, CHAO, PEDRA } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
 import {
   texturaDeCapim, texturaDeRuido,
   texturaDeSamambaia, texturasDoRamo, texturasDeRocha,
 } from './shaders/texturas.js';
+import { quantoEngoliu, quantoEscureceu } from './voo.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
@@ -33,6 +34,8 @@ const AMBIENTES = {
   Mata: { vista: 90, fechado: 0.72, raios: 1, polen: 1, claro: 1, serra: 0 },
   Fundo: { vista: 100, fechado: 0.34, raios: 0.3, polen: 0.2, claro: 0.42, serra: 0 },
 };
+// Na queda o ar vai embora primeiro: vê-se longe, de qualquer camada.
+const SEM_AR = { vista: 330, fechado: 0.06, raios: 0, polen: 0, claro: 0.7, serra: 0 };
 const densidadePara = (vista) => Math.sqrt(3) / vista;
 const TRANSICAO_SEG = 1;
 const PASTILHA = 60; // m de vale por grupo de instâncias, para só desenhar o que se vê
@@ -648,9 +651,10 @@ export function criarCena({ renderer, imagens }) {
   };
   const ceu = criarCeu({ scene, texturas });
 
+  const uBuracos = Array.from({ length: BURACOS }, () => new Vector4(0, 0, 1, 0));
   const chao = new Mesh(
     geometriaDoChao(),
-    criarMaterial({ vertexColors: true }, { ...CHAO, uniforms: texturas }),
+    criarMaterial({ vertexColors: true }, { ...CHAO, uniforms: { ...texturas, uBuracos: { value: uBuracos } } }),
   );
   chao.receiveShadow = true;
   scene.add(chao);
@@ -658,7 +662,7 @@ export function criarCena({ renderer, imagens }) {
   let simplesA = Infinity;
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
-  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), geometriaDoPedaco: geometriaDaPedra(1), texturas, alturaEm: alturaVisual });
+  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), geometriaDoPedaco: geometriaDaPedra(1), texturas, uBuracos, alturaEm: alturaVisual });
   const ambiente = criarAmbiente({ renderer, scene, uniformes: ceu.uniformes });
   const pos = criarPos({ renderer, scene, camera, luz: ceu.luz });
 
@@ -688,9 +692,10 @@ export function criarCena({ renderer, imagens }) {
   function esconderLonge() {
     const vista = Math.sqrt(3) / agora.densidade;
     for (const { malha, alcance, raio, voa, meio, inteira, simples } of malhas) {
-      malha.geometry = Math.abs(meio - camera.position.z) - PASTILHA / 2 > simplesA ? simples : inteira;
+      const simplesHoje = AR.uEngole.value > 0.12 ? -Infinity : simplesA; // em fios, ninguém conta folhas
+      malha.geometry = Math.abs(meio - camera.position.z) - PASTILHA / 2 > simplesHoje ? simples : inteira;
       const { center } = malha.boundingSphere;
-      if (voa) malha.boundingSphere.radius = raio + 45 * AR.uDesfaz.value; // o que se soltou voa para longe do lugar
+      if (voa) malha.boundingSphere.radius = raio + 45 * AR.uDesfaz.value + 60 * AR.uEngole.value; // o que se soltou voa para longe do lugar
       malha.visible = center.distanceTo(camera.position) - raio < vista * alcance;
     }
   }
@@ -699,7 +704,7 @@ export function criarCena({ renderer, imagens }) {
   const tamanho = new Vector2();
 
   function respirar(dt, fator) {
-    const alvo = AMBIENTES[camadaEm(camera.position.z)];
+    const alvo = AR.uEngole.value > 0 ? SEM_AR : AMBIENTES[camadaEm(camera.position.z)];
     // Em 1 s chega a 98% do caminho. No primeiro quadro, vai direto.
     const t = primeiro ? 1 : 1 - Math.exp((-4 * dt) / TRANSICAO_SEG);
     primeiro = false;
@@ -752,12 +757,17 @@ export function criarCena({ renderer, imagens }) {
     },
     /** @param {number} dt @param {Visao} visao  chame depois de mover a câmera */
     atualizar(dt, visao) {
-      AR.uDesfaz.value = quantoDesfez(visao.estado.planetaMin);
+      const desfez = quantoDesfez(visao.estado.planetaMin);
+      const engoliu = quantoEngoliu(visao.estado);
+      AR.uDesfaz.value = desfez;
+      AR.uEngole.value = engoliu;
+      AR.uAgito.value = (desfez ** 2 + engoliu) * (tremeu.ligado ? 1 : 0.15);
       ceu.atualizar(dt, visao);
       ambiente.atualizar(dt, visao.estado.planetaMin, ceu.luzDoChao);
       tremer(dt);
-      puxao.atualizar(dt, camera, AR.uAtracao.value, AR.uDesfaz.value);
-      pos.entortar(dt, quantoEntorta(AR.uDesfaz.value, tremeu.ligado));
+      puxao.atualizar(dt, camera, AR.uAtracao.value, desfez, engoliu);
+      pos.entortar(dt, quantoEntorta(desfez, tremeu.ligado) * (1 + engoliu) * (1 - 0.92 * suave(0.3, 0.55, engoliu))); // no fim, o anel é liso
+      pos.escurecer(quantoEscureceu(engoliu));
       polen.uniforms.uFolga.value = Math.cos(raioDoBuraco(visao.estado.planetaMin) * 1.3);
       respirar(dt, visao.eu.fator);
       ceu.seguir(camera);

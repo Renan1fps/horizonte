@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { AR, GLSL_AR, criarMaterial } from '../shaders/atmosfera.js';
+import { AR, GLSL_AR, GLSL_PUXAR, VIVO, criarMaterial } from '../shaders/atmosfera.js';
 
 export const caixa = (x, y, z, canto = 0.03) => {
   const g = new RoundedBoxGeometry(x, y, z, 2, Math.min(canto, x / 2.01, y / 2.01, z / 2.01));
@@ -179,7 +179,7 @@ const PINTURA = {
  *  são GLSL somado ao da pintura; `relevo` é a altura das falhas da tinta, em metros,
  *  e `corroi` espalha a ferrugem. */
 export function criarTinta(nome, {
-  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0.004 / detalhe, corroi = 0,
+  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0.004 / detalhe, corroi = 0, puxa,
 } = {}) {
   return criarMaterial({ vertexColors: true, side: lados ? DoubleSide : 0 }, {
     nome: `tinta-${nome}`,
@@ -190,6 +190,7 @@ export function criarTinta(nome, {
     brilho: PINTURA.brilho.replace('CLARO', claro.toFixed(2)) + brilho,
     neblina,
     uniforms,
+    puxa,
   });
 }
 
@@ -251,6 +252,8 @@ export function criarContorno(corpo) {
       #include <common>
       #include <skinning_pars_vertex>
       varying vec3 vMundo;
+      uniform float uVento, uDesfaz;
+      ${GLSL_PUXAR}
       void main() {
         #include <beginnormal_vertex>
         #include <skinbase_vertex>
@@ -259,6 +262,7 @@ export function criarContorno(corpo) {
         #include <skinning_vertex>
         float longe = distance(transformed, cameraPosition);
         transformed += normalize(objectNormal) * (.012 + .0022 * longe);
+        if (uDesfaz > .02) transformed = puxar(transformed, position, transformed, ${VIVO.toFixed(1)}).xyz;
         vMundo = transformed;
         gl_Position = projectionMatrix * viewMatrix * vec4(transformed, 1.);
       }`,

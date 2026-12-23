@@ -23,6 +23,8 @@ export const AR = {
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
   uAtracao: { value: 0 }, // quanto o buraco negro puxa o planeta, de 0 a 1
   uDesfaz: { value: 0 }, // quanto o cenário já se desfez, de 0 a 1 (na Maré)
+  uEngole: { value: 0 }, // da Maré ao resumo, de 0 a 1: quanto o buraco negro já engoliu
+  uAgito: { value: 0 }, // quanto o que é leve treme; quase nada com a tecla B
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
@@ -42,6 +44,74 @@ const trechos = CONFIG.vale.perfil.slice(1).map(([z, y], i) => {
   const [zAntes, yAntes] = CONFIG.vale.perfil[i];
   return `y = mix(y, ${numero(y)}, clamp((z - ${numero(zAntes)}) / ${numero(z - zAntes)}, 0., 1.));`;
 });
+
+const ALTURA_DO_VALE = /* glsl */ `
+float alturaDoVale(float z) {
+  float y = ${numero(CONFIG.vale.perfil[0][1])};
+  ${trechos.join('\n  ')}
+  return y;
+}`;
+
+/** Do que o buraco negro puxa: muda quando e quanto a peça cede. */
+export const CENARIO = 0;
+export const VIVO = 1;
+export const NA_MAO = 2;
+export const ITEM = 3;
+
+// Tudo no mundo. `p` é o ponto na própria peça, que não muda quando ela anda: a sorte de cada ponto sai dele.
+// Antes da Maré só cede o que é leve; depois dela, tudo corre para o centro do buraco, o de longe primeiro, e
+// como cada ponto parte numa hora as peças viram fios.
+export const GLSL_PUXAR = /* glsl */ `
+  uniform vec3 uBuraco;
+  uniform float uEngole, uAgito;
+  ${ALTURA_DO_VALE}
+  float sorteDoPonto(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  vec4 puxar(vec3 w, vec3 p, vec3 base, float tipo) {
+    vec3 onde = w;
+    if (tipo > .5) {
+      float acima = clamp(w.y - alturaDoVale(w.z), 0., 3.);
+      // A arma cede pela ponta do cano; o resto, pelo alto, com os pés no chão.
+      float cede = tipo < 1.5 ? .045 * acima * acima + .04 * acima : tipo < 2.5 ? .075 * pow(smoothstep(.05, -.62, p.z), 2.) : .07 + acima * .55;
+      float fio = tipo > 1.5 && tipo < 2.5 ? 1. : .7 + .6 * sorteDoPonto(floor(p * 9.));
+      float forca = uDesfaz * uDesfaz + 1.5 * uEngole;
+      vec3 rumo = normalize(uBuraco + vec3(0., .35, 0.));
+      onde += rumo * cede * fio * forca;
+      onde += uAgito * cede * .3 * vec3(sin(uVento * 47. + p.y * 9.), sin(uVento * 39. + p.x * 11.), sin(uVento * 53. + p.z * 7.));
+    }
+    if (uEngole <= 0.) return vec4(onde, 0.);
+    float frente = dot(base - cameraPosition, uBuraco);
+    float sorte = mix(sorteDoPonto(floor(base * 2.)), sorteDoPonto(floor(p * 11.)), .4);
+    float quando = tipo < .5 ? .08 + .28 * (1. - clamp(frente / 260., 0., 1.)) : tipo > 1.5 && tipo < 2.5 ? .34 : .24;
+    quando += .12 * sorte;
+    float a = clamp((uEngole - quando) / .28, 0., 1.);
+    a *= a;
+    vec3 centro = cameraPosition + uBuraco * 1500.;
+    // Enrola enquanto cai.
+    vec3 v = onde - centro;
+    float g = a * (1. - a) * 2.4;
+    v = v * cos(g) + cross(uBuraco, v) * sin(g) + uBuraco * dot(uBuraco, v) * (1. - cos(g));
+    return vec4(centro + v * (1. - a * sqrt(a)), a);
+  }
+`;
+
+// Depois dos ossos: leva `transformed` para onde o buraco puxou.
+export const PUXAR = (tipo) => /* glsl */ `
+  if (uEngole > 0. || (${numero(tipo)} > .5 && uDesfaz > .02)) {
+    mat4 daPeca = modelMatrix;
+    #ifdef USE_INSTANCING
+      daPeca = modelMatrix * instanceMatrix;
+    #endif
+    vec3 estava = (daPeca * vec4(transformed, 1.)).xyz;
+    #ifdef USE_INSTANCING
+      vec3 daBase = daPeca[3].xyz;
+    #else
+      vec3 daBase = estava;
+    #endif
+    vec4 foi = puxar(estava, position, daBase, ${numero(tipo)});
+    transformed += inverse(mat3(daPeca)) * (foi.xyz - estava);
+    vFio = foi.w;
+  }
+`;
 
 export const GLSL_AR = /* glsl */ `
 uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite, uFrio;
@@ -64,11 +134,7 @@ vec3 luzDasLampadas(vec3 pos, vec3 n) {
   }
   return vec3(1., .57, .27) * soma;
 }
-float alturaDoVale(float z) {
-  float y = ${numero(CONFIG.vale.perfil[0][1])};
-  ${trechos.join('\n  ')}
-  return y;
-}
+${ALTURA_DO_VALE}
 float naCrista(float z) { return 1. - smoothstep(92., 128., z); }
 float noFundo(float z) { return smoothstep(340., 385., z); }
 
@@ -146,6 +212,7 @@ const SOLTA = /* glsl */ `
     vec3 base = instanceMatrix[3].xyz;
     float sorte = fract(sin(dot(floor(base.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
     float fora = max(smoothstep(${numero(CONFIG.vale.meiaLargura + 1)}, ${numero(CONFIG.vale.meiaLargura + 1.4)}, abs(base.x)), step(base.z, -3.));
+    fora = max(fora, smoothstep(.0, .2, uEngole));
     float solta = smoothstep(.12 + sorte * .72, .4 + sorte * .72, uDesfaz) * fora;
     if (solta > 0.) {
       vec3 w = m * transformed;
@@ -171,6 +238,8 @@ function trocar(codigo, de, para) {
 // O que o material descobre antes da luz: `cor` muda estes três.
 const SUPERFICIE = /* glsl */ `
   uniform float uAtracao, uDesfaz;
+  uniform vec3 uBuraco;
+  float gFio = .5;
   float gRugoso = .9, gMetal = 0., gFresta = 1., gEspelho = 1.;
   uniform sampler2D uTelaAntes, uCorAntes;
   uniform mat4 uVistaAntes;
@@ -250,17 +319,21 @@ const LUZ_QUE_CHEGA = /* glsl */ `
 export function criarMaterial(parametros, partes) {
   const material = new MeshStandardMaterial({ ...parametros, fog: false });
   material.customProgramCacheKey = () => partes.nome;
+  const tipo = partes.puxa ?? CENARIO;
+  material.userData.puxa = tipo;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, AR, partes.uniforms);
     let v = shader.vertexShader;
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo; varying float vFio;
       uniform float uVento, uAtracao, uDesfaz;
       uniform vec3 uParaLuz;
+      ${GLSL_PUXAR}
       ${partes.atributos ?? ''}`);
     v = trocar(v, '#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position;
+      vFio = 0.;
       #ifdef USE_SKINNING
         vVivo = 1.;
       #else
@@ -270,18 +343,27 @@ export function criarMaterial(parametros, partes) {
       ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}
       ${partes.inclina ? INCLINA(partes.inclina.forca, partes.inclina.altura) : ''}
       ${partes.solta ? SOLTA : ''}`);
-    v = trocar(v, '#include <project_vertex>', `#include <project_vertex>
+    v = trocar(v, '#include <project_vertex>', `${PUXAR(tipo)}
+      #include <project_vertex>
       {
         ${POSICAO}
         vMundo = noMundo.xyz;
         vNormalMundo = inverseTransformDirection(transformedNormal, viewMatrix);
       }`);
     f = trocar(f, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo; varying float vFio;
       ${GLSL_AR}
       ${SUPERFICIE}
       ${partes.funcoes ?? ''}`);
-    f = trocar(f, '#include <color_fragment>', `#include <color_fragment>\n{ ${partes.cor ?? ''} }`);
+    f = trocar(f, '#include <color_fragment>', `#include <color_fragment>
+      if (vFio > .02) {
+        // Entre um fio e outro aparece o buraco: o recorte corre sempre para o centro dele.
+        vec3 v = vMundo - cameraPosition, ex = normalize(cross(vec3(0., 1., 0.), uBuraco));
+        float volta = atan(dot(v, cross(uBuraco, ex)), dot(v, ex)) / 6.2832;
+        float fio = texture2D(uRuido, vec2(volta * 2., .3)).g * .5 + texture2D(uRuido, vec2(volta * 7., .7)).g * .5;
+        if (fio < mix(.36, .69, smoothstep(.02, .4, vFio)) || vFio > .97) discard;
+        gFio = fio;
+      }\n{ ${partes.cor ?? ''} }`);
     f = trocar(f, '#include <metalnessmap_fragment>', 'float metalnessFactor = saturate(gMetal);');
     f = trocar(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = saturate(gRugoso);');
     f = trocar(f, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
@@ -318,7 +400,9 @@ export function criarMaterial(parametros, partes) {
         float longe = smoothstep(6., 22., length(vMundo - cameraPosition));
         float beira = pow(1. - abs(dot(normalize(vNormalMundo), normalize(vMundo - cameraPosition))), 2.);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, semAr * mix(.5, 1., smoothstep(.5, 1.5, semAr.r)) + vec3(.03, .1, .17) * beira, .85 * longe * smoothstep(.1, .5, uDesfaz));
-      }`);
+      }
+      // Esticado, primeiro arde; depois a luz dele já não escapa.
+      gl_FragColor.rgb = gl_FragColor.rgb * pow(1. - vFio, 3.) + mix(vec3(.5, .07, .015), vec3(2.6, 1.1, .34), smoothstep(.45, .85, gFio)) * vFio * pow(1. - vFio, 4.) * 1.5;`);
     shader.vertexShader = v;
     shader.fragmentShader = f;
   };
@@ -330,10 +414,10 @@ export function criarSombra({ map = null, vento = null, alphaTest = 0, solta = f
   const material = new MeshDepthMaterial({ map, alphaTest });
   material.customProgramCacheKey = () => `sombra-${vento?.forca}-${vento?.altura}-${solta}`;
   material.onBeforeCompile = (shader) => {
-    const { uVento, uDesfaz, uParaLuz } = AR;
-    Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz });
+    const { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito } = AR;
+    Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito });
     shader.vertexShader = trocar(shader.vertexShader, '#include <common>',
-      '#include <common>\nuniform float uVento, uDesfaz;\nuniform vec3 uParaLuz;');
+      `#include <common>\nuniform float uVento, uDesfaz;\nuniform vec3 uParaLuz;\n${GLSL_PUXAR}`);
     shader.vertexShader = trocar(shader.vertexShader, '#include <begin_vertex>',
       `#include <begin_vertex>\n${vento ? VENTO(vento.forca, vento.altura) : ''}\n${solta ? SOLTA : ''}`);
   };

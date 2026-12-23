@@ -8,6 +8,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
+import { AR, NA_MAO } from '../shaders/atmosfera.js';
 
 const FERRO = '#3a3d40';
 const CHAPA = '#77694f';
@@ -287,7 +288,7 @@ export function criarArmaNaMao({ scene }) {
   const uClaraoDoTiro = { value: 0 };
   const geometria = geometriaNaMao();
   const tinta = criarTinta('arma', {
-    metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb',
+    metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb', puxa: NA_MAO,
     funcoes: 'uniform float uClaraoDoTiro;', uniforms: { uClaraoDoTiro },
     brilho: 'outgoingLight += diffuseColor.rgb * vec3(3.2, 1.7, .7) * uClaraoDoTiro * smoothstep(.1, -.6, vLocal.z);' + /* glsl */ `
       // A luz do buraco negro desenha o contorno de cima.
@@ -315,6 +316,7 @@ export function criarArmaNaMao({ scene }) {
   let passada = 0;
   let rapidez = 0;
   let atraso = { x: 0, y: 0 };
+  let relogio = 0;
   let antes = null;
   const olho = new Quaternion();
   const giro = new Quaternion();
@@ -362,11 +364,17 @@ export function criarArmaNaMao({ scene }) {
       const anda = Math.min(1, rapidez / 3.2);
       const corre = Math.min(1, Math.max(0, (rapidez - 3.6) / 1.4));
 
-      olho.setFromEuler(euler.set(camera.rotX, camera.rotY, 0));
+      olho.setFromEuler(euler.set(camera.rotX, camera.rotY, AR.uEngole.value > 0 ? camera.rotZ ?? 0 : 0));
       onde.copy(DESCANSO).lerp(NA_MIRA, mira);
       onde.x += (Math.cos(passada) * 0.012 * anda + atraso.x) * solta - corre * 0.05;
       onde.y += (Math.abs(Math.sin(passada)) * 0.014 * anda - atraso.y) * solta - baixa * 0.42 - corre * 0.05 + coice * 0.03;
       onde.z += coice * 0.13;
+      // Perto da Maré ela treme na mão; na queda, escapa dos dedos.
+      relogio += dt;
+      const agito = AR.uAgito.value * (1 - mira * 0.7);
+      onde.x += agito * 0.006 * (Math.sin(relogio * 43) + Math.sin(relogio * 29 + 1));
+      onde.y += agito * 0.006 * (Math.sin(relogio * 37 + 2) + Math.sin(relogio * 23)) + AR.uEngole.value * 0.25;
+      if (contador) contador.malha.visible = AR.uEngole.value < 0.05;
       grupo.position.copy(onde).multiplyScalar(ESCALA).applyQuaternion(olho);
       grupo.position.x += camera.x;
       grupo.position.y += camera.y;

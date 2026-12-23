@@ -55,7 +55,7 @@ export function criarPos({ renderer, scene, camera, luz }) {
     blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, transparent: true,
   });
   const saida = passada(SAIDA, {
-    uBuracoNaTela: { value: new Vector3() }, uEntorta: { value: 0 }, uTempo: { value: 0 },
+    uBuracoNaTela: { value: new Vector3() }, uEntorta: { value: 0 }, uTempo: { value: 0 }, uEngole: AR.uEngole, uPreto: { value: 0 },
     uBloom: { value: null }, uQuantoBloom: { value: 0.05 }, uNitidez: { value: 0.35 }, uExposicao: { value: 1 },
   });
 
@@ -119,6 +119,8 @@ export function criarPos({ renderer, scene, camera, luz }) {
     const material = tinta.clone();
     material.uniforms = {
       ...comum, uTelaAgora: telaAgora, uTelaDeAntes: telaDeAntes,
+      uBuraco: AR.uBuraco, uEngole: AR.uEngole, uAgito: AR.uAgito, uDesfaz: AR.uDesfaz, uVento: AR.uVento,
+      uPuxa: { value: malha.material.userData.puxa ?? 0 },
       uMundoAntes: { value: new Matrix4() }, uOssosAntes: { value: null },
     };
     const copia = malha.isSkinnedMesh ? new SkinnedMesh(malha.geometry, material) : new Mesh(malha.geometry, material);
@@ -203,6 +205,10 @@ export function criarPos({ renderer, scene, camera, luz }) {
         (rumo.x * e[0]) / frente * 0.5 + 0.5, (rumo.y * e[5]) / frente * 0.5 + 0.5,
         Math.min(1, Math.max(0, (-rumo.z - 0.1) / 0.5)),
       );
+    },
+    /** Na queda. @param {number} quanto  de 0 a 1, com a tela inteira preta */
+    escurecer(quanto) {
+      saida.uniforms.uPreto.value = quanto;
     },
     /** Corte de câmera: nada do quadro anterior serve. */
     cortar() {
@@ -300,9 +306,11 @@ export function criarPos({ renderer, scene, camera, luz }) {
 
       camera.projectionMatrix.copy(projecao);
       camera.projectionMatrixInverse.copy(projecaoInversa);
-      camera.layers.set(CAMADA_LIVRE);
-      renderer.render(scene, camera);
-      camera.layers.set(0);
+      if (AR.uEngole.value < 0.04) { // quem está sendo engolido não tem mais nome
+        camera.layers.set(CAMADA_LIVRE);
+        renderer.render(scene, camera);
+        camera.layers.set(0);
+      }
 
       renderer.shadowMap.autoUpdate = autoSombra;
       renderer.autoClear = autoClear;

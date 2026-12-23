@@ -5,6 +5,7 @@ import { altura } from '../../shared/terreno.js';
 import {
   apontar, aproximar, criarCorpo, criarTinta, formas, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
+import { VIVO } from '../shaders/atmosfera.js';
 
 const ESMALTE = '#6e634f';
 const ESMALTE_VELHO = '#4b4234';
@@ -106,6 +107,7 @@ export function criarSifaoVisivel({ scene, geometrias }) {
   const uDentro = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('sifao', {
+    puxa: VIVO,
     metal: 0.45, ferrugem: 1, corroi: 0.05, detalhe: 3, relevo: 0.002, funcoes: 'uniform vec3 uDentro; uniform float uDor;',
     brilho: BRILHO, uniforms: { uDentro, uDor }, neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
   });

@@ -30,9 +30,32 @@ export const GLSL_ROCHA = /* glsl */ `
   }
 `;
 
+export const BURACOS = 34; // no chão, de onde as placas saíram: um por placa de puxao.js
+
 export const CHAO = {
   nome: 'chao',
   funcoes: /* glsl */ `
+    uniform vec4 uBuracos[${BURACOS}]; // x, z, raio e quanto está aberto
+    float gAberto, gParedeDele, gBeira;
+    // O chão que falta: uma cova rasa, vista em perspectiva, com a beira comida.
+    void verBuracos(vec3 pos) {
+      gAberto = gParedeDele = gBeira = 0.;
+      vec3 olhar = normalize(pos - cameraPosition);
+      vec2 dentro = pos.xz + olhar.xz / max(-olhar.y, .22) * .7;
+      float torto = (texture2D(uRuido, pos.xz * .19).g - .5) * .5 + (texture2D(uRuido, pos.xz * .9).a - .5) * .22;
+      for (int i = 0; i < ${BURACOS}; i++) {
+        vec4 b = uBuracos[i];
+        if (b.w <= 0.) continue;
+        float d = length(pos.xz - b.xy) / b.z + torto;
+        if (d > 1.3) continue;
+        float aberto = b.w * (1. - smoothstep(.94, .98, d));
+        gBeira = max(gBeira, b.w * exp(-pow((d - .98) * 9., 2.)));
+        if (aberto > gAberto) {
+          gAberto = aberto;
+          gParedeDele = smoothstep(.8, 1.05, length(dentro - b.xy) / b.z + torto);
+        }
+      }
+    }
     ${GLSL_RELEVO}
     ${GLSL_INCLINACAO}
     ${GLSL_ROCHA}
@@ -122,13 +145,18 @@ export const CHAO = {
   // Perto da Maré o chão racha e a luz de dentro aparece: muito nas paredes, pouco na trilha.
   brilho: /* glsl */ `
     if (uDesfaz > .01) {
+      verBuracos(vMundo);
+      vec2 fundoDele = vMundo.xz + normalize(vMundo - cameraPosition).xz * .8;
+      float brasa = smoothstep(.12, .5, 1. - texture2D(uRochaRelevo, fundoDele * .21).a);
+      vec3 cova = mix(vec3(.012, .008, .008) + vec3(1.9, .4, .06) * brasa, vec3(.05, .026, .02) * (.5 + texture2D(uRocha, vMundo.xy * .4 + vMundo.z * .3).g), gParedeDele);
+      outgoingLight = mix(outgoingLight, cova, gAberto) * (1. - .55 * gBeira * (1. - gAberto));
       vec2 q = vMundo.xz + vMundo.y * .6;
       vec4 g = texture2D(uRuido, q * .013);
-      float veia = 1. - texture2D(uRochaRelevo, q * .06 + (g.rg - .5) * .15, -1.).a;
-      float abre = smoothstep(.62 - .5 * uDesfaz, .8 - .4 * uDesfaz, g.a + .3 * smoothstep(26., 40., abs(vMundo.x))) * uDesfaz;
-      float racha = smoothstep(.2, .45, veia) * abre;
+      float veia = 1. - min(texture2D(uRochaRelevo, q * .06 + (g.rg - .5) * .15, -1.).a, .06 + texture2D(uRochaRelevo, q * .17 + .4, -.5).a);
+      float abre = smoothstep(.62 - .5 * uDesfaz, .8 - .4 * uDesfaz, g.a + mix(.27, .3, smoothstep(26., 40., abs(vMundo.x)))) * uDesfaz * (1. - gAberto);
+      float racha = smoothstep(.12, .34, veia) * abre;
       outgoingLight *= 1. - min(racha * 2., .9);
-      outgoingLight += vec3(2.6, .62, .1) * smoothstep(.27, .5, veia) * abre * mix(.45, 1., smoothstep(26., 40., abs(vMundo.x))) * (.7 + .3 * sin(uVento * 2. + g.r * 20.));
+      outgoingLight += vec3(2.6, .62, .1) * smoothstep(.22, .46, veia) * abre * mix(.75, 1., smoothstep(26., 40., abs(vMundo.x))) * (.7 + .3 * sin(uVento * 2. + g.r * 20.));
     }`,
   reflexo: /* glsl */ `
     if (gMolhado > .25) {
@@ -139,6 +167,24 @@ export const CHAO = {
       radiance = mix(radiance, daTela.rgb, daTela.a * smoothstep(.25, .6, gMolhado));
     }
   `,
+};
+
+/** Um pedaço do chão no ar: forro em cima, terra e pedra dos lados. Preso à peça, que gira. */
+export const PLACA = {
+  nome: 'placa-do-chao',
+  funcoes: `${GLSL_INCLINACAO}${GLSL_ROCHA} uniform sampler2D uFolhas, uTerra;`,
+  cor: /* glsl */ `
+    vec3 lado = normalize(cross(dFdx(vLocal), dFdy(vLocal)));
+    float crista = naCrista(vMundo.z), fundo = noFundo(vMundo.z);
+    vec2 uv = vLocal.xz * .75;
+    vec3 terra = texture2D(uTerra, uv).rgb, folhas = texture2D(uFolhas, uv).rgb;
+    vec3 cima = mix(folhas * vec3(1.1, .85, .6), terra * vec3(1.5, 1.3, .95), .35 + .3 * crista);
+    cima = mix(cima, vec3(.03, .027, .026), fundo);
+    Rocha r = rochaEm(vLocal, lado, .5);
+    vec3 corte = corDaRocha(r, .5, .3, fundo * .6) * mix(vec3(.42, .27, .17), vec3(.6, .5, .45), smoothstep(-.05, -.3, vLocal.y + (r.cor.g - .5) * .2));
+    diffuseColor.rgb = mix(corte, cima, step(-.03, vLocal.y));
+    gRugoso = .92;
+    gEspelho = .4;`,
 };
 
 /** As pedras soltas: a mesma rocha das paredes, com musgo por cima e terra no pé. */

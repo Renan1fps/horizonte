@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
-import { CAMADA_LIVRE } from '../shaders/atmosfera.js';
+import { CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
 import { pecasDaArma } from './arma.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
 import {
@@ -161,7 +161,7 @@ const LEGENDA = { caido: 'caiu', ausente: 'sem conexão' };
 
 /** Geometrias e material valem para todos; cada amigo tem só o esqueleto. */
 export function criarAmigos({ scene }) {
-  const tinta = criarTinta('traje', { metal: 0.3, claro: 0.35, neblina: VER_LONGE });
+  const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.3, claro: 0.35, neblina: VER_LONGE });
   const trajes = new Map();
   const amigos = new Map();
 

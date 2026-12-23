@@ -5,6 +5,8 @@ import { velocidadeDaPuxada } from '../shared/puxada.js';
 import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
 import { OLHO_NA_NAVE } from './modelos/lugares.js';
+import { AR } from './shaders/atmosfera.js';
+import { quantoEngoliu, voar } from './voo.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
@@ -147,6 +149,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   let queda = null; // { t, deY, paraY, deX }
   let assistindo = null;
   let colapso = false; // a Maré chegou: ninguém controla mais nada
+  let voo = null; // { de, engoliu }: de onde a câmera saiu e quanto do fim já passou
   /** @type {import('../shared/contratos.js').JogadorEstado|null} */
   let eu = null;
   /** @type {string[]} */
@@ -414,10 +417,26 @@ export function criarJogador({ camera, elemento, enviar }) {
     if (t >= QUEDA.fim) queda = null;
   }
 
-  /** Da Maré ao resumo. A câmera fica onde estava; quem desenha o fim a leva daqui, por `colapsoRestaSeg`. */
-  function serEngolido() {
+  /** Da Maré ao resumo, a câmera sai de onde estava e cai no buraco negro. */
+  function serEngolido(dt, visao, chegouAgora) {
     interagir(false);
-    if (m) m = { ...m, vx: 0, vz: 0, postura: 'pe' };
+    m = { ...m, vx: 0, vz: 0, postura: 'pe' };
+    if (!voo) {
+      // Quem recarregou a página no meio do fim ainda não tem câmera.
+      if (chegouAgora) {
+        if (eu.naNave) verDaNave(dt, visao);
+        else posicionarCamera(dt, m.x, m.z, 'pe', 0);
+      }
+      const { position: p, rotation: r } = camera;
+      voo = { de: { x: p.x, y: p.y, z: p.z, rotX: r.x, rotY: r.y, fov: camera.fov }, engoliu: 0 };
+    }
+    // O relógio é o do servidor, mas nunca volta nem para se um estado atrasar.
+    voo.engoliu = Math.min(1, Math.max(voo.engoliu + dt / CONFIG.colapsoSeg, quantoEngoliu(visao.estado)));
+    const v = voar(voo.de, AR.uBuraco.value, voo.engoliu, !balancoLigado);
+    camera.position.set(v.x, v.y, v.z);
+    camera.rotation.set(v.rotX, v.rotY, v.rotZ);
+    camera.fov = v.fov;
+    camera.updateProjectionMatrix?.();
   }
 
   function assistir(estado) {
@@ -448,7 +467,8 @@ export function criarJogador({ camera, elemento, enviar }) {
         .filter(({ id, estado }) => id !== visao.meuId && (estado === 'ativo' || estado === 'caido'))
         .map(({ id }) => id);
 
-      if (!m) {
+      const chegouAgora = !m;
+      if (chegouAgora) {
         m = movimentoEm(noServidor.x, noServidor.z);
         rotY = noServidor.rotY;
         armaGuardada = noServidor.armaGuardada ?? false;
@@ -457,7 +477,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (eu.estado !== 'ativo' || eu.naNave || colapso) inventario = false;
       if (!maosLivres()) mirar(false);
       if (!maosLivres() || eu.iscas === 0) iscaNaMao = false;
-      fecharVista(passo);
+      if (!colapso) fecharVista(passo);
       const noArAntes = noAr(salto);
       salto = eu.estado === 'ativo' && !eu.noGuincho && !eu.naNave && !queda
         ? passoDoSalto(salto, visao.estado.planetaMin ?? 0, passo) : noChao();
@@ -468,7 +488,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       const golpe = visao.eventos?.find((e) => e.nome === 'caiu' && e.autor === visao.meuId && e.dados?.motivo === 'maquina');
       if (golpe) comecarQueda(visao.estado.maquina);
       if (colapso) {
-        serEngolido();
+        serEngolido(passo, visao, chegouAgora);
         return;
       }
       if (queda) {

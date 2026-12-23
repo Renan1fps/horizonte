@@ -1,6 +1,6 @@
 // O que se faz com a imagem pronta: oclusão, sombra de contato, luz no ar, antisserrilhado temporal,
 // desfoque de movimento, bloom e a curva de cinema. Tudo em luz linear, até a última passada.
-import { GLSL_AR } from './atmosfera.js';
+import { GLSL_AR, GLSL_PUXAR } from './atmosfera.js';
 
 export const TELA_CHEIA = /* glsl */ `
   varying vec2 vUv;
@@ -200,6 +200,8 @@ export const MOVIDOS = {
     #endif
     varying vec4 vAgora, vAntes;
     varying float vLonge;
+    uniform float uVento, uDesfaz, uPuxa;
+    ${GLSL_PUXAR}
     void main() {
       #include <skinbase_vertex>
       #include <begin_vertex>
@@ -209,8 +211,14 @@ export const MOVIDOS = {
       #endif
       #include <skinning_vertex>
       vec4 mundo = modelMatrix * vec4(transformed, 1.);
+      vec4 mundoAntes = uMundoAntes * vec4(antes, 1.);
+      if (uEngole > 0. || (uPuxa > .5 && uDesfaz > .02)) {
+        vec3 foi = puxar(mundo.xyz, position, mundo.xyz, uPuxa).xyz;
+        mundoAntes.xyz += foi - mundo.xyz;
+        mundo.xyz = foi;
+      }
       vAgora = uTelaAgora * mundo;
-      vAntes = uTelaDeAntes * (uMundoAntes * vec4(antes, 1.));
+      vAntes = uTelaDeAntes * mundoAntes;
       vec4 vista = viewMatrix * mundo;
       vLonge = -vista.z;
       gl_Position = projectionMatrix * vista;
@@ -350,25 +358,27 @@ export const SAIDA = /* glsl */ `
   uniform sampler2D uImagem, uBloom;
   uniform vec2 uPixel;
   uniform vec3 uBuracoNaTela; // onde está o centro dele, e quanto ele está à frente
-  uniform float uQuantoBloom, uNitidez, uExposicao, uPasso, uEntorta, uTempo;
+  uniform float uQuantoBloom, uNitidez, uExposicao, uPasso, uEntorta, uTempo, uEngole, uPreto;
 
   float onda(float a) { return sin(a) * .5 + sin(a * 2.3 + 1.7) * .3 + sin(a * 4.1 + 4.) * .2; }
+  // Em volta de um ponto as voltas são inteiras, ou apareceria uma emenda.
+  float ondaEmVolta(float a, float t) { return sin(a * 6. + t) * .5 + sin(a * 14. + t * 2.3 + 1.7) * .3 + sin(a * 25. + t * 4.1 + 4.) * .2; }
   // Perto da Maré a imagem se estica em fios na direção do buraco negro e ondula. O meio da tela, onde se mira,
   // e a arma na mão ficam no lugar.
   vec2 entortar(vec2 uv) {
     vec2 tela = vec2(uPixel.y / uPixel.x, 1.);
     vec2 v = (uv - uBuracoNaTela.xy) * tela;
     float r = max(length(v), 1e-4), a = atan(v.y, v.x);
-    float fio = .5 + .5 * onda(a * 6. + uTempo * .12);
+    float fio = .5 + .5 * ondaEmVolta(a, uTempo * .12);
     float puxa = (.03 + .13 * fio * fio) * smoothstep(.34, .95, r) * uBuracoNaTela.z;
-    float corre = .012 * sin(r * 10. + uTempo * 1.7 + onda(a * 2.) * 1.5) * smoothstep(.3, .7, r) * mix(.6, 1., uBuracoNaTela.z);
+    float corre = .012 * sin(r * 10. + uTempo * 1.7 + sin(a * 2.) * .8 + sin(a * 5. + 1.7) * .4) * smoothstep(.3, .7, r) * mix(.6, 1., uBuracoNaTela.z);
     vec2 anda = -v / r * min(r * puxa - corre, .075) / tela;
     anda += .005 * vec2(onda(uv.y * 7. + uTempo * .8), onda(uv.x * 6. - uTempo * .7));
-    anda *= uEntorta * smoothstep(.03, .3, length((uv - .5) * tela));
+    anda *= uEntorta * mix(smoothstep(.03, .3, length((uv - .5) * tela)), 1., smoothstep(.0, .3, uEngole));
     // Em volta da arma a força cai aos poucos, para o fundo não ter um degrau na beira dela.
     anda *= smoothstep(.12, .5, length((uv - vec2(.65, .17)) * vec2(1.4, 1.)));
     vec2 nova = clamp(uv + anda, uPixel, 1. - uPixel);
-    float d = min(distanciaEm(uv), distanciaEm(nova));
+    float d = min(distanciaEm(uv), distanciaEm(nova)) + uEngole * 20.;
     return mix(uv, nova, smoothstep(1.1, 2.2, d));
   }
   vec3 curva(vec3 c) { // ACES de Stephen Hill, com a mesma exposição do Three.js
@@ -391,6 +401,14 @@ export const SAIDA = /* glsl */ `
       c.r = mix(c.r, textureLod(uImagem, uv + anda * .03, 0.).r, .85);
       c.b = mix(c.b, textureLod(uImagem, uv - anda * .03, 0.).b, .85);
     }
+    // Na queda, a luz escorre em fios para o centro.
+    if (uEngole > .02) {
+      vec2 v = (uBuracoNaTela.xy - uv) * uEntorta * uBuracoNaTela.z * .06 * smoothstep(.02, .4, uEngole) * (1. - .85 * smoothstep(.42, .6, uEngole));
+      float g = fract(sin(dot(gl_FragCoord.xy + uPasso, vec2(12.9898, 78.233))) * 43758.5453);
+      vec3 soma = c;
+      for (int i = 0; i < 14; i++) soma += min(textureLod(uImagem, clamp(uv + v * (float(i) + g) / 14., uPixel, 1. - uPixel), 0.).rgb, vec3(6.));
+      c = soma / 15.;
+    }
     c = mix(c, textureLod(uBloom, uv, 0.).rgb, uQuantoBloom);
     vec2 longe = vUv - .5;
     c *= 1. - .3 * smoothstep(.25, .95, dot(longe, longe) * 1.7);
@@ -402,6 +420,7 @@ export const SAIDA = /* glsl */ `
     c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1. / 2.4)) - .055, step(.0031308, c));
     float g = fract(sin(dot(gl_FragCoord.xy + uPasso * 1.37, vec2(12.9898, 78.233))) * 43758.5453) - .5;
     c += g * (1. / 255. + .012 * (1. - l) * smoothstep(0., .06, l));
+    c *= 1. - uPreto;
     gl_FragColor = vec4(c, 1.);
   }
 `;

@@ -4,7 +4,7 @@ import {
   PlaneGeometry, Quaternion, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { altura, gerador } from '../../shared/terreno.js';
-import { AR, GLSL_AR, criarMaterial } from '../shaders/atmosfera.js';
+import { AR, GLSL_AR, ITEM, criarMaterial } from '../shaders/atmosfera.js';
 import { anel, caixa, cilindro, criarTinta, esfera, juntar, peca } from './pecas.js';
 
 function sucata() {
@@ -66,6 +66,7 @@ export function criarIsca() {
 
 /** Um brilho leve que pulsa, só para quem está a até 10 m. Por baixo, tinta gasta e ferrugem. */
 const criarTintaDeItem = () => criarTinta('item', {
+  puxa: ITEM,
   metal: 0.5, ferrugem: 1, detalhe: 5,
   brilho: /* glsl */ `
     float perto = 1. - smoothstep(6., 10., distance(vMundo, cameraPosition));
@@ -76,6 +77,7 @@ const criarTintaDeItem = () => criarTinta('item', {
 /** Luz própria, mais forte na ponta e nas bordas. A neblina come só parte dela. */
 const criarTintaDeCristal = () => criarMaterial({ vertexColors: true }, {
   nome: 'cristal',
+  puxa: ITEM,
   cor: 'gRugoso = .1 + .25 * texture2D(uRuido, vLocal.xz * 2.1 + vLocal.y).g;',
   brilho: /* glsl */ `
     vec3 olhar = normalize(vMundo - cameraPosition);
@@ -136,7 +138,7 @@ function criarManchas() {
 
 export function criarObjetos({ scene }) {
   const tinta = criarTintaDeItem();
-  const tintas = { cristal: criarTintaDeCristal(), isca: criarTinta('isca') };
+  const tintas = { cristal: criarTintaDeCristal(), isca: criarTinta('isca', { puxa: ITEM }) };
   const manchas = criarManchas();
   scene.add(manchas);
   const tipos = Object.fromEntries(
