@@ -1223,3 +1223,41 @@ test('cada agulha num grupo de quatro tira duas caixas de munição; em grupo me
   assert.equal(caixas(4, 'lancadora'), pontos[3]);
   assert.equal(caixas(3, 'agulha'), pontos[2]);
 });
+
+test('nas pedras da beira se anda por cima; do lado de baixo se cai, e dali não se sobe', () => {
+  const t = montar(1);
+  t.passar(DT);
+  // A pedra mais alta para quem vem de baixo, longe das outras para os lados.
+  const pedra = OBSTACULOS.filter((o) => o.sobe && o.raio > 0.7).sort((a, b) => (b.topo - altura(b.z)) - (a.topo - altura(a.z)))[0];
+  t.levar('a', { x: pedra.x, z: pedra.z - pedra.raio - 1.5 });
+  const anda = (dz) => {
+    const { x, z } = t.j('a');
+    t.p.mover('a', { x, z: z + dz, rotY: Math.PI, rotX: 0, postura: 'pe' });
+    t.passar(DT);
+    return t.j('a');
+  };
+  let emCima = 0;
+  let caiu = false;
+  for (let i = 0; i < 80; i++) {
+    const { x, z, salto } = anda(0.15);
+    if (Math.abs(altura(z) + salto - pedra.topo) < 0.01) emCima++;
+    if (emCima > 0 && salto === 0) caiu = true;
+    assert.ok(Math.abs(x - pedra.x) < 3);
+  }
+  assert.ok(emCima > 2, 'passou por cima');
+  assert.ok(caiu, 'e desceu até o chão');
+  const embaixo = t.j('a').z;
+  assert.ok(embaixo > pedra.z + pedra.raio);
+});
+
+test('começo com respiro: nenhum bicho nasce nem ronda perto da nave no primeiro minuto e meio', () => {
+  for (let semente = 1; semente <= 12; semente++) {
+    const p = criarPartida({ partidaId: 'p', semente, jogadores: [{ id: 'a', nome: 'A', cor: 0,
+      equipamento: { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } } }] });
+    for (let seg = 0; seg < CONFIG.respiro.seg; seg += DT) {
+      p.passo(DT);
+      const { maquina, sifoes } = p.estado();
+      for (const b of [maquina, ...sifoes]) assert.ok(b.z > CONFIG.respiro.zMin - 45, `z ${b.z} aos ${seg.toFixed(0)} s`);
+    }
+  }
+});

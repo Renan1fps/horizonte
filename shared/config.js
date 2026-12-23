@@ -74,8 +74,11 @@ export const CONFIG = {
   municoes: { pontos: [8, 11, 14, 17], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
+  // No começo, nenhum bicho nasce nem ronda acima disto. Um tiro ou uma correria ainda os chama.
+  respiro: { seg: 90, zMin: 170 },
+
   maquina: {
-    inicio: { zMin: 120, zMax: 205 },
+    inicio: { zMin: 185, zMax: 215 },
     // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
     ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
     // Acertos para morrer, com 1, 2, 3 e 4 jogadores. Morta, fica no chão, e outra chega longe.

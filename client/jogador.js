@@ -3,7 +3,7 @@
 import { CONFIG } from '../shared/config.js';
 import { validarArma } from '../shared/economia.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
-import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
+import { noAr, noChao, passoDoSalto, pisar, podePular, saltar } from '../shared/pulo.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
 import { OLHO_NA_NAVE } from './modelos/lugares.js';
 import { AR } from './shaders/atmosfera.js';
@@ -52,9 +52,10 @@ const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
  * @param {{frente:number, lado:number, correr:boolean, agachar:boolean, rotY:number,
  *   semAr:boolean, nucleo:boolean, armaGuardada?:boolean, mirando?:boolean}} entrada  frente e lado de -1 a 1
  * @param {number} dt
+ * @param {number} [pes]  altura dos pés no mundo, para andar por cima das pedras baixas
  * @returns {Movimento}
  */
-export function mover(m, entrada, dt) {
+export function mover(m, entrada, dt, pes) {
   const { frente, lado, rotY, semAr, nucleo } = entrada;
   const tamanho = Math.hypot(frente, lado);
   const parado = tamanho === 0;
@@ -78,7 +79,7 @@ export function mover(m, entrada, dt) {
   let vz = m.vz + (alvoZ - m.vz) * mistura;
   if (parado && Math.hypot(vx, vz) < 0.01) vx = vz = 0;
 
-  const { x, z } = resolverColisao(m.x + vx * dt, m.z + vz * dt, RAIO);
+  const { x, z } = resolverColisao(m.x + vx * dt, m.z + vz * dt, RAIO, pes);
   return { x, z, vx, vz, postura };
 }
 
@@ -213,7 +214,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   function pular() {
     if (noAr(salto)) pediuPuloEm = relogio;
     if (!m || queda || noAr(salto) || !podePular(eu)) return;
-    salto = saltar();
+    salto = saltar(salto.piso);
     agachado = false;
     enviar('pular');
   }
@@ -530,7 +531,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (!colapso) fecharVista(passo);
       const noArAntes = noAr(salto);
       salto = eu.estado === 'ativo' && !eu.noGuincho && !eu.naNave && !queda
-        ? passoDoSalto(salto, visao.estado.planetaMin ?? 0, passo) : noChao();
+        ? passoDoSalto(salto, visao.estado.planetaMin ?? 0, passo) : noChao(eu.noGuincho || eu.naNave ? 0 : salto.piso);
       if (noArAntes && !noAr(salto)) {
         olhos -= DOBRA_AO_CAIR;
         if (relogio - pediuPuloEm < PEDIDO_DE_PULO_SEG) pular();
@@ -571,7 +572,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       } else {
         // Ao sair da cabine, a última posição do servidor é o ponto de partida.
         if (naCabine) m = { ...m, x: noServidor.x, z: noServidor.z };
-        m = mover(m, lerEntrada(), passo);
+        m = mover(m, lerEntrada(), passo, altura(m.z) + salto.y);
         postura = m.postura;
       }
       naCabine = eu.noGuincho;
@@ -581,7 +582,11 @@ export function criarJogador({ camera, elemento, enviar }) {
       const andou = eu.noGuincho || noAr(salto) ? 0 : Math.hypot(m.x - antes.x, m.z - antes.z);
       // O buraco negro arrasta depois do passo: não balança a câmera como quem anda.
       const puxada = eu.estado === 'ativo' && !eu.noGuincho ? velocidadeDaPuxada(visao.estado.planetaMin ?? 0, m) : 0;
-      if (puxada > 0) m = { ...m, ...resolverColisao(m.x, m.z + puxada * passo, RAIO) };
+      if (puxada > 0) m = { ...m, ...resolverColisao(m.x, m.z + puxada * passo, RAIO, altura(m.z) + salto.y) };
+      const depois = pisar(salto, antes, m);
+      // O degrau da pedra: o corpo sobe na hora, e o olhar vai atrás.
+      if (depois.piso !== salto.piso && !noAr(depois) && !noAr(salto)) olhos -= altura(m.z) + depois.y - altura(antes.z) - salto.y;
+      salto = depois;
       posicionarCamera(passo, m.x + desvio.x * esconder, m.z + desvio.z * esconder, postura, andou);
 
       envioSeg += dt;

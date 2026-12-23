@@ -8,7 +8,7 @@ import { desviar, porOndeIr } from './rumo.js';
 /** @typedef {import('../shared/contratos.js').Ruido} Ruido */
 /** @typedef {import('../shared/contratos.js').JogadorEstado} JogadorEstado */
 
-const { maquina: M, arma: ARMA, nave: NAVE, vale: VALE, camadas: CAMADAS } = CONFIG;
+const { maquina: M, arma: ARMA, nave: NAVE, vale: VALE, camadas: CAMADAS, respiro: RESPIRO } = CONFIG;
 
 const VAGAR_ANTES_DE_ESCUTAR_SEG = 15;
 const SOM_COLADO = 10; // um som só, a até isto, já vira caçada
@@ -16,13 +16,14 @@ const DISTANCIA_DE_VIGIA = 15;
 const DISTANCIA_NO_INICIO = 60;
 const DISTANCIA_ENTRE_PONTOS = 30;
 const CHANCE_DA_CAMADA_DO_SOM = 0.5;
+const ESTICA = 2; // m a mais
 const GIRO = Math.PI; // rad/s
 const CHEGOU = 0.5;
 const PRESA_PELA_ISCA_SEG = 1.5 * CONFIG.isca.pulsoSeg; // entre um pulso e outro, nada mais a distrai
 // Quem corre já saiu do ponto do último passo quando ela chega. O embalo cobre esse meio segundo.
 const EMBALO = M.cacar * CONFIG.ruido.intervaloPassoSeg;
 const RAIO_DA_NAVE = NAVE.raio + M.raioCorpo; // o corpo inteiro fica fora
-const PRESA = { andou: 0.3, seg: 1.6, desvioSeg: 1, desistirApos: 4 };
+const PRESA = { andou: 0.3, seg: 1.6, desvioSeg: 1, desistirApos: 4, rodeio: 1.5, rodeioSeg: 4.5 };
 const VELOCIDADE = { vagar: M.vagar, investigar: M.investigar, cacar: M.cacar, vigiar: M.investigar };
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -84,22 +85,25 @@ export function criarMaquina({ aleatorio }) {
   let desvio = { seg: 0, sinal: 1 };
   let contorna = 1; // por que lado ela vem contornando as árvores
   let vezesPresa = 0;
+  let rodeio = { x, z, seg: 0 }; // anda, mas em volta do mesmo lugar
 
   function mudar(novo) {
     if (novo !== estado) noEstadoSeg = 0;
     estado = novo;
     desde = { x, z, seg: 0 };
+    rodeio = { x, z, seg: 0 };
     desvio.seg = 0;
     vezesPresa = 0;
   }
 
   function sortearPonto() {
     const anterior = alvo;
+    const daqui = agora < RESPIRO.seg ? RESPIRO.zMin : M.ronda.zMin;
     if (grupo.length > 0 && aleatorio() < M.ronda.chance) {
       const quem = grupo[Math.floor(aleatorio() * grupo.length)];
       const angulo = entre(0, 2 * Math.PI);
       const longe = entre(M.ronda.de, M.ronda.ate);
-      const z = Math.min(VALE.zMax, Math.max(M.ronda.zMin, quem.z + Math.cos(angulo) * longe));
+      const z = Math.min(VALE.zMax, Math.max(daqui, quem.z + Math.cos(angulo) * longe));
       const x = Math.max(-1, Math.min(1, (quem.x + Math.sin(angulo) * longe) / VALE.meiaLargura)) * (VALE.meiaLargura - M.raioCorpo);
       // Num vale estreito, o ponto pode cair em cima da pessoa: aí vale o sorteio de sempre.
       if (distancia({ x, z }, quem) >= M.ronda.de * 0.7) {
@@ -107,11 +111,11 @@ export function criarMaquina({ aleatorio }) {
         return;
       }
     }
-    let zMin = 0;
+    let zMin = agora < RESPIRO.seg ? RESPIRO.zMin : 0;
     let zMax = VALE.zMax;
     if (camadaDoSom !== null && aleatorio() < CHANCE_DA_CAMADA_DO_SOM) {
       const i = CAMADAS.findIndex(({ nome }) => nome === camadaDoSom);
-      zMin = CAMADAS[i].zMin;
+      zMin = Math.min(Math.max(zMin, CAMADAS[i].zMin), (CAMADAS[i + 1]?.zMin ?? VALE.zMax) - 1);
       zMax = CAMADAS[i + 1]?.zMin ?? VALE.zMax;
     }
     do {
@@ -207,16 +211,23 @@ export function criarMaquina({ aleatorio }) {
       }
       desde = { x, z, seg: 0 };
     }
+    rodeio.seg += dt;
+    if (distancia(rodeio, { x, z }) > PRESA.rodeio) rodeio = { x, z, seg: 0 };
+    if (rodeio.seg >= PRESA.rodeioSeg) {
+      contorna = -contorna; // por aquele lado não deu
+      return true;
+    }
     return vezesPresa >= PRESA.desistirApos;
   }
 
   function atacar(jogadores) {
     if (estado !== 'investigar' && estado !== 'cacar') return [];
     let vitima = null;
-    let menor = M.raioAtaque;
+    let menor = Infinity;
     for (const j of jogadores) {
       const d = distancia(j, { x, z });
-      if (j.estado === 'ativo' && d <= menor) {
+      // Ela não sobe nas pedras, mas se estica até quem está em cima: lá também não é refúgio.
+      if (j.estado === 'ativo' && d < menor && d <= M.raioAtaque + (j.noAlto ? ESTICA : 0)) {
         vitima = j;
         menor = d;
       }
@@ -269,8 +280,10 @@ export function criarMaquina({ aleatorio }) {
         case 'vagar':
           if (noEstadoSeg >= VAGAR_ANTES_DE_ESCUTAR_SEG) escutar();
           else if (andar(dt)) {
+            if (rodeio.seg >= PRESA.rodeioSeg) desvio = { seg: 2, sinal: contorna };
             sortearPonto();
             vezesPresa = 0;
+            rodeio = { x, z, seg: 0 };
           }
           break;
         case 'escutar':

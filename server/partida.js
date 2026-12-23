@@ -3,7 +3,7 @@
 // Direção do olhar, igual à câmera do Three.js: com rotY 0 olha para -Z (a nave), e com rotY π
 // olha para +Z (o Fundo). rotX positivo olha para cima.
 import { CONFIG } from '../shared/config.js';
-import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
+import { noAr, noChao, passoDoSalto, pisar, podePular, saltar } from '../shared/pulo.js';
 import { AVISOS_DA_MARE_MIN, calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
 import {
   OBSTACULOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
@@ -18,7 +18,7 @@ import { criarSifao } from './sifao.js';
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
 const {
-  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, nave: NAVE,
+  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
   nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
@@ -258,7 +258,7 @@ export function criarPartida(
     const velocidade = velocidadeDe(j);
     const custoSeg = andou / (velocidade * CONFIG.toleranciaVelocidade);
     if (custoSeg > j.saldoSeg) return { x: j.x, z: j.z };
-    const livre = resolverColisao(x, z, RAIO_DO_JOGADOR);
+    const livre = resolverColisao(x, z, RAIO_DO_JOGADOR, altura(j.z) + j.salto.y);
 
     j.saldoSeg -= custoSeg;
     j.puxadoM = 0;
@@ -267,6 +267,7 @@ export function criarPartida(
       j.passoSeg += andou / velocidade;
       j.passadaM += andou;
     }
+    j.salto = pisar(j.salto, j, livre);
     j.x = livre.x;
     j.z = livre.z;
     seguirPortador(j);
@@ -563,14 +564,14 @@ export function criarPartida(
   function passoDosSaltos(dt) {
     for (const j of jogadores) {
       if (j.estado !== 'ativo' || j.noGuincho || j.naNave) {
-        j.salto = noChao();
+        j.salto = noChao(j.noGuincho || j.naNave ? 0 : j.salto.piso);
         continue;
       }
       const noArAntes = noAr(j.salto);
       if (!noArAntes) {
         if (tSeg - j.pediuPuloEm > PEDIDO_DE_PULO_SEG || !podePular({ ...j, nucleo: leva(j) })) continue;
         j.pediuPuloEm = -Infinity;
-        j.salto = saltar();
+        j.salto = saltar(j.salto.piso);
       }
       j.salto = passoDoSalto(j.salto, planetaMin, dt);
       if (noAr(j.salto)) continue;
@@ -803,15 +804,16 @@ export function criarPartida(
 
   /** No pedaço do vale com menos sifões, se ele estiver longe de todos: assim há encontros na descida toda, e na volta também. */
   function nascerEspalhado() {
-    const tamanho = (SIFAO.zMax - SIFAO.zMin) / TRECHOS;
+    const zMin = tSeg < RESPIRO.seg ? RESPIRO.zMin : SIFAO.zMin;
+    const tamanho = (SIFAO.zMax - zMin) / TRECHOS;
     const quantos = Array(TRECHOS).fill(0);
-    for (const { bicho } of sifoes) quantos[Math.min(TRECHOS - 1, Math.max(0, Math.floor((bicho.estado().z - SIFAO.zMin) / tamanho)))]++;
+    for (const { bicho } of sifoes) quantos[Math.min(TRECHOS - 1, Math.max(0, Math.floor((bicho.estado().z - zMin) / tamanho)))]++;
     const ordem = quantos.map((n, i) => ({ i, peso: n + sorteio() * 0.9 })).sort((a, b) => a.peso - b.peso);
     for (const { i } of ordem) {
-      const ponto = sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin + i * tamanho, SIFAO.zMin + (i + 1) * tamanho, SIFAO.folga, true);
+      const ponto = sortearNascimento(SIFAO.nasceLonge, zMin + i * tamanho, zMin + (i + 1) * tamanho, SIFAO.folga, true);
       if (ponto) return ponto;
     }
-    return sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin, SIFAO.zMax, SIFAO.folga);
+    return sortearNascimento(SIFAO.nasceLonge, zMin, SIFAO.zMax, SIFAO.folga);
   }
 
   /** Às vezes ele chega em bando: ao lado de outro que esteja longe de todos. */
@@ -1012,7 +1014,7 @@ export function criarPartida(
     }
     const visiveis = jogadores
       .filter((j) => !j.noGuincho && !j.naNave) // na cabine, ninguém é atacado
-      .map(({ id, x, z, estado }) => ({ id, x, z, estado }));
+      .map(({ id, x, z, estado, salto }) => ({ id, x, z, estado, noAlto: salto.piso > 0 }));
     const { derrubados, ouviu } = maquina.passo(dt, { jogadores: visiveis, planetaMin });
     if (ouviu) avisarQueOuviu(ouviu);
     const agora = maquina.estado();

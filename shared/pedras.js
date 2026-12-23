@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 
 const ESTICA = [1.2, 0.75, 1]; // a bola de rocha é mais larga que alta
+const PASSAGENS = [-14.5, 17.5]; // x, além da trilha
 const PASSO = 0.15; // m, da grade em que se mede cada pedra
 const TORNOZELO = 0.35; // m: até aqui a pessoa passa por cima
 const CORPO = [TORNOZELO, 0.6, 0.9, 1.25, 1.6]; // m acima do chão
@@ -61,7 +62,8 @@ export function sortearPedras({ gerador, altura, livre }) {
     const s = 0.08 + beira() ** 2 * 0.3;
     por(x, altura(z) - s * 0.45, z, s * 1.3, s, s, 0.3);
   }
-  return pedras;
+  // Subidas: no resto, de baixo, elas são um muro.
+  return pedras.filter((p) => PASSAGENS.every((x) => Math.abs(p.x - x) > 1.6 + Math.max(p.sx, p.sz) * 1.1));
 }
 
 /**

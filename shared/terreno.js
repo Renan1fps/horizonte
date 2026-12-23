@@ -159,9 +159,12 @@ export const PEDRAS = Object.freeze(sortearPedras({ gerador, altura, livre: livr
 /** O casco da nave caída, atrás do Núcleo. Não é tronco: quem desenha árvores não o vê. */
 export const CASCO = Object.freeze([-2.8, 0.7, 4.2].map((x) => Object.freeze({ x, z: 554, raio: 2.8 })));
 
+const ROCHAS = medirPedras(PEDRAS, { gerador, altura }).map((p) => Object.freeze({ ...p, sobe: true }));
+
 /** Tudo o que barra gente, bicho, tiro e isca. Com `topo`, tiro e isca passam por cima dessa altura.
- * @type {readonly {x:number, z:number, raio:number, topo?:number}[]} */
-export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO, ...medirPedras(PEDRAS, { gerador, altura }), ...paredes(altura)]);
+ * Com `sobe`, quem já está quase nessa altura anda por cima.
+ * @type {readonly {x:number, z:number, raio:number, topo?:number, sobe?:boolean}[]} */
+export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO, ...ROCHAS, ...paredes(altura)]);
 
 const FAIXA = 6; // m
 const ALCANCE = 12; // maior raio daqui, mais o do maior bicho, mais até onde ele olha
@@ -171,17 +174,29 @@ const POR_FAIXA = Array.from({ length: Math.floor(vale.zMax / FAIXA) + 1 }, (_, 
 /** Os que podem importar a quem está nesse z. Olhar todos a cada passo de cada bicho pesa no servidor. */
 export const obstaculosPerto = (z) => POR_FAIXA[limitar(Math.floor(z / FAIXA), 0, POR_FAIXA.length - 1)] ?? OBSTACULOS;
 
+export const DEGRAU = 0.55; // m que se sobe ou desce num passo
+
+/** Quantos metros acima do terreno fica o que se pisa ali, para quem tem os pés em `pes`, na altura do mundo. */
+export function pisoEm(x, z, pes) {
+  if (z < PEDRAS_ENTRE[0] || z > PEDRAS_ENTRE[1]) return 0;
+  let topo = altura(z);
+  const chao = topo;
+  for (const t of ROCHAS) if (t.topo > topo && t.topo <= pes + DEGRAU && Math.hypot(x - t.x, z - t.z) < t.raio) topo = t.topo;
+  return topo - chao;
+}
+const PEDRAS_ENTRE = [Math.min(...ROCHAS.map((t) => t.z - t.raio)), Math.max(...ROCHAS.map((t) => t.z + t.raio))];
+
 const VOLTAS = 24;
 
 /** Entre pedras coladas, um empurrão devolve para a outra: procura em volta o primeiro lugar em que cabe. */
-function maisPertoLivre(x, z, raio) {
+function maisPertoLivre(x, z, raio, barra) {
   const xMax = vale.meiaLargura - raio;
   for (let longe = 0.05; longe < vale.zMax; longe += 0.05 + longe * 0.05) {
     for (let i = 0; i < 24; i++) {
       const px = x + Math.sin((i / 24) * Math.PI * 2) * longe;
       const pz = z + Math.cos((i / 24) * Math.PI * 2) * longe;
       if (Math.abs(px) > xMax || pz < 0 || pz > vale.zMax) continue;
-      if (obstaculosPerto(pz).every((t) => Math.hypot(px - t.x, pz - t.z) >= t.raio + raio)) return { x: px, z: pz };
+      if (obstaculosPerto(pz).every((t) => !barra(t) || Math.hypot(px - t.x, pz - t.z) >= t.raio + raio)) return { x: px, z: pz };
     }
   }
   return { x, z };
@@ -190,15 +205,17 @@ function maisPertoLivre(x, z, raio) {
 /**
  * Tira um círculo de dentro dos troncos e do casco e o mantém no vale. O centro pode ir de z 0 a z 560.
  * Até 1,3 m de raio, a folga entre troncos garante que só um empurra por vez; entre as partes do casco, as voltas resolvem, ou maisPertoLivre.
+ * @param {number} [pes]  altura dos pés no mundo: as pedras até um degrau acima deles não barram
  * @returns {{x:number, z:number}}
  */
-export function resolverColisao(x, z, raio) {
+export function resolverColisao(x, z, raio, pes = -Infinity) {
+  const barra = (t) => !t.sobe || t.topo > pes + DEGRAU;
   const xMax = vale.meiaLargura - raio;
   let px = limitar(x, -xMax, xMax);
   let pz = limitar(z, 0, vale.zMax);
 
   for (let volta = 0; ; volta++) {
-    if (volta === VOLTAS) return maisPertoLivre(px, pz, raio);
+    if (volta === VOLTAS) return maisPertoLivre(px, pz, raio, barra);
     let empurrou = false;
     for (const t of obstaculosPerto(pz)) {
       const minimo = t.raio + raio;
@@ -206,7 +223,7 @@ export function resolverColisao(x, z, raio) {
       const dz = pz - t.z;
       if (Math.abs(dx) >= minimo || Math.abs(dz) >= minimo) continue;
       const distancia = Math.hypot(dx, dz);
-      if (distancia >= minimo) continue;
+      if (distancia >= minimo || !barra(t)) continue;
       const fora = minimo + 1e-6; // sobra para o arredondamento não deixar dentro
       px = distancia === 0 ? t.x + fora : t.x + (dx / distancia) * fora;
       pz = distancia === 0 ? t.z : t.z + (dz / distancia) * fora;
