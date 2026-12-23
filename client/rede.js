@@ -10,6 +10,7 @@ const ESTADOS_GUARDADOS = 40;
 const PING_MS = 500;
 const SEM_RESPOSTA_MS = 3000;
 const NOVA_TENTATIVA_MS = 2000;
+const PAGINA_TRAVADA_MS = 1500; // entre duas rondas do vigia, que são a cada PING_MS
 const ATRASO_RUIM_MS = 250;
 const ATRASO_BOM_MS = 200; // menor que o ruim, para o aviso não piscar
 const CODIGO_SUBSTITUIDA = 4001; // o mesmo de server/index.js
@@ -71,6 +72,7 @@ export function criarRede({ aoMensagem, aoStatus }) {
   let entrada = null; // { tipo, dados } do último `criar` ou `entrar`, repetido ao reconectar
   let jaConectou = false;
   let nasceuEm = 0;
+  let ultimaRonda = performance.now(); // do vigia
   let pingEm = null; // ping ainda sem resposta
   let atraso = 0;
   let timerDeNovo = null;
@@ -202,8 +204,18 @@ export function criarRede({ aoMensagem, aoStatus }) {
   }
 
   const vigia = setInterval(() => {
-    if (!ws) return;
     const agora = performance.now();
+    const travou = agora - ultimaRonda > PAGINA_TRAVADA_MS;
+    ultimaRonda = agora;
+    if (!ws) return;
+    if (travou) {
+      // A página parou, por exemplo ao preparar a cena num PC lento. O silêncio foi nosso, e as
+      // mensagens do servidor ainda estão na fila: conta de novo a partir de agora.
+      nasceuEm = agora;
+      ultimoEstadoEm = agora;
+      if (pingEm !== null) pingEm = agora;
+      return;
+    }
     if (ws.readyState !== WebSocket.OPEN) {
       if (agora - nasceuEm > SEM_RESPOSTA_MS) perder();
       return;

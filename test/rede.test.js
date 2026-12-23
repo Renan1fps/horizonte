@@ -86,7 +86,8 @@ async function redeFalsa(t) {
       t.mock.timers.tick(100);
     }
   };
-  return { rede, status, mensagens, avancar, socket: () => SocketFalso.criados.at(-1), agora: () => agora };
+  const travar = (ms) => { agora += ms; }; // o relógio anda e nenhum timer roda
+  return { rede, status, mensagens, avancar, travar, socket: () => SocketFalso.criados.at(-1), agora: () => agora };
 }
 
 test('interpola entre dois estados, com ângulo pelo caminho curto', async (t) => {
@@ -144,6 +145,17 @@ test('3 s de silêncio viram "reconectando"', async (t) => {
   assert.deepEqual(status, ['conectando', 'conectado']);
   avancar(1000);
   assert.deepEqual(status, ['conectando', 'conectado', 'reconectando']);
+});
+
+test('página travada não conta como silêncio do servidor', async (t) => {
+  const { status, socket, avancar, travar } = await redeFalsa(t);
+  socket().abrir();
+  avancar(1000);
+  travar(6000);
+  avancar(3000);
+  assert.deepEqual(status, ['conectando', 'conectado'], 'dá tempo de a fila chegar');
+  avancar(1000);
+  assert.deepEqual(status, ['conectando', 'conectado', 'reconectando'], 'o silêncio de verdade continua valendo');
 });
 
 test('avisa conexão ruim acima de 250 ms e volta ao normal', async (t) => {
