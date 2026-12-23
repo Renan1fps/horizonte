@@ -1,4 +1,5 @@
 // A forma do vale: altura, trilha, troncos e colisão. Igual no servidor e no cliente.
+import { cobertoPor, paredes } from './cabanas.js';
 import { CONFIG } from './config.js';
 import { medirPedras, sortearPedras } from './pedras.js';
 
@@ -149,6 +150,7 @@ export const livreDeTudo = (x, z, folga) =>
   Math.abs(x - centroDaTrilha(limitar(z, 0, vale.zMax))) > folga + 1.3 &&
   [nave, nucleo].every((l) => Math.hypot(x - l.x, z - l.z) > 6) &&
   [guincho.zCima, guincho.zBaixo].every((gz) => Math.hypot(x - guincho.x, z - gz) > 3.5) &&
+  !cobertoPor(x, z, folga) &&
   !PLANTIO.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
 
 /** As pedras da descida da Crista, para desenhar. */
@@ -159,7 +161,7 @@ export const CASCO = Object.freeze([-2.8, 0.7, 4.2].map((x) => Object.freeze({ x
 
 /** Tudo o que barra gente, bicho, tiro e isca. Com `topo`, tiro e isca passam por cima dessa altura.
  * @type {readonly {x:number, z:number, raio:number, topo?:number}[]} */
-export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO, ...medirPedras(PEDRAS, { gerador, altura })]);
+export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO, ...medirPedras(PEDRAS, { gerador, altura }), ...paredes(altura)]);
 
 const FAIXA = 6; // m
 const ALCANCE = 12; // maior raio daqui, mais o do maior bicho, mais até onde ele olha

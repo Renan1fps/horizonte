@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { CABANAS, MEDIDAS, cobertoPor, doLado } from '../shared/cabanas.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import {
@@ -134,4 +135,30 @@ test('o casco da nave caída barra gente e bicho, sem tapar o Núcleo', () => {
   }
   assert.ok(distancia(resolverColisao(nucleo.x, nucleo.z, 0.4), nucleo) < 0.01);
   assert.ok(!TRONCOS.some((t) => CASCO.includes(t)));
+});
+
+test('cabanas: fora da trilha e perto dela, sem tronco dentro, e a máquina também entra', () => {
+  assert.ok(CABANAS.filter(({ z }) => z >= 365).length >= 1);
+  for (const c of CABANAS) {
+    const porta = doLado(c, 0, MEDIDAS.fundo / 2);
+    const ate = Math.min(...Array.from({ length: 60 }, (_, i) => Math.hypot(porta.x - centroDaTrilha(c.z - 15 + i / 2), porta.z - (c.z - 15 + i / 2))));
+    assert.ok(ate > 3 && ate < 10, `${c.id} a ${ate.toFixed(1)} m da trilha`);
+    assert.ok(TRONCOS.every((t) => !cobertoPor(t.x, t.z, t.raio)), 'tronco dentro');
+    // Do meio até 4 m à frente, ninguém é empurrado: nem gente, nem o bicho grande.
+    for (const raio of [0.4, 1.2]) {
+      for (let frente = 0; frente < MEDIDAS.fundo / 2 + 4; frente += 0.25) {
+        const p = doLado(c, 0, frente);
+        const livre = resolverColisao(p.x, p.z, raio);
+        assert.ok(Math.hypot(livre.x - p.x, livre.z - p.z) < 1e-3, `${c.id} barra raio ${raio} a ${frente} m`);
+      }
+    }
+    // Pela parede do fundo não se passa.
+    let p = doLado(c, 0, -MEDIDAS.fundo / 2 - 1.5);
+    for (let i = 0; i < 80; i++) {
+      const passo = doLado({ ...p, rotY: c.rotY }, 0, 0.1);
+      p = resolverColisao(passo.x, passo.z, 0.4);
+    }
+    assert.equal(cobertoPor(p.x, p.z), null, `${c.id} tem parede furada`);
+    assert.equal(cobertoPor(c.x, c.z)?.id, c.id);
+  }
 });

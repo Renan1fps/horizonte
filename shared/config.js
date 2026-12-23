@@ -101,6 +101,8 @@ export const CONFIG = {
     sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 12, saciadoSeg: 25, feridoSeg: 0.7,
     raioCorpo: 0.55, folga: 0.75, olha: 4, centro: 0.75, recuoDaNave: 9,
   },
+  // Voa alto e enxerga. Não ataca: quando vê alguém, para no ar e a sirene chama os outros para lá.
+  batedor: { voa: 11, centro: 0, raioCorpo: 1.5, vida: 2 },
   corposMax: 14,
 
   // No último sexto do tempo, em m/s na direção do Fundo. O passo mais lento é 1,5.

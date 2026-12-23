@@ -60,18 +60,23 @@
  *    solto:number,ergue:number}} maquina  vida de 0 a 1; solto: quanto já perdeu o chão, de 0 a 1; ergue: metros acima dele (os dois só no fim);
  *    'morta' até a próxima chegar: o corpo dela está em Mundo.corpos
  *  @property {{id:string,x:number,z:number,rotY:number,estado:EstadoSifao,solto:number,ergue:number}[]} sifoes  só os vivos
+ *  @property {EstadoBatedor[]} batedores  só os vivos
  *  @property {{pos:number, operador:string|null, passageiros:string[], destino:0|1|null}} guincho  pos 0 em
  *    cima, 1 embaixo; destino é nulo com a cabine parada
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
  *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas */
+
+/** O bicho voador. y: altura no mundo, no meio do corpo. quem: o id de quem ele está vendo, só em 'avisar'.
+ *  Morto, sai desta lista e vira um corpo no chão, no mesmo passo.
+ *  @typedef {{id:string,x:number,y:number,z:number,rotY:number,estado:'rondar'|'avisar',quem?:string}} EstadoBatedor */
 
 /** @typedef {Object} Mundo  enviado ao entrar e quando muda
  *  @property {number} versao
  *  @property {{id:string,tipo:TipoItem,x:number,z:number,de?:string}[]} itens   de: quem largou
  *  @property {{id:string,x:number,z:number,de?:string}[]} capsulas
  *  @property {{id:string,x:number,z:number}[]} municoes
- *  @property {{id:string,tipo:'maquina'|'sifao',x:number,z:number,rotY:number,em:number}[]} corpos   em: tSeg
- *    da morte; ficam até o fim
+ *  @property {{id:string,tipo:'maquina'|'sifao'|'batedor',x:number,z:number,rotY:number,em:number,caiDe?:number}[]} corpos   em: tSeg
+ *    da morte; ficam até o fim. caiDe: de quantos metros acima do chão o batedor caiu
  *  @property {number} recargasDaNave */
 
 /** @typedef {Object} Resultado
@@ -85,6 +90,7 @@
 /** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' (dados: rotY, rotX, arma; um por bala) 'acerto' (dados: tipo, id)
  *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
  *  'sifaoSuga' (autor: de quem)
+ *  'batedorViu' (autor: quem ele viu; dados: id) 'batedorPerdeu' (dados: id)
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
  *  'mareChegou' (o vale se perdeu; o resumo vem CONFIG.colapsoSeg depois)
