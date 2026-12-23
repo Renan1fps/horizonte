@@ -12,6 +12,7 @@ function montar() {
   };
   const terminadas = [];
   const sala = criarSala({
+    codigo: '471928',
     criarPartida(opcoes) {
       falsa.criada = opcoes;
       return {
@@ -90,7 +91,7 @@ test('voltar aos 119 s devolve a mesma pessoa; aos 121 s, não', () => {
 
     const deNovo = pessoa('B', token);
     if (volta) {
-      assert.deepEqual(deNovo.ultima('bemvindo'), { tipo: 'bemvindo', id, token });
+      assert.deepEqual(deNovo.ultima('bemvindo'), { tipo: 'bemvindo', id, token, codigo: '471928' });
       assert.deepEqual(falsa.chamadas.at(-1), ['voltar', id]);
       assert.deepEqual(deNovo.recebidas.map((m) => m.tipo),
         ['bemvindo', 'sala', 'comecou', 'mundo', 'estado']);
@@ -141,13 +142,11 @@ test('repassa as mensagens válidas e devolve a correção', () => {
   a.receber({ tipo: 'lancarIsca', ...olhar });
   a.receber({ tipo: 'largar' });
   a.receber({ tipo: 'acenar' });
-  a.receber({ tipo: 'ping', t: 5 });
   assert.deepEqual(falsa.chamadas, [
     ['mover', id, passo], ['interagir', id, true], ['atirar', id, olhar],
     ['lancarIsca', id, olhar], ['largar', id], ['acenar', id],
   ]);
   assert.deepEqual(a.ultima('corrigir'), { tipo: 'corrigir', x: 0, z: 0 });
-  assert.deepEqual(a.ultima('pong'), { tipo: 'pong', t: 5 });
 });
 
 test('depurar só passa com DEBUG_JOGO=1', (t) => {
@@ -190,6 +189,18 @@ test('nome: limpa controles, limita a 16 e nunca fica vazio', () => {
   const nomes = ['  A\u0000na\n ', 'x'.repeat(40), { a: 1 }].map((n) => pessoa(n));
   assert.deepEqual(nomes.at(-1).ultima('sala').jogadores.map((j) => j.nome),
     ['Ana', 'x'.repeat(16), 'Jogador 3']);
+});
+
+test('quem sai da base libera a vaga na hora, e o grupo que ficou pronto começa', () => {
+  const { pessoa, pronto, falsa } = montar();
+  const a = pessoa('A');
+  const b = pessoa('B');
+  pronto(a);
+  b.receber({ tipo: 'sair' });
+  assert.equal(b.dentro(), false);
+  assert.deepEqual(falsa.criada.jogadores.map((j) => j.nome), ['A']);
+  a.receber({ tipo: 'sair' });
+  assert.equal(a.dentro(), true, 'na expedição, sair é só fechar a página');
 });
 
 test('mundo só vai quando a versão muda; eventos vão para todos', () => {

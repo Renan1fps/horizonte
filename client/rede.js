@@ -4,6 +4,7 @@
 /** @typedef {'conectando'|'conectado'|'ruim'|'reconectando'|'recusado'} Status */
 
 const CHAVE_DO_TOKEN = 'horizonte.token';
+const CHAVE_DA_SALA = 'horizonte.sala';
 const ATRASO_DA_INTERPOLACAO_MS = 100;
 const ESTADOS_GUARDADOS = 40;
 const PING_MS = 500;
@@ -59,13 +60,14 @@ function misturarEstados(a, b, t) {
  * @param {Object} opcoes
  * @param {(msg: object) => void} opcoes.aoMensagem  tudo o que o servidor manda, menos `pong`
  * @param {(status: Status, motivo?: string) => void} opcoes.aoStatus  só quando muda; o motivo
- *   vem com 'recusado': 'cheia', 'em-andamento', 'codigo' ou 'substituida' (outra aba assumiu o lugar)
+ *   vem com 'recusado': 'codigo' (a sala não existe), 'cheia', 'em-andamento', 'sem-salas' (o servidor
+ *   está no limite), 'espera' (tentativas demais) ou 'substituida' (outra aba assumiu o lugar)
  */
 export function criarRede({ aoMensagem, aoStatus }) {
   let ws = null;
   let fechada = false;
   let status = null;
-  let entrada = null; // último `entrar`, repetido ao reconectar
+  let entrada = null; // { tipo, dados } do último `criar` ou `entrar`, repetido ao reconectar
   let jaConectou = false;
   let nasceuEm = 0;
   let pingEm = null; // ping ainda sem resposta
@@ -88,9 +90,20 @@ export function criarRede({ aoMensagem, aoStatus }) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ tipo, ...dados }));
   }
 
+  /** O código da sala em que esta aba tem lugar, ou ''. */
+  function lerLugar() {
+    return sessionStorage.getItem(CHAVE_DA_SALA) ?? '';
+  }
+
+  function guardarLugar(sala, token) {
+    sessionStorage.setItem(CHAVE_DA_SALA, sala);
+    sessionStorage.setItem(CHAVE_DO_TOKEN, token);
+  }
+
   function mandarEntrada() {
-    const token = sessionStorage.getItem(CHAVE_DO_TOKEN);
-    mandar('entrar', token ? { ...entrada, token } : entrada);
+    const { tipo, dados } = entrada;
+    const guardado = tipo === 'entrar' && dados.codigo === lerLugar();
+    mandar(tipo, guardado ? { ...dados, token: sessionStorage.getItem(CHAVE_DO_TOKEN) } : dados);
   }
 
   function medirAtraso(amostra) {
@@ -123,11 +136,14 @@ export function criarRede({ aoMensagem, aoStatus }) {
         medirAtraso(performance.now() - msg.t);
         return;
       case 'bemvindo':
-        sessionStorage.setItem(CHAVE_DO_TOKEN, msg.token);
+        guardarLugar(msg.codigo, msg.token);
+        // Se a conexão cair, quem criou volta para a mesma sala, em vez de criar outra.
+        entrada = { tipo: 'entrar', dados: { ...entrada?.dados, codigo: msg.codigo } };
         mudarStatus('conectado');
         break;
       case 'recusado':
         entrada = null;
+        guardarLugar('', '');
         emExpedicao = false;
         mudarStatus('recusado', msg.motivo);
         break;
@@ -209,12 +225,17 @@ export function criarRede({ aoMensagem, aoStatus }) {
   });
 
   return {
-    /** `entrar` leva o token sozinho e é repetido ao reconectar. Sem conexão, o resto se perde. */
+    /** `criar` e `entrar` levam o token sozinhos e são repetidos ao reconectar.
+     *  `sair` esquece o lugar. Sem conexão, o resto se perde. */
     enviar(tipo, dados) {
-      if (tipo === 'entrar') {
-        entrada = { ...dados };
+      if (tipo === 'criar' || tipo === 'entrar') {
+        entrada = { tipo, dados: { ...dados } };
         mandarEntrada();
       } else {
+        if (tipo === 'sair') {
+          entrada = null;
+          guardarLugar('', '');
+        }
         mandar(tipo, dados);
       }
     },
@@ -234,10 +255,8 @@ export function criarRede({ aoMensagem, aoStatus }) {
       return misturarEstados(a, b, (alvo - a.tSeg) / (b.tSeg - a.tSeg));
     },
 
-    /** Extra: esta aba já entrou antes, e o servidor pode ter guardado o lugar. */
-    temLugar() {
-      return sessionStorage.getItem(CHAVE_DO_TOKEN) !== null;
-    },
+    /** Extra: a sala em que esta aba já entrou, e onde o servidor pode ter guardado o lugar. */
+    lugar: lerLugar,
 
     /** Ida e volta, em ms. */
     atrasoMs() {

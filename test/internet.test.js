@@ -1,4 +1,4 @@
-// O que muda quando o jogo sai deste computador: endereço, código de acesso e atraso da rede.
+// O que muda quando o jogo sai deste computador: endereço, quem está do outro lado e atraso da rede.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
@@ -10,52 +10,24 @@ import { PerspectiveCamera } from 'three';
 import { WebSocket as WS, WebSocketServer } from 'ws';
 import { criarJogador } from '../client/jogador.js';
 import { criarRede } from '../client/rede.js';
-import { iniciarServidor, lerAmbiente } from '../server/index.js';
+import { enderecoDe, iniciarServidor, lerAmbiente } from '../server/index.js';
 import { criarPartida } from '../server/partida.js';
 import { gravarRegistro } from '../server/registro.js';
 import { centroDaTrilha } from '../shared/terreno.js';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 
-test('sem variáveis, só neste computador; com elas, avisa se faltar o código', () => {
-  assert.deepEqual(lerAmbiente({}), { opcoes: { porta: 47311, endereco: '127.0.0.1', codigo: '' }, avisos: [] });
-  const aberto = lerAmbiente({ PORT: '8080', HOST: '0.0.0.0' });
-  assert.deepEqual(aberto.opcoes, { porta: 8080, endereco: '0.0.0.0', codigo: '' });
-  assert.equal(aberto.avisos.length, 1);
-  assert.deepEqual(lerAmbiente({ HOST: '0.0.0.0', CODIGO_SALA: ' vale ' }).avisos, []);
+test('sem variáveis, só neste computador; o proxy só vale no Railway', () => {
+  assert.deepEqual(lerAmbiente({}), { porta: 47311, endereco: '127.0.0.1', atrasDoRailway: false });
+  assert.deepEqual(lerAmbiente({ PORT: '8080', HOST: '0.0.0.0', RAILWAY_ENVIRONMENT_ID: 'x' }),
+    { porta: 8080, endereco: '0.0.0.0', atrasDoRailway: true });
   for (const PORT of ['abc', '-1', '70000', '80.5']) assert.throws(() => lerAmbiente({ PORT }), /PORT inválida/);
-});
 
-test('com código, só entra quem o tem, e quem erra não ocupa vaga', async (t) => {
-  const servidor = await iniciarServidor({ porta: 0, codigo: 'Vale-7391' });
-  const abertas = [];
-  t.after(() => {
-    for (const ws of abertas) ws.terminate();
-    return servidor.fechar();
-  });
-  const conectar = async () => {
-    const ws = new WS(`ws://127.0.0.1:${servidor.porta}/ws`);
-    abertas.push(ws);
-    const recebidas = [];
-    ws.on('message', (dados) => recebidas.push(JSON.parse(dados)));
-    await new Promise((pronto) => ws.once('open', pronto));
-    return async (dados) => {
-      const antes = recebidas.length;
-      ws.send(JSON.stringify({ tipo: 'entrar', nome: 'Lia', ...dados }));
-      while (recebidas.length === antes) await esperar(5);
-      return recebidas[antes];
-    };
-  };
-  const curiosa = await conectar();
-  for (const dados of [{}, { codigo: 'errado' }, { codigo: 7 }, { token: 'x' }]) {
-    assert.deepEqual(await curiosa(dados), { tipo: 'recusado', motivo: 'codigo' });
-  }
-  assert.equal((await curiosa({ codigo: 'Vale-7391' })).motivo, 'codigo', 'logo depois de errar, nem o certo passa');
-  await esperar(1050);
-  assert.equal((await curiosa({ codigo: 'vale-7391' })).tipo, 'bemvindo');
-  // As quatro vagas continuam lá para quem tem o código.
-  for (let i = 0; i < 3; i++) assert.equal((await (await conectar())({ codigo: 'Vale-7391' })).tipo, 'bemvindo');
-  assert.equal((await (await conectar())({ codigo: 'Vale-7391' })).motivo, 'cheia');
+  const pedido = (remoteAddress, real) => ({ socket: { remoteAddress }, headers: { 'x-real-ip': real } });
+  assert.equal(enderecoDe(pedido('::ffff:10.0.0.1', '9.9.9.9'), false), '10.0.0.1');
+  assert.equal(enderecoDe(pedido('10.0.0.1', '9.9.9.9'), true), '9.9.9.9');
+  assert.equal(enderecoDe(pedido('10.0.0.1', '2001:db8:1:2:3:4:5:6'), true), '2001:db8:1:2');
+  assert.equal(enderecoDe(pedido('10.0.0.1', '2001:0db8::9'), true), '2001:db8:0:0');
 });
 
 test('disco só de leitura: o registro falha sozinho, sem derrubar nada', async () => {
@@ -191,7 +163,7 @@ test('com 150 ms de ida e volta: anda, corre, atira, embarca e desce sem correç
   };
 
   await esperar(300);
-  rede.enviar('entrar', { nome: 'Longe' });
+  rede.enviar('criar', { nome: 'Longe' });
   await ate(() => meuId);
   rede.enviar('pronto', { equipamento: { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } } });
   await ate(() => comecou);

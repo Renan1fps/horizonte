@@ -37,8 +37,8 @@ const criarPartidaRapida = (opcoes) => {
 };
 
 class Pessoa {
-  constructor(porta, nome) {
-    Object.assign(this, { porta, nome, token: undefined, ultima: {}, recusas: 0, correcoes: 0, perfil: perfilNovo() });
+  constructor(porta, nome, codigo) {
+    Object.assign(this, { porta, nome, codigo, token: undefined, ultima: {}, recusas: 0, correcoes: 0, perfil: perfilNovo() });
   }
 
   async entrar() {
@@ -48,11 +48,12 @@ class Pessoa {
       const msg = JSON.parse(dados);
       this.ultima[msg.tipo] = msg;
       if (msg.tipo === 'corrigir') this.correcoes++;
-      if (msg.tipo === 'bemvindo') Object.assign(this, { id: msg.id, token: msg.token });
+      if (msg.tipo === 'bemvindo') Object.assign(this, { id: msg.id, token: msg.token, codigo: msg.codigo });
       if (msg.tipo === 'fim') this.perfil = aplicarResultado(this.perfil, msg, this.id);
     });
     await new Promise((pronto, falhou) => this.ws.once('open', pronto).once('error', falhou));
-    this.enviar('entrar', { nome: this.nome, token: this.token });
+    if (this.codigo) this.enviar('entrar', { nome: this.nome, token: this.token, codigo: this.codigo });
+    else this.enviar('criar', { nome: this.nome });
     await this.ate(() => this.ultima.bemvindo ?? this.ultima.recusado);
   }
 
@@ -108,8 +109,11 @@ test('quatro pessoas vão da entrada ao fim, e uma cai e volta no meio', { timeo
     await rm(pasta, { recursive: true, force: true });
   });
 
-  for (const p of grupo) await p.entrar();
   const [lia, teo, rui, bia] = grupo;
+  for (const p of grupo) {
+    p.codigo = lia.codigo; // Lia cria a sala; os outros entram com o código dela
+    await p.entrar();
+  }
   await lia.ate(() => lia.ultima.sala.jogadores.length === 4);
 
   // Prontos: Lia leva 1 isca extra, paga com os pontos dela.
@@ -124,7 +128,7 @@ test('quatro pessoas vão da entrada ao fim, e uma cai e volta no meio', { timeo
   assert.equal(lia.eu.iscas, CONFIG.perfil.iscas + 1);
 
   // Quem chega agora não entra.
-  const quinta = new Pessoa(servidor.porta, 'Nina');
+  const quinta = new Pessoa(servidor.porta, 'Nina', lia.codigo);
   await quinta.entrar();
   assert.equal(quinta.ultima.recusado.motivo, 'em-andamento');
   quinta.ws.terminate();

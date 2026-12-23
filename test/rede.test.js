@@ -116,20 +116,25 @@ test('interpola entre dois estados, com ângulo pelo caminho curto', async (t) =
 
 test('guarda o token e repete a entrada ao reconectar', async (t) => {
   const { rede, status, socket, avancar } = await redeFalsa(t);
-  rede.enviar('entrar', { nome: 'Ana' });
+  rede.enviar('criar', { nome: 'Ana' });
   const primeiro = socket();
   primeiro.abrir();
-  assert.deepEqual(primeiro.enviadas, [{ tipo: 'entrar', nome: 'Ana' }]);
-  primeiro.chegar({ tipo: 'bemvindo', id: 'a', token: 'tk' });
+  assert.deepEqual(primeiro.enviadas, [{ tipo: 'criar', nome: 'Ana' }]);
+  primeiro.chegar({ tipo: 'bemvindo', id: 'a', token: 'tk', codigo: '471928' });
+  assert.equal(rede.lugar(), '471928');
   primeiro.onclose({ code: 1006 });
   avancar(1900);
   assert.equal(socket(), primeiro);
   avancar(100);
   assert.notEqual(socket(), primeiro);
   socket().abrir();
-  assert.deepEqual(socket().enviadas, [{ tipo: 'entrar', nome: 'Ana', token: 'tk' }]);
-  socket().chegar({ tipo: 'bemvindo', id: 'a', token: 'tk' });
+  assert.deepEqual(socket().enviadas, [{ tipo: 'entrar', nome: 'Ana', codigo: '471928', token: 'tk' }]);
+  socket().chegar({ tipo: 'bemvindo', id: 'a', token: 'tk', codigo: '471928' });
   assert.deepEqual(status, ['conectando', 'conectado', 'reconectando', 'conectado']);
+  rede.enviar('entrar', { nome: 'Ana', codigo: '111222' });
+  assert.deepEqual(socket().enviadas.at(-1), { tipo: 'entrar', nome: 'Ana', codigo: '111222' }, 'o token é só da sala dele');
+  socket().chegar({ tipo: 'recusado', motivo: 'codigo' });
+  assert.equal(rede.lugar(), '');
 });
 
 test('3 s de silêncio viram "reconectando"', async (t) => {
@@ -223,11 +228,11 @@ test(`duas conexões reais recebem estado a 20 Hz por ${DURACAO_SEG} s`, async (
         },
       });
     });
-    c.rede.enviar('entrar', { nome });
+    c.rede.enviar('criar', { nome });
     t.after(() => c.rede.fechar());
     return c;
   });
-  // As duas dividem o sessionStorage do teste, mas entram antes de haver token guardado.
+  // Cada uma na sua sala, com a sua partida.
   await Promise.all(clientes.map((c) => c.entrou));
   for (const c of clientes) c.rede.enviar('pronto', { equipamento: EQUIPAMENTO });
   await esperar(500);
