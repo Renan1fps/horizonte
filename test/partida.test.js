@@ -347,7 +347,7 @@ test('Núcleo: 12 s para tirar, soltar no meio zera, largado mantém ×4 e pegar
   }
   t.p.atirar('a', { rotY: 0, rotX: 0 });
   t.p.lancarIsca('a', { rotY: 0, rotX: 0 });
-  assert.deepEqual([t.j('a').municao, t.j('a').iscas], [6, 2]);
+  assert.deepEqual([t.j('a').municao, t.j('a').iscas], [8, 2]);
 
   camada(t, 'a', 'Crista');
   t.p.largar('a');
@@ -533,7 +533,7 @@ test('guincho vazio busca quem espera na outra ponta', () => {
 });
 
 test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
-  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 17], ['correndo', 5.5, 25]]) {
+  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 16], ['correndo', 5.5, 25]]) {
     const t = montar(1);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + velocidade * 4;
@@ -545,7 +545,7 @@ test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
 });
 
 test('o passo de quem anda é ouvido conforme o tamanho do grupo', () => {
-  for (const [quantos, alcance] of [[1, 17], [2, 18], [3, 20], [4, 20]]) {
+  for (const [quantos, alcance] of [[1, 16], [2, 18], [3, 19.5], [4, 20]]) {
     const t = montar(quantos);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + 4;
@@ -604,9 +604,9 @@ test('tiro acerta a máquina em linha livre, erra de lado, longe e com tronco no
   t.p.depurar('maquina', livre);
   atirar(t.maquina);
   assert.equal(t.maquina.acertos, 1);
-  assert.equal(t.j('a').municao, 5);
+  assert.equal(t.j('a').municao, 7);
   t.p.atirar('a', mirar(t.maquina));
-  assert.equal(t.j('a').municao, 5, 'cadência de 0,6 s');
+  assert.equal(t.j('a').municao, 7, 'cadência de 0,6 s');
   atirar(t.maquina, 0.2);
   assert.equal(t.maquina.acertos, 1);
 
@@ -746,7 +746,7 @@ test('nave: com o motor ligado dá para entrar, G desce, e com todos a bordo ela
   t.p.mover('a', { x: 3, z: nave.z, rotY: 0, rotX: 0, postura: 'pe' });
   assert.equal(t.j('a').x, nave.x, 'lá dentro não anda');
   t.p.atirar('a', { rotY: 0, rotX: 0 });
-  assert.equal(t.j('a').municao, 6);
+  assert.equal(t.j('a').municao, 8);
   assert.deepEqual(t.maquina.vistos.map((j) => j.id), ['b']);
   assert.ok(t.p.estado().motorRestaSeg > 50, 'falta gente: o motor segue os 60 s');
   t.p.largar('a');
@@ -764,7 +764,7 @@ test('nave: com o motor ligado dá para entrar, G desce, e com todos a bordo ela
 
 test('extras gastos não voltam', () => {
   const t = montar(1, { extras: { municao: 2, iscas: 1 } });
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     t.p.atirar('a', { rotY: 0, rotX: 1 });
     t.passar(1);
   }

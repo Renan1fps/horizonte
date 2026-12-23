@@ -9,6 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../shared/config.js';
+import { velocidadeDaPuxada } from '../shared/puxada.js';
 
 export const ESTRATEGIAS = ['Juntos', 'Guincho', 'Mata'];
 
@@ -17,13 +18,14 @@ const PENSAR_A_CADA = 5; // passos: 4 decisões por segundo, com o estado de at�
 const LIMITE_SEG = 60 * 60;
 
 // O que uma pessoa percebe. A máquina se ouve a 60 m, mas só se sabe onde está mais perto.
-const VE = { sucata: 20, cristal: 32, capsula: 20, maquina: 38 };
+const VE = { sucata: 20, cristal: 32, capsula: 20, maquina: 38, sifao: 22 };
 const ERRO_A_CADA_SEG = 75; // em média, por robô
 const HESITA_SEG = 3;
 const OLHA_A_CADA_SEG = 25; // gente para, olha em volta e escuta: de 2 a 5 s, uns 14% do tempo
 const OLHA_SEG = [2, 5];
 const REACAO_SEG = 0.6; // entre perceber o perigo e agir
-const ERRO_DE_MIRA = 0.05; // rad, desvio de cada tiro
+const ERRO_DE_MIRA = 0.05; // rad, desvio de cada tiro da cintura
+const ERRO_MIRANDO = 0.025;
 const DESVIO_NA_DESCIDA = 13; // m da trilha até onde vale buscar um item no caminho
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -94,7 +96,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
   function fugirDaMaquina(m, j) {
     const q = e.maquina;
     const d = distancia(m, q);
-    if (q.estado === 'atordoada' || d > VE.maquina) {
+    if (q.estado === 'atordoada' || q.estado === 'morta' || d > VE.maquina) {
       m.alertaEm = null;
       return false;
     }
@@ -114,13 +116,8 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       // Para o lado de lá da máquina ou para a margem, longe do grupo.
       m.iscaEm = agora;
       const lado = m.x > 0 ? 1 : -1;
-      partida.lancarIsca(m.id, { rotY: paraEla + lado * (0.9 + sorteio() * 0.5), rotX: 0.12 });
-    } else if (q.estado === 'cacar' && d < 16 && !j.nucleo && j.municao > 0 && agora >= m.atiraEm) {
-      m.atiraEm = agora + CONFIG.arma.cadenciaSeg + 0.05 + sorteio() * 0.15;
-      const erro = () => (sorteio() + sorteio() - 1) * ERRO_DE_MIRA * 2;
-      const sobe = Math.atan2(terreno.altura(q.z) + 1.5 - terreno.altura(m.z) - 1.65, d);
-      partida.atirar(m.id, { rotY: paraEla + erro(), rotX: sobe + erro() });
-    }
+      partida.lancarIsca(m.id, { rotY: paraEla + lado * (0.9 + sorteio() * 0.5), rotX: 0.35 });
+    } else if (q.estado === 'cacar' && d < 22 && !j.nucleo && j.municao > 0) atirarEm(m, j, q, 1.5, d);
 
     // Afasta-se de lado, agachado; com ela em cima, corre um pouco antes de calar.
     const fx = (m.x - q.x) / (d || 1);
@@ -138,6 +135,43 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     return true;
   }
 
+  /** O sifão se mata com dois tiros, de longe. Sem munição, ou com o Núcleo, se foge dele. */
+  function cuidarDoSifao(m, j) {
+    const sifao = e.sifoes.filter((s) => s.estado !== 'saciado').sort((a, b) => distancia(m, a) - distancia(m, b))[0];
+    const d = sifao ? distancia(m, sifao) : Infinity;
+    const vem = d < 14 && (sifao.estado === 'seguir' || sifao.estado === 'sugar' || sifao.estado === 'ferido');
+    if (!vem || d > VE.sifao) {
+      m.viuSifaoEm = null;
+      return false;
+    }
+    m.viuSifaoEm ??= agora + REACAO_SEG * (0.8 + sorteio() * 1.2);
+    if (agora < m.viuSifaoEm) return false;
+    const maquinaPerto = distancia(e.maquina, m) < 45 && e.maquina.estado !== 'morta';
+    if (!j.nucleo && j.municao > 0 && (!maquinaPerto || d < 4)) {
+      segurar(m, false);
+      parar(m);
+      atirarEm(m, j, sifao, CONFIG.sifao.centro, d);
+      return true;
+    }
+    if (j.nucleo || d > 5) return false; // segue o caminho
+    segurar(m, false);
+    ir(m, m.fase === 'volta' ? NAVE : { x: 0, z: Math.min(557, m.z + 12) }, 'correndo');
+    return true;
+  }
+
+  function atirarEm(m, j, alvo, centro, d) {
+    if (j.armaGuardada) partida.guardarArma(m.id, false);
+    if (agora < m.atiraEm) return;
+    m.atiraEm = agora + CONFIG.arma.cadenciaSeg + 0.1 + sorteio() * 0.35;
+    // De longe e com tempo, a pessoa mira; em cima dela, atira da cintura.
+    const mira = d > 5;
+    partida.mirar(m.id, mira);
+    const erro = () => (sorteio() + sorteio() - 1) * (mira ? ERRO_MIRANDO : ERRO_DE_MIRA) * 2;
+    const sobe = Math.atan2(terreno.altura(alvo.z) + centro - terreno.altura(m.z) - 1.65, d);
+    partida.atirar(m.id, { rotY: Math.atan2(-(alvo.x - m.x), -(alvo.z - m.z)) + erro(), rotX: sobe + erro() });
+    partida.mirar(m.id, false);
+  }
+
   // Ajudas
 
   function socorrer(m, j) {
@@ -149,7 +183,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       if (d / VEL.andar + CONFIG.caido.socorroSeg > o.restaSeg - 1) continue;
       const maisPerto = e.jogadores.some((k) => k.id !== m.id && k.estado === 'ativo' && !k.nucleo && !k.noGuincho && distancia(k, o) < d - 0.5);
       if (maisPerto) continue;
-      if (distancia(e.maquina, o) < 8 && e.maquina.estado !== 'atordoada') continue;
+      if (distancia(e.maquina, o) < 8 && !['atordoada', 'morta'].includes(e.maquina.estado)) continue;
       if (!melhor || d < distancia(m, melhor)) melhor = o;
     }
     if (!melhor) return false;
@@ -318,7 +352,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const q = e.maquina;
     if (distancia(q, topo) < 42 && e.iscas.length === 0 && j.iscas > 0 && e.guincho.passageiros.length > 0 && agora - m.iscaEm > 8 && distancia(m, q) > 6) {
       m.iscaEm = agora;
-      partida.lancarIsca(m.id, { rotY: Math.atan2(-(-22 - m.x), -(m.z - 18 - m.z)), rotX: 0.15 });
+      partida.lancarIsca(m.id, { rotY: Math.atan2(-(-22 - m.x), -(m.z - 18 - m.z)), rotX: 0.35 });
     }
     if (distancia(m, alavanca) > 0.4) {
       segurar(m, false);
@@ -429,7 +463,8 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       return;
     }
     // Arma na cintura para andar mais rápido, e na mão quando a máquina se aproxima.
-    const temPerigo = distancia(e.maquina, m) < CONFIG.maquina.raioSilencio;
+    const temPerigo = (e.maquina.estado !== 'morta' && distancia(e.maquina, m) < CONFIG.maquina.raioSilencio)
+      || e.sifoes.some((s) => distancia(s, m) < VE.sifao);
     if (j.armaGuardada === temPerigo) partida.guardarArma(m.id, !temPerigo);
     if (agora < m.hesitaAte) {
       parar(m);
@@ -444,6 +479,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     }
     const naNaveJa = m.fase === 'volta' && m.z < NAVE.z + 6;
     if (!naNaveJa && fugirDaMaquina(m, j)) return;
+    if (!naNaveJa && cuidarDoSifao(m, j)) return;
     if (socorrer(m, j)) return;
     if (agora < (m.olhaAte ?? 0) && !m.segurando) {
       parar(m);
@@ -463,7 +499,14 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
 
   function mexer(j) {
     const m = mentes.get(j.id);
-    if (!m.destino || j.estado !== 'ativo' || j.noGuincho || j.naNave) return;
+    if (j.estado !== 'ativo' || j.noGuincho || j.naNave) return;
+    const puxa = velocidadeDaPuxada(e.planetaMin, m) * DT;
+    if (puxa > 0) {
+      // Parada ou andando, a pessoa é arrastada.
+      const levado = resolverColisao(m.x, m.z + puxa, 0.4);
+      Object.assign(m, partida.mover(m.id, { ...levado, rotY: j.rotY, rotX: 0, postura: 'pe' }) ?? levado);
+    }
+    if (!m.destino) return;
     let dx = m.destino.x - m.x;
     let dz = m.destino.z - m.z;
     const falta = Math.hypot(dx, dz);
@@ -533,6 +576,7 @@ export function jogar({ criarPartida, terreno }, { estrategia, quantos, semente,
     nucleo: r?.nucleoExtraido ?? false, tirou: s.nucleoTiradoSeg !== null,
     arDoOperador: Math.min(...[...grupo.mentes.values()].filter((m) => m.operador).map((m) => m.arMinimo), 101),
     quedasMaquina: s.quedasPorMaquina, quedasAr: s.quedasPorAr, socorros: s.socorros, mortes: s.mortes,
+    maquinasMortas: s.maquinasMortas, sifoesMortos: s.sifoesMortos, arSugado: s.arSugado,
   };
 }
 
@@ -556,6 +600,8 @@ export function resumir(partidas) {
         'min (mediana)': +(parte(l.map((p) => p.durou), 0.5) / 60).toFixed(1), 'planeta min': Math.round(media(l.map((p) => p.planeta))),
         'ar op. (mediana)': estrategia === 'Guincho' ? Math.round(parte(l.map((p) => p.arDoOperador), 0.5)) : '-',
         'quedas máq.': +media(l.map((p) => p.quedasMaquina)).toFixed(2), 'quedas ar': +media(l.map((p) => p.quedasAr)).toFixed(2),
+        'mortas máq./sif.': `${media(l.map((p) => p.maquinasMortas ?? 0)).toFixed(2)}/${media(l.map((p) => p.sifoesMortos ?? 0)).toFixed(1)}`,
+        'ar sugado': Math.round(media(l.map((p) => p.arSugado ?? 0)) / quantos),
         'decolou/maré/perdidos %': [['decolagem'], ['mare'], ['todos-perdidos']].map(([m]) => por100((p) => +(p.motivo === m))).join('/'),
       });
     }

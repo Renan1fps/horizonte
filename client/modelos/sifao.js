@@ -3,7 +3,7 @@
 import { Color, Vector3 } from 'three';
 import { altura } from '../../shared/terreno.js';
 import {
-  anel, apontar, aproximar, caixa, cilindro, criarCorpo, criarTinta, esfera, joelho, juntar, peca,
+  apontar, aproximar, criarCorpo, criarTinta, formas, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
 
 const ESMALTE = '#6e634f';
@@ -33,7 +33,9 @@ const TORTO = 0.3; // m fora do lugar para levantar o pé
 const SOME_A = 130; // m
 const PARA_DE_SE_MEXER_SEG = 3; // depois de morto
 
-function geometriaDoSifao() {
+/** @param {number} [parte] de 0 a 1: quantos lados cada peça mantém */
+export function geometriaDoSifao(parte = 1) {
+  const { anel, caixa, cilindro, esfera } = formas(parte);
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
 
@@ -96,17 +98,18 @@ const BRILHO = /* glsl */ `
 const FRIO = new Color(0.1, 0.34, 0.42); // vazio
 const CHEIO = new Color(0.55, 1.75, 2.1); // farto de ar
 
-export const criarGeometriaDoSifao = geometriaDoSifao;
-
-/** Um sifão. Vivo ou morto é o mesmo corpo: ao morrer, ele cai e para onde está. */
-export function criarSifaoVisivel({ scene, geometria }) {
+/**
+ * Um sifão. Vivo ou morto é o mesmo corpo: ao morrer, ele cai e para onde está.
+ * @param {{scene: import('three').Scene, geometrias: {perto: import('three').BufferGeometry, longe?: import('three').BufferGeometry}}} opcoes
+ */
+export function criarSifaoVisivel({ scene, geometrias }) {
   const uDentro = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('sifao', {
     metal: 0.45, ferrugem: 1, corroi: 0.05, detalhe: 3, relevo: 0.002, funcoes: 'uniform vec3 uDentro; uniform float uDor;',
     brilho: BRILHO, uniforms: { uDentro, uDor }, neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
   });
-  const { malha, ossos } = criarCorpo(geometria, tinta, OSSOS, 2.2);
+  const { malha, ossos } = criarCorpo(geometrias.perto, tinta, OSSOS, 2.2);
   scene.add(malha);
 
   let relogio = Math.random() * 20;
@@ -165,6 +168,7 @@ export function criarSifaoVisivel({ scene, geometria }) {
     atualizar(dt, m, presa, camera) {
       const morto = m.estado === 'morto';
       malha.visible = !camera || Math.hypot(m.x - camera.x, m.z - camera.z) < SOME_A;
+      trocarPorDistancia(malha, geometrias, m, camera);
       if (morto && mortoSeg > PARA_DE_SE_MEXER_SEG) return;
       if (morto) mortoSeg += dt;
       const passo = Math.min(dt, 0.1);

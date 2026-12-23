@@ -6,7 +6,7 @@ import {
 import { altura } from '../../shared/terreno.js';
 import { AR } from '../shaders/atmosfera.js';
 import {
-  anel, apontar, aproximar, caixa, cilindro, criarCorpo, criarTinta, esfera, giroCurto, joelho, juntar, peca,
+  apontar, aproximar, criarCorpo, criarTinta, formas, giroCurto, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
 
 const ESMALTE = '#6e634f';
@@ -55,9 +55,7 @@ const OLHOS = {
 };
 
 /** Chapa curva e pontuda, da base (origem) à ponta em -Y, com a face de fora em +Z. */
-function chapa(comprimento, largura, curva) {
-  const N = 9;
-  const M = 6;
+function chapaDe(comprimento, largura, curva, N, M) {
   const p = [];
   const indices = [];
   for (let i = 0; i <= N; i++) {
@@ -82,7 +80,10 @@ function chapa(comprimento, largura, curva) {
   return g;
 }
 
-export function geometriaDaMaquina() {
+/** @param {number} [parte] de 0 a 1: quantos lados cada peça mantém */
+export function geometriaDaMaquina(parte = 1) {
+  const { anel, caixa, cilindro, esfera } = formas(parte);
+  const chapa = (c, l, curva) => chapaDe(c, l, curva, parte < 1 ? 5 : 9, parte < 1 ? 2 : 6);
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
 
@@ -202,17 +203,19 @@ const BOTE = { arma: 0.28, bate: 0.42, fica: 1.7, volta: 2.8, distancia: 4.1 };
 const PERTO_DO_BOTE = 9; // caçando a menos disto, ela já se abre
 const suave = (t) => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
 
-/** @param {{scene: import('three').Scene, geometria?: import('three').BufferGeometry}} opcoes a geometria pode
- *  ser dividida entre a viva e os corpos; quem a passou a libera */
-export function criarMaquinaVisivel({ scene, geometria: dividida }) {
-  const geometria = dividida ?? geometriaDaMaquina();
+/**
+ * As geometrias podem ser divididas entre a viva e os corpos; quem as passou as libera.
+ * @param {{scene: import('three').Scene, geometrias?: {perto: import('three').BufferGeometry, longe?: import('three').BufferGeometry}}} opcoes
+ */
+export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
+  const geometrias = divididas ?? { perto: geometriaDaMaquina() };
   const uOlho = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('maquina', {
     metal: 0.4, ferrugem: 1, corroi: 0.06, detalhe: 1.7, relevo: 0.005, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
     neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .36)', // escura contra a névoa
   });
-  const { malha, ossos } = criarCorpo(geometria, tinta, 21, 3.6);
+  const { malha, ossos } = criarCorpo(geometrias.perto, tinta, 21, 3.6);
   const olho = criarOlho();
   scene.add(malha, olho.malha);
   const corAgora = new Color();
@@ -310,7 +313,8 @@ export function criarMaquinaVisivel({ scene, geometria: dividida }) {
       };
     },
     /** @param {{x:number, z:number, estado:string}[]} [jogadores] para se abrir ao chegar perto */
-    atualizar(dt, noServidor, jogadores = []) {
+    atualizar(dt, noServidor, jogadores = [], camera = null) {
+      trocarPorDistancia(malha, geometrias, noServidor, camera);
       const morta = noServidor.estado === 'morta';
       if (morta && mortaSeg > PARA_DE_SE_MEXER_SEG) return;
       mortaSeg = morta ? mortaSeg + dt : 0;
@@ -445,7 +449,7 @@ export function criarMaquinaVisivel({ scene, geometria: dividida }) {
       olho.malha.geometry.dispose();
       olho.malha.material.dispose();
       malha.skeleton.dispose();
-      if (!dividida) geometria.dispose();
+      if (!divididas) geometrias.perto.dispose();
       tinta.dispose();
     },
   };

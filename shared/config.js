@@ -30,7 +30,7 @@ export const CONFIG = {
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
-           andando: [17, 18, 20, 20], coletar: 8, isca: 130, tiro: 240,
+           andando: [16, 18, 19.5, 20], coletar: 8, isca: 130, tiro: 240,
            guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
@@ -82,7 +82,7 @@ export const CONFIG = {
   puxada: { comecaMin: 50, velocidade: 0.6 },
 
   perfil: {
-    mochila: 6, municao: 6, iscas: 2, compraExtra: 3, extraMax: 5,
+    mochila: 6, municao: 8, iscas: 2, compraExtra: 3, extraMax: 5,
     custoMelhoria: [10, 25, 50],
     tanquePorNivel: 0.1, mochilaPorNivel: 2, coldrePorNivel: 2,
   },

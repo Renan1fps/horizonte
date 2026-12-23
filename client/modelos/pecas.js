@@ -17,6 +17,27 @@ export const cilindro = (cima, baixo, altura, lados = 10) => new CylinderGeometr
 export const esfera = (raio, lados = 14) => new SphereGeometry(raio, lados, Math.ceil(lados * 0.7));
 export const anel = (raio, grosso, lados = 20) => new TorusGeometry(raio, grosso, 6, lados);
 
+/** As mesmas formas com menos lados, para o que se vê de longe. Com `parte` 1, são as de cima. */
+export function formas(parte) {
+  if (parte >= 1) return { caixa, cilindro, esfera, anel };
+  const menos = (lados) => Math.max(5, Math.round(lados * parte));
+  return {
+    caixa: (x, y, z) => reta(x, y, z),
+    cilindro: (cima, baixo, altura, lados = 10) => cilindro(cima, baixo, altura, menos(lados)),
+    esfera: (raio, lados = 14) => esfera(raio, menos(lados)),
+    anel: (raio, grosso, lados = 20) => new TorusGeometry(raio, grosso, 3, menos(lados)),
+  };
+}
+
+/** De perto, o modelo inteiro; a mais de LONGE metros, o leve. */
+const LONGE = 26;
+export function trocarPorDistancia(malha, { perto, longe }, lugar, camera) {
+  if (!camera || !longe) return;
+  const d = Math.hypot(lugar.x - camera.x, lugar.z - camera.z);
+  // Com folga, para não trocar a cada quadro em cima da linha.
+  if (malha.geometry === perto ? d > LONGE + 2 : d < LONGE - 2) malha.geometry = malha.geometry === perto ? longe : perto;
+}
+
 /** Leva uma geometria em pé sobre a origem (+Y) para a reta que sai de `de` e vai a `para`. */
 export function deitar(g, de, para) {
   const a = new Vector3(...de);

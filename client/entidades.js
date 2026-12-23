@@ -8,7 +8,7 @@ import { criarEfeitos } from './modelos/efeitos.js';
 import { criarGuincho, criarNave, criarNucleo } from './modelos/lugares.js';
 import { criarMaquinaVisivel, geometriaDaMaquina } from './modelos/maquina.js';
 import { criarObjetos } from './modelos/objetos.js';
-import { criarGeometriaDoSifao, criarSifaoVisivel, presaDe } from './modelos/sifao.js';
+import { geometriaDoSifao, criarSifaoVisivel, presaDe } from './modelos/sifao.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
@@ -17,13 +17,14 @@ const MEIO_DA_MAQUINA = 1.75;
 const AINDA_E_ELA = 8; // m entre a máquina que se via e o corpo: é a mesma, que cai ali
 const FUMEGA_SEG = 25; // depois de morta
 const VIDA_BAIXA = 0.5;
+const DE_LONGE = 0.45; // dos lados de cada peça
 
 /** @param {{scene: import('three').Scene}} opcoes */
 export function criarEntidades({ scene }) {
   const amigos = criarAmigos({ scene });
-  const daMaquina = geometriaDaMaquina();
-  const doSifao = criarGeometriaDoSifao();
-  let maquina = criarMaquinaVisivel({ scene, geometria: daMaquina });
+  const daMaquina = { perto: geometriaDaMaquina(), longe: geometriaDaMaquina(DE_LONGE) };
+  const doSifao = { perto: geometriaDoSifao(), longe: geometriaDoSifao(DE_LONGE) };
+  let maquina = criarMaquinaVisivel({ scene, geometrias: daMaquina });
   let maquinaVista = null; // onde ela estava no último quadro em que vivia
   const sifoes = new Map(); // id -> modelo, vivo
   const corpos = new Map(); // id -> { modelo, corpo }
@@ -86,13 +87,13 @@ export function criarEntidades({ scene }) {
       if (corpos.has(corpo.id)) continue;
       let modelo;
       if (corpo.tipo === 'sifao') {
-        modelo = sifoes.get(corpo.id) ?? criarSifaoVisivel({ scene, geometria: doSifao });
+        modelo = sifoes.get(corpo.id) ?? criarSifaoVisivel({ scene, geometrias: doSifao });
         sifoes.delete(corpo.id);
       } else if (maquinaVista && Math.hypot(maquinaVista.x - corpo.x, maquinaVista.z - corpo.z) < AINDA_E_ELA) {
         modelo = maquina;
-        maquina = criarMaquinaVisivel({ scene, geometria: daMaquina });
+        maquina = criarMaquinaVisivel({ scene, geometrias: daMaquina });
         maquinaVista = null;
-      } else modelo = criarMaquinaVisivel({ scene, geometria: daMaquina });
+      } else modelo = criarMaquinaVisivel({ scene, geometrias: daMaquina });
       corpos.set(corpo.id, { modelo, corpo });
     }
     for (const [id, { modelo, corpo }] of corpos) {
@@ -100,7 +101,7 @@ export function criarEntidades({ scene }) {
         modelo.destruir();
         corpos.delete(id);
       } else if (corpo.tipo === 'sifao') modelo.atualizar(dt, { ...corpo, estado: 'morto' }, null, camera);
-      else modelo.atualizar(dt, { ...corpo, estado: 'morta' });
+      else modelo.atualizar(dt, { ...corpo, estado: 'morta' }, [], camera);
     }
   }
 
@@ -114,7 +115,7 @@ export function criarEntidades({ scene }) {
     sucoSeg -= dt;
     for (const s of vivos) {
       if (corpos.has(s.id)) continue; // o corpo chegou antes do último estado
-      if (!sifoes.has(s.id)) sifoes.set(s.id, criarSifaoVisivel({ scene, geometria: doSifao }));
+      if (!sifoes.has(s.id)) sifoes.set(s.id, criarSifaoVisivel({ scene, geometrias: doSifao }));
       const modelo = sifoes.get(s.id);
       const presa = s.estado === 'sugar' || s.estado === 'seguir'
         ? presaDe(s, estado.jogadores.map((j) => (j.id === meuId ? { ...j, x: eu.x, z: eu.z } : j)), CONFIG.sifao.faro.correndo) : null;
@@ -124,14 +125,14 @@ export function criarEntidades({ scene }) {
     if (sucoSeg <= 0) sucoSeg = 0.016;
   }
 
-  function mostrarMaquina(dt, { estado, mundo }) {
+  function mostrarMaquina(dt, { estado, mundo, camera }) {
     const m = estado.maquina;
     // O corpo pode chegar um instante antes do estado, que é mostrado com atraso: ela não aparece duas vezes.
     const jaCaiu = mundo.corpos?.some((c) => c.tipo === 'maquina' && c.em > estado.tSeg - 0.05) ?? false;
     const viva = m.estado !== 'morta' && !jaCaiu;
     maquina.malha.visible = viva || maquinaVista !== null;
     if (viva) maquinaVista = { x: m.x, z: m.z };
-    maquina.atualizar(dt, m, estado.jogadores);
+    maquina.atualizar(dt, m, estado.jogadores, camera);
     if (m.estado === 'atordoada' && (faiscaSeg -= dt) <= 0) {
       faiscaSeg = 0.12 + Math.random() * 0.25;
       efeitos.choque(noChao(m, 0.9), 9);
@@ -168,8 +169,7 @@ export function criarEntidades({ scene }) {
     destruir() {
       for (const parte of [amigos, maquina, objetos, nave, guincho, nucleo, efeitos, arma, arremesso,
         ...sifoes.values(), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
-      daMaquina.dispose();
-      doSifao.dispose();
+      for (const g of [...Object.values(daMaquina), ...Object.values(doSifao)]) g.dispose();
     },
   };
 }
