@@ -25,6 +25,9 @@ export const AR = {
   uDesfaz: { value: 0 }, // quanto o cenário já se desfez, de 0 a 1 (na Maré)
   uEngole: { value: 0 }, // da Maré ao resumo, de 0 a 1: quanto o buraco negro já engoliu
   uAgito: { value: 0 }, // quanto o que é leve treme; quase nada com a tecla B
+  uVoo: { value: new Vector3() }, // o que a câmera já andou desde a Maré: quem cai junto anda igual
+  uCorpo: { value: new Vector4(0, 0, 0, 0) }, // cada corpo tem o seu: x, y dos pés, z, e quanto já perdeu o chão
+  uFirme: { value: 0 }, // 1 com a arma na altura do olho: a mira não pode entortar
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
@@ -63,33 +66,66 @@ export const ITEM = 3;
 // como cada ponto parte numa hora as peças viram fios.
 export const GLSL_PUXAR = /* glsl */ `
   uniform vec3 uBuraco;
-  uniform float uEngole, uAgito;
+  uniform float uEngole, uAgito, uFirme;
+  uniform vec3 uVoo;
+  uniform vec4 uCorpo;
   ${ALTURA_DO_VALE}
   float sorteDoPonto(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
   vec4 puxar(vec3 w, vec3 p, vec3 base, float tipo) {
     vec3 onde = w;
     if (tipo > .5) {
-      float acima = clamp(w.y - alturaDoVale(w.z), 0., 3.);
-      // A arma cede pela ponta do cano; o resto, pelo alto, com os pés no chão.
-      float cede = tipo < 1.5 ? .045 * acima * acima + .04 * acima : tipo < 2.5 ? .075 * pow(smoothstep(.05, -.62, p.z), 2.) : .07 + acima * .55;
-      float fio = tipo > 1.5 && tipo < 2.5 ? 1. : mix(1. + .25 * sin(p.x * 6. + p.z * 5.), .7 + .6 * sorteDoPonto(floor(p * 9.)), smoothstep(0., .15, uEngole));
-      // Colado aos olhos, como no banco da nave, ele só treme: esticado, taparia a porta.
-      if (tipo < 1.5) cede *= mix(smoothstep(1.2, 3.5, distance(base, cameraPosition)), 1., smoothstep(0., .15, uEngole));
-      float forca = uDesfaz * uDesfaz + 1.5 * uEngole;
-      vec3 rumo = normalize(uBuraco + vec3(0., .35, 0.));
-      onde += rumo * cede * fio * forca;
-      if (uEngole > 0. && (tipo < 1.5 || tipo > 2.5)) {
-        // Quem estava em pé sai do chão antes da câmera, passa à frente dela e vai virando fio, de cabeça para o buraco.
-        float t = uEngole * 10.;
-        onde.y += 1.15 * t * t;
-        onde += uBuraco * (.7 * t * t + .5 * t * t * t + acima * mix(1., fio, .35) * 36. * uEngole * uEngole);
+      float t = uEngole * 10., cede;
+      if (tipo < 1.5) {
+        // Um corpo: os pés ficam, a cabeça vai. ${'`'}esticarCorpo${'`'}, em modelos/estica.js, é a mesma conta para um ponto só.
+        vec3 r = w - uCorpo.xyz;
+        float alto = clamp(r.y, 0., 4.);
+        // Colado aos olhos, como no banco da nave, ele só treme: esticado, taparia a porta.
+        float longe = mix(smoothstep(1.2, 3.5, distance(uCorpo.xyz + vec3(0., 1., 0.), cameraPosition)), 1., smoothstep(0., .1, uEngole));
+        float quanto = (.75 * smoothstep(.15, 1., uDesfaz) + .8 * uCorpo.w) * longe + .55 * t;
+        float fio = mix(1., .75 + .5 * sorteDoPonto(floor(vec3(p.x, 0., p.z) * 14.)), smoothstep(.1, .3, uEngole)); // tiras em pé, não cacos
+        onde.xz = uCorpo.xz + r.xz * (1. - .4 * smoothstep(.3, 2., alto) * min(quanto, 1.));
+        vec3 rumo = normalize(mix(vec3(0., 1., 0.) + uBuraco * .6, uBuraco, smoothstep(.1, .35, uEngole)));
+        cede = alto * (.3 + .3 * alto) * quanto;
+        onde += rumo * cede * fio;
+        onde.x += sin(alto * 2.2 - uVento * 3.) * .13 * alto * min(quanto, 1.5);
+        if (uEngole > 0.) {
+          // Voa com a câmera; quem estava ao lado ou atrás é trazido para a frente dela.
+          vec3 c = uCorpo.xyz + vec3(0., 1., 0.) + uVoo - cameraPosition;
+          float frente = dot(c, uBuraco), vem = smoothstep(.2, 3., t);
+          vec3 lado = c - uBuraco * frente;
+          float fica = max(frente, 4. + 5. * sorteDoPonto(floor(uCorpo.xyz * 3.)));
+          onde += uVoo + uBuraco * ((fica - frente) * vem - (1. - smoothstep(0., .8, alto)) * t * .3);
+          onde += lado * (min(1., (1.1 + .25 * fica) / max(length(lado), .01)) - 1.) * vem;
+        }
+        cede = min(cede, .4);
+      } else if (tipo < 2.5) {
+        // Os cotovelos ficam; mãos e arma vão para o buraco. ${'`'}cederNaMao${'`'}, em modelos/estica.js, é a mesma conta.
+        float cai = smoothstep(0., .15, uEngole);
+        float s = smoothstep(-.4, -.02, p.y) * mix(.06 + .94 * clamp((.1 - p.z) / .75, 0., 1.), .35 + .65 * clamp((.42 - p.z) / 1.07, 0., 1.), cai);
+        vec3 olhar = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+        vec3 rumo = normalize(mix(olhar, uBuraco, mix(.45 * (1. - uFirme), 1., cai)));
+        float fio = 1. + (sorteDoPonto(floor(p * 40.)) - .5) * .9 * smoothstep(.15, .4, uEngole);
+        // Longe, a mão sumiria na perspectiva: ela engorda um pouco conforme vai.
+        vec3 doOlho = w - cameraPosition;
+        doOlho -= rumo * dot(doOlho, rumo);
+        onde += doOlho * (pow(1. + s * .45 * t * t, .5) - 1.);
+        float quanto = .5 * smoothstep(.15, 1., uDesfaz) * (1. - .65 * uFirme);
+        onde += rumo * s * (quanto + .13 * t * t * fio);
+        onde += vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * sin(s * 7. - uVento * 5.) * s * s * (.12 * quanto + .09 * t) * (1. - uFirme);
+        onde.y += cos(s * 6. - uVento * 4.) * s * s * .055 * t;
+        cede = s * .05;
+      } else {
+        float acima = clamp(w.y - alturaDoVale(w.z), 0., 3.);
+        cede = .07 + acima * .55;
+        onde += normalize(uBuraco + vec3(0., .35, 0.)) * cede * (.7 + .6 * sorteDoPonto(floor(p * 9.))) * (uDesfaz * uDesfaz + 1.5 * uEngole);
+        if (uEngole > 0.) onde += uVoo + vec3(0., .3 * t * t, 0.) + uBuraco * (.5 * t * t + acima * .36 * t * t);
       }
       onde += uAgito * cede * .3 * vec3(sin(uVento * 47. + p.y * 9.), sin(uVento * 39. + p.x * 11.), sin(uVento * 53. + p.z * 7.));
     }
     if (uEngole <= 0.) return vec4(onde, 0.);
     float frente = dot(base - cameraPosition, uBuraco);
-    float sorte = mix(sorteDoPonto(floor(base * 2.)), sorteDoPonto(floor(p * 11.)), .4);
-    float quando = tipo < .5 ? .08 + .28 * (1. - clamp(frente / 260., 0., 1.)) : tipo > 1.5 && tipo < 2.5 ? .34 : .36;
+    float sorte = mix(sorteDoPonto(floor((tipo > .5 && tipo < 1.5 ? uCorpo.xyz : base) * 2.)), sorteDoPonto(floor((tipo < .5 ? p : vec3(p.x, 0., p.z)) * 11.)), .4);
+    float quando = tipo < .5 ? .08 + .28 * (1. - clamp(frente / 260., 0., 1.)) : tipo > 1.5 && tipo < 2.5 ? .4 : .42;
     quando += .12 * sorte;
     float a = clamp((uEngole - quando) / .28, 0., 1.);
     a *= a;
@@ -329,6 +365,7 @@ export function criarMaterial(parametros, partes) {
   material.customProgramCacheKey = () => partes.nome;
   const tipo = partes.puxa ?? CENARIO;
   material.userData.puxa = tipo;
+  material.userData.corpo = partes.uniforms?.uCorpo;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, AR, partes.uniforms);
     let v = shader.vertexShader;
@@ -422,8 +459,8 @@ export function criarSombra({ map = null, vento = null, alphaTest = 0, solta = f
   const material = new MeshDepthMaterial({ map, alphaTest });
   material.customProgramCacheKey = () => `sombra-${vento?.forca}-${vento?.altura}-${solta}`;
   material.onBeforeCompile = (shader) => {
-    const { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito } = AR;
-    Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito });
+    const { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito, uFirme, uVoo, uCorpo } = AR;
+    Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito, uFirme, uVoo, uCorpo });
     shader.vertexShader = trocar(shader.vertexShader, '#include <common>',
       `#include <common>\nuniform float uVento, uDesfaz;\nuniform vec3 uParaLuz;\n${GLSL_PUXAR}`);
     shader.vertexShader = trocar(shader.vertexShader, '#include <begin_vertex>',

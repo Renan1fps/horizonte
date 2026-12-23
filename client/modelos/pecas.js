@@ -251,7 +251,7 @@ export function joelho(quadril, pe, a, b, polo, saida) {
 
 /** Casca virada do avesso: aparece só na borda. */
 export function criarContorno(corpo) {
-  const uniforms = { ...AR, uCor: { value: new Color() } };
+  const uniforms = { ...AR, uCor: { value: new Color() }, uCorpo: corpo.malha.material.userData.corpo ?? AR.uCorpo };
   const material = new ShaderMaterial({
     uniforms,
     side: BackSide,

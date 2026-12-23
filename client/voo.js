@@ -5,6 +5,8 @@ const suave = (a, b, v) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+/** Pura. Quanto quem ficou já se debate no ar, de 0 a 1. */
+export const quantoSolta = (engoliu) => suave(0, 0.07, engoliu);
 const curto = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Pura. Quanto do fim já passou, de 0 (antes da Maré, ou nela) a 1. @param {{colapsoRestaSeg?:number|null}} estado */

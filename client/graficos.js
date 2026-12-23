@@ -18,7 +18,7 @@ export const NIVEIS = {
   },
   alta: {
     escala: 1, sombra: 2048, oclusao: true, contato: true, volume: true, reflexos: true, bloom: true,
-    serrilhado: true, capim: 1, particulas: 1, simples: Infinity, bichoLeve: 26,
+    serrilhado: true, capim: 1, particulas: 1, simples: Infinity, bichoLeve: 14,
   },
 };
 

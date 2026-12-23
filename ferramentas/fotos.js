@@ -58,9 +58,11 @@ const naMata = (m, rotX = -0.01) => ({ z: 220, rotX, m });
 const olharPara = (x, z, alvo) => Math.atan2(x - alvo.x, z - alvo.z);
 const CENAS = {
   F1: { z: 50, dx: 2, rotX: -0.13 },
-  // O pior caso dos bichos: todos os corpos que cabem na partida e três sifões vivos, perto e na vista.
+  // O pior caso dos bichos: todos os corpos que cabem na partida e os sifões vivos de quatro pessoas, perto e na vista.
   'F1-bichos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true },
   'F1-todos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true, amigos: true, eu: { arma: 'matraca', municao: 50 } },
+  // O mesmo, com os bichos já sem chão, como o servidor manda no último minuto.
+  'F1-solto': { z: 50, dx: 2, rotX: -0.13, m: bicho('atordoada', 64, 3, 0.1, 0), bichos: true, amigos: true, solto: 1, eu: { arma: 'matraca', municao: 50 } },
   F2: { z: 125, rotX: -0.03 },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
@@ -122,6 +124,7 @@ const desenhar = () => {
 };
 const desenharQuadro = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
 
+const SIFOES_VIVOS = 9;
 let entidades = null;
 let visao = null;
 let versao = 0;
@@ -134,6 +137,7 @@ const cairNele = (dt) => {
   deOnde ??= { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotX: camera.rotation.x, rotY: camera.rotation.y, fov: camera.fov };
   const v = voar(deOnde, AR.uBuraco.value, quantoEngoliu(estado), localStorage.getItem('horizonte.balanco') === '0');
   camera.position.set(v.x, v.y, v.z);
+  AR.uVoo.value.set(v.x - deOnde.x, v.y - deOnde.y, v.z - deOnde.z);
   camera.rotation.set(v.rotX, v.rotY, v.rotZ);
   camera.fov = v.fov;
   camera.updateProjectionMatrix();
@@ -172,8 +176,8 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   });
   const corpos = s.bichos ? Array.from({ length: CONFIG.corposMax }, (_, i) => (
     { id: 'c' + versao + '-' + i, tipo: i % 4 === 3 ? 'maquina' : 'sifao', em: -99, ...naFrente(i, CONFIG.corposMax, 5, 1) })) : [];
-  const sifoes = s.bichos ? [0, 1, 2].map((i) => (
-    { id: 's' + i, estado: i === 1 ? 'sugar' : 'vagar', cheio: 0.5, alvo: 'eu', ...naFrente(i, 3, 6, 2) })) : [];
+  const sifoes = s.bichos ? Array.from({ length: SIFOES_VIVOS }, (_, i) => (
+    { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) })) : [];
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
     naveSubiu: s.subiu ?? 0,
@@ -184,7 +188,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     },
     estado: {
       seq: 0, tSeg: 0, planetaMin: min, ritmo: s.ritmo ?? camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
-      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado }, sifoes,
+      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado, solto: s.solto, ergue: (s.solto ?? 0) * 2.5 }, sifoes,
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
     },

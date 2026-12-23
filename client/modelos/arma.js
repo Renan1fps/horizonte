@@ -9,6 +9,7 @@ import { validarArma } from '../../shared/economia.js';
 import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
+import { cederNaMao } from './estica.js';
 import { AR, NA_MAO } from '../shaders/atmosfera.js';
 
 const FERRO = '#3a3d40';
@@ -400,6 +401,13 @@ export function criarArmaNaMao({ scene }) {
   let atraso = { x: 0, y: 0 };
   let relogio = 0;
   let antes = null;
+  const cedeu = new Vector3();
+  // O mostrador e o clarão são malhas à parte: vão com o ponto da arma em que estão presos.
+  const LUGAR_DO_CONTADOR = contador?.malha.position.clone().setZ(0.101); // com folga: a arma treme, e ele não pode entrar nela
+  const LUGAR_DO_CLARAO = clarao.malha.position.clone();
+  const prender = (malhaPresa, lugar) => {
+    grupo.worldToLocal(grupo.localToWorld(malhaPresa.position.copy(lugar)).add(cederNaMao(lugar, olho, relogio, cedeu)));
+  };
   const olho = new Quaternion();
   const giro = new Quaternion();
   const onde = new Vector3();
@@ -414,12 +422,14 @@ export function criarArmaNaMao({ scene }) {
       clarao.uniforms.uGiro.value = Math.random() * 6;
     },
     /** A boca do cano, no mundo. */
-    boca: () => grupo.localToWorld(new Vector3(0, 0.062, -0.65)),
+    boca: () => grupo.localToWorld(clarao.malha.position.clone()),
     /** @param {import('../../shared/contratos.js').Visao} visao */
     atualizar(dt, { eu, camera, mirando = false, iscaNaMao = false }) {
       const passo = Math.min(dt, 0.05);
       malha.geometry = vestir(validarArma(eu.arma));
-      const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
+      const caindo = AR.uEngole.value > 0; // aí as mãos aparecem sempre: é por elas que se vê o próprio corpo esticar
+      const naMao = caindo || eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
+      AR.uFirme.value = mira;
       mira = aproximar(mira, mirando && naMao ? 1 : 0, 14, passo);
       const solta = 1 - mira * 0.85; // mirando, quase não balança
       const ocupada = eu.progresso > 0 && eu.alvo;
@@ -457,7 +467,7 @@ export function criarArmaNaMao({ scene }) {
       relogio += dt;
       const agito = AR.uAgito.value * (1 - mira * 0.7);
       onde.x += agito * 0.006 * (Math.sin(relogio * 43) + Math.sin(relogio * 29 + 1));
-      onde.y += agito * 0.006 * (Math.sin(relogio * 37 + 2) + Math.sin(relogio * 23)) + AR.uEngole.value * 0.25;
+      onde.y += agito * 0.006 * (Math.sin(relogio * 37 + 2) + Math.sin(relogio * 23)) ;
       if (contador) contador.malha.visible = AR.uEngole.value < 0.05;
       grupo.position.copy(onde).multiplyScalar(ESCALA).applyQuaternion(olho);
       grupo.position.x += camera.x;
@@ -465,6 +475,9 @@ export function criarArmaNaMao({ scene }) {
       grupo.position.z += camera.z;
       giro.setFromEuler(euler.set(0.02 * solta + coice * 0.3 * (1 - mira * 0.6) - baixa * 0.8 - corre * 0.28 - atraso.y * solta, 0.05 * (1 - mira) + corre * 0.4 + atraso.x * 1.5 * solta, coice * 0.05 + corre * 0.12));
       grupo.quaternion.copy(olho).multiply(giro);
+      grupo.updateMatrixWorld();
+      if (contador) prender(contador.malha, LUGAR_DO_CONTADOR);
+      prender(clarao.malha, LUGAR_DO_CLARAO);
       grupo.updateMatrixWorld();
       contador?.escrever(eu.municao);
     },

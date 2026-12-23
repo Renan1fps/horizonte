@@ -1,11 +1,12 @@
 // O sifão: um fole vivo sobre três pernas de arame, com uma tromba que termina em corneta. É da oficina da
 // máquina grande: o mesmo esmalte, cobre e grafite. Suga o ar das pessoas, e a barriga acende conforme enche.
-import { Color, Vector3 } from 'three';
+import { Color, Vector3, Vector4 } from 'three';
 import { altura } from '../../shared/terreno.js';
 import {
   apontar, aproximar, criarCorpo, criarTinta, formas, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
-import { VIVO } from '../shaders/atmosfera.js';
+import { AR, VIVO } from '../shaders/atmosfera.js';
+import { quantoSolta } from '../voo.js';
 
 const ESMALTE = '#6e634f';
 const ESMALTE_VELHO = '#4b4234';
@@ -27,6 +28,7 @@ const OSSOS = 18;
 const COXA = 0.62;
 const CANELA = 0.78;
 const GOMO = 0.115; // altura de cada gomo em repouso
+const MORTO_BOIA = 0.6; // o corpo no chão estica como se estivesse nesta altura
 const ELO = 0.2; // comprimento de cada pedaço da tromba
 const PASSO_SEG = 0.17;
 const TORTO = 0.3; // m fora do lugar para levantar o pé
@@ -106,10 +108,11 @@ const CHEIO = new Color(0.55, 1.75, 2.1); // farto de ar
 export function criarSifaoVisivel({ scene, geometrias }) {
   const uDentro = { value: new Color() };
   const uDor = { value: 0 };
+  const uCorpo = { value: new Vector4() }; // estica a partir dos próprios pés
   const tinta = criarTinta('sifao', {
     puxa: VIVO,
     metal: 0.45, ferrugem: 1, corroi: 0.05, detalhe: 3, relevo: 0.002, funcoes: 'uniform vec3 uDentro; uniform float uDor;',
-    brilho: BRILHO, uniforms: { uDentro, uDor }, neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
+    brilho: BRILHO, uniforms: { uDentro, uDor, uCorpo }, neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
   });
   const { malha, ossos } = criarCorpo(geometrias.perto, tinta, OSSOS, 2.2);
   scene.add(malha);
@@ -171,6 +174,10 @@ export function criarSifaoVisivel({ scene, geometrias }) {
       const morto = m.estado === 'morto';
       malha.visible = !camera || Math.hypot(m.x - camera.x, m.z - camera.z) < SOME_A;
       trocarPorDistancia(malha, geometrias, m, camera);
+      // O buraco negro tira o chão dele: o servidor diz quanto e a que altura; na queda, todos.
+      const solto = morto ? 0 : Math.max(m.solto ?? 0, quantoSolta(AR.uEngole.value));
+      const ergue = m.ergue ?? 0;
+      uCorpo.value.set(m.x, altura(m.z) + ergue - (morto ? MORTO_BOIA : 0), m.z, solto);
       if (morto && mortoSeg > PARA_DE_SE_MEXER_SEG) return;
       if (morto) mortoSeg += dt;
       const passo = Math.min(dt, 0.1);
@@ -190,21 +197,23 @@ export function criarSifaoVisivel({ scene, geometrias }) {
       }
       antes = { x: m.x, z: m.z };
       caido = aproximar(caido, morto ? 1 : 0, 5, passo);
+      malha.userData.anda = !morto || caido < 0.99; // corpo parado não precisa medir velocidade em pos.js
       if (!morto && !saltou) pisar(passo, m);
 
       const suga = m.estado === 'sugar';
       cheio = aproximar(cheio, suga ? 1 : m.estado === 'saciado' ? 0.8 : 0, suga ? 0.35 : 0.5, passo);
       dor = Math.max(0, dor - passo / 0.4);
-      const ferido = m.estado === 'ferido' ? 1 : 0;
-      estica = aproximar(estica, morto ? 0 : suga ? 1 : m.estado === 'seguir' ? 0.45 : 0, 7, passo);
+      const ferido = m.estado === 'ferido' ? 1 - solto : 0;
+      estica = aproximar(estica, morto ? 0 : suga ? 1 - solto : m.estado === 'seguir' ? 0.45 : 0, 7, passo);
 
       // O corpo: baixo quando cai, inclinado para onde vai.
       frente.set(-Math.sin(m.rotY), 0, -Math.cos(m.rotY));
       direita.set(Math.cos(m.rotY), 0, -Math.sin(m.rotY));
       cima.set(0, 1, 0).addScaledVector(frente, 0.1 + estica * 0.18 - ferido * 0.5 - dor * 0.3)
-        .addScaledVector(direita, Math.sin(relogio * 1.3) * 0.05 * (1 - caido) + caido * 2.4).normalize();
+        .addScaledVector(direita, Math.sin(relogio * 1.3) * 0.05 * (1 - caido) + caido * 2.4 + Math.sin(relogio * 2.3) * 0.7 * solto)
+        .addScaledVector(frente, Math.sin(relogio * 1.7 + 1) * 0.5 * solto).normalize();
       const alto = 0.72 + Math.sin(relogio * 2.1) * 0.015 - ferido * 0.18;
-      const base = v[1].set(m.x, altura(m.z) + alto * (1 - caido) + 0.24 * caido, m.z);
+      const base = v[1].set(m.x, altura(m.z) + ergue + alto * (1 - caido) + 0.24 * caido, m.z);
       const tras = v[2].copy(frente).negate();
       const embaixo = v[3];
       apontar(ossos[BASE], base, embaixo.copy(base).sub(cima), tras);
@@ -225,7 +234,10 @@ export function criarSifaoVisivel({ scene, geometrias }) {
       const raiz = v[5].copy(no).addScaledVector(frente, 0.2);
       const varre = Math.sin(relogio * 1.7) * 0.45 * (1 - estica) * (1 - caido);
       ponta.copy(raiz).addScaledVector(frente, 0.55).addScaledVector(direita, varre + caido * 0.5);
-      ponta.y = altura(ponta.z) + 0.2 - caido * 0.12;
+      ponta.y = altura(ponta.z) + ergue + 0.2 - caido * 0.12;
+      // Solta, a tromba chicoteia para o buraco.
+      ponta.addScaledVector(AR.uBuraco.value, 0.7 * solto).addScaledVector(direita, Math.sin(relogio * 7) * 0.4 * solto);
+      ponta.y += (1.2 + Math.sin(relogio * 5) * 0.4) * solto;
       if (presa && estica > 0.01) {
         const rumo = v[6].set(presa.x, presa.y, presa.z).sub(raiz);
         rumo.setLength(Math.min(rumo.length(), ELO * TROMBA.length * 0.97));
@@ -251,6 +263,8 @@ export function criarSifaoVisivel({ scene, geometrias }) {
         const fora = v[6].set(-Math.sin(a), 0, -Math.cos(a));
         const quadril = v[0].copy(base).addScaledVector(fora, 0.2);
         const pe = v[7].copy(pes[i].chao).addScaledVector(fora, caido * 0.35);
+        // Sem chão, as pernas pendem e esperneiam.
+        if (solto > 0) pe.lerp(v[8].copy(quadril).addScaledVector(fora, 0.55 + 0.35 * Math.sin(relogio * 11 + i * 2.1)).addScaledVector(cima, -0.95 + 0.4 * Math.sin(relogio * 9 + i * 1.3)), solto);
         const polo = v[8].copy(fora);
         polo.y = 0.9 - caido * 0.5;
         const meio = joelho(quadril, pe, COXA, CANELA, polo, v[9]);

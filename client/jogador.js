@@ -467,6 +467,7 @@ export function criarJogador({ camera, elemento, enviar }) {
     voo.engoliu = Math.min(1, Math.max(voo.engoliu + dt / CONFIG.colapsoSeg, quantoEngoliu(visao.estado)));
     const v = voar(voo.de, AR.uBuraco.value, voo.engoliu, !balancoLigado);
     camera.position.set(v.x, v.y, v.z);
+    AR.uVoo.value.set(v.x - voo.de.x, v.y - voo.de.y, v.z - voo.de.z);
     camera.rotation.set(v.rotX, v.rotY, v.rotZ);
     camera.fov = v.fov;
     camera.updateProjectionMatrix?.();

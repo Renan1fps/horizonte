@@ -1,10 +1,13 @@
 // A máquina: um instrumento de escuta que anda. É cega: a cabeça é uma flor de chapas que se abre em volta
 // de um tambor, e a luz dele diz o que ela está fazendo. Dois diapasões nas costas vibram com o chão.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3, Vector4,
 } from 'three';
-import { altura } from '../../shared/terreno.js';
+import { CONFIG } from '../../shared/config.js';
+import { altura, resolverColisao } from '../../shared/terreno.js';
 import { AR, VIVO } from '../shaders/atmosfera.js';
+import { quantoSolta } from '../voo.js';
+import { esticarCorpo } from './estica.js';
 import {
   apontar, aproximar, criarCorpo, criarTinta, formas, giroCurto, joelho, juntar, peca, trocarPorDistancia,
 } from './pecas.js';
@@ -41,6 +44,15 @@ const POSES = {
   morta: { alto: 0.46, avanca: 0, pescoco: -0.42, abre: 0.5, vira: 0 },
 };
 const PARA_DE_SE_MEXER_SEG = 4; // depois de morta
+const MORTA_BOIA = 0.6; // o corpo no chão estica como se estivesse nesta altura
+const RAIO_DO_PE = 0.15;
+const RAIO_DO_BOTE = 1; // o corpo, sem as pernas
+
+/** Tira um pé de dentro da árvore. Na beira do vale ele pode pisar fora: só o corpo é barrado. */
+function foraDaArvore(em) {
+  if (Math.abs(em.x) < CONFIG.vale.meiaLargura - RAIO_DO_PE && em.z > 0 && em.z < CONFIG.vale.zMax) Object.assign(em, resolverColisao(em.x, em.z, RAIO_DO_PE));
+  return em;
+}
 
 // A luz do tambor. A forma também muda, para não depender só da cor: `anel` 0 é um ponto cheio e 1 é um aro;
 // `fenda` achata em risco; `pisca` é por segundo.
@@ -211,9 +223,10 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
   const geometrias = divididas ?? { perto: geometriaDaMaquina() };
   const uOlho = { value: new Color() };
   const uDor = { value: 0 };
+  const uCorpo = { value: new Vector4() }; // estica a partir dos próprios pés
   const tinta = criarTinta('maquina', {
     puxa: VIVO,
-    metal: 0.4, ferrugem: 1, corroi: 0.06, detalhe: 1.7, relevo: 0.005, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
+    metal: 0.4, ferrugem: 1, corroi: 0.06, detalhe: 1.7, relevo: 0.005, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor, uCorpo },
     neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .36)', // escura contra a névoa
   });
   const { malha, ossos } = criarCorpo(geometrias.perto, tinta, 21, 3.6);
@@ -250,6 +263,7 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
     const lado = perna.lado * (0.72 + abre);
     const longe = perna.frente * (1.05 + abre * 0.6);
     em.set(x + c * lado - s * longe, 0, z - s * lado - c * longe);
+    foraDaArvore(em);
     em.y = altura(em.z);
     return em;
   }
@@ -282,6 +296,7 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
         // Cai à frente do descanso, para passar por ele no meio do apoio.
         pousa.x += vx * resta + (parada ? 0 : (vx / rapidez) * passada * 0.5);
         pousa.z += vz * resta + (parada ? 0 : (vz / rapidez) * passada * 0.5);
+        foraDaArvore(pousa);
         const suave = t * t * (3 - 2 * t);
         pe.chao.lerpVectors(pe.saiu, pousa, suave);
         pe.chao.y = altura(pe.chao.z) + Math.sin(t * Math.PI) * (0.22 + Math.min(rapidez, 6) * 0.06);
@@ -310,13 +325,18 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
       const d = Math.hypot(dx, dz) || 1;
       const [ux, uz] = d === 1 && dx === 0 ? [0, 1] : [dx / d, dz / d];
       bote = {
-        t: 0, deX: de.x, deZ: de.z, x: vitima.x + ux * BOTE.distancia, z: vitima.z + uz * BOTE.distancia, rotY: Math.atan2(ux, uz),
+        t: 0, deX: de.x, deZ: de.z, ...resolverColisao(vitima.x + ux * BOTE.distancia, vitima.z + uz * BOTE.distancia, RAIO_DO_BOTE), rotY: Math.atan2(ux, uz),
       };
     },
     /** @param {{x:number, z:number, estado:string}[]} [jogadores] para se abrir ao chegar perto */
     atualizar(dt, noServidor, jogadores = [], camera = null) {
       trocarPorDistancia(malha, geometrias, noServidor, camera);
       const morta = noServidor.estado === 'morta';
+      // O buraco negro tira o chão dela: o servidor diz quanto e a que altura; na queda, em qualquer estado.
+      const solto = morta ? 0 : Math.max(noServidor.solto ?? 0, quantoSolta(AR.uEngole.value));
+      const ergue = noServidor.ergue ?? 0;
+      uCorpo.value.set(noServidor.x, altura(noServidor.z) + ergue - (morta ? MORTA_BOIA : 0), noServidor.z, solto);
+      if (solto > 0) bote = null;
       if (morta && mortaSeg > PARA_DE_SE_MEXER_SEG) return;
       mortaSeg = morta ? mortaSeg + dt : 0;
       if (morta) bote = null;
@@ -359,10 +379,11 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
       }
       antes = { x: m.x, z: m.z };
 
-      const alvo = POSES[m.estado];
+      const alvo = POSES[solto > 0.05 ? 'vagar' : m.estado];
       for (const k of Object.keys(alvo)) pose[k] = aproximar(pose[k], alvo[k], k === 'abre' ? 7 : 4.5, passo);
       const caida = Math.min(1, Math.max(0, (1.3 - pose.alto) / 0.65));
       tomba = saltou && morta ? 1 : aproximar(tomba, morta ? 1 : 0, 3, passo);
+      malha.userData.anda = !morta || tomba < 0.99; // corpo parado não precisa medir velocidade em pos.js
       if (!saltou) andar(passo, m, caida);
 
       const treme = m.estado === 'atordoada' ? 1 : 0;
@@ -372,11 +393,12 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
 
       frente.set(-Math.sin(m.rotY), 0, -Math.cos(m.rotY));
       frente.y = inclinaChao * frente.z - pose.avanca * 0.35 + arma * 0.55 + susto * 0.3 - bate * 0.25;
+      frente.y += Math.sin(relogio * 1.9) * 0.6 * solto;
       frente.normalize();
-      direita.set(Math.cos(m.rotY), caida * 0.28 + tomba * 0.3 + susto * 0.35 * ladoDoTranco, -Math.sin(m.rotY)).normalize();
+      direita.set(Math.cos(m.rotY), Math.sin(relogio * 1.4 + 1) * 0.8 * solto + caida * 0.28 + tomba * 0.3 + susto * 0.35 * ladoDoTranco, -Math.sin(m.rotY)).normalize();
       cima.crossVectors(direita, frente).normalize();
       const quica = Math.abs(Math.sin(fase * Math.PI * 2)) * Math.min(1, Math.hypot(vx, vz) / 3) * 0.06;
-      centro.set(m.x + tremor(1), altura(m.z) + pose.alto + respira * (1 - caida) + quica + tremor(2), m.z + tremor(3));
+      centro.set(m.x + tremor(1), altura(m.z) + ergue + pose.alto + respira * (1 - caida) + quica + tremor(2), m.z + tremor(3));
 
       // Recua para armar e com o tiro; no golpe, o peso vai todo para a frente.
       centro.addScaledVector(frente, bate * 0.75 - arma * 0.4 - susto * 0.35);
@@ -418,6 +440,12 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
           .addScaledVector(direita, perna.lado * 0.48).addScaledVector(frente, perna.frente * 0.78);
         const tornozelo = pes[i].tornozelo.copy(pes[i].chao);
         tornozelo.y += PE;
+        // Sem chão, as pernas pendem e esperneiam.
+        if (solto > 0) {
+          tornozelo.lerp(v[2].copy(quadril).addScaledVector(direita, perna.lado * (0.5 + 0.35 * Math.sin(relogio * 8 + i * 2.2)))
+            .addScaledVector(frente, perna.frente * 0.4 + 0.6 * Math.sin(relogio * 10 + i * 1.7))
+            .addScaledVector(cima, -(COXA + CANELA) * (0.7 + 0.2 * Math.sin(relogio * 9 + i))), solto);
+        }
         const polo = v[2].copy(direita).multiplyScalar(perna.lado * 0.7)
           .addScaledVector(frente, perna.frente * 0.75);
         polo.y += 0.9;
@@ -441,7 +469,8 @@ export function criarMaquinaVisivel({ scene, geometrias: divididas }) {
       olho.uniforms.uRaio.value = luzAgora.raio * 0.8 * (1 + ameaca * 0.25 + atenta * 0.9);
       olho.uniforms.uAnel.value = luzAgora.anel;
       olho.uniforms.uFenda.value = luzAgora.fenda;
-      olho.malha.position.copy(cabeca).addScaledVector(olha, 0.22);
+      esticarCorpo(olho.malha.position.copy(cabeca).addScaledVector(olha, 0.22), uCorpo.value, camera);
+      olho.malha.visible = AR.uEngole.value === 0; // na queda o corpo vira fio, e a luz ficaria para trás
       // O tambor só ilumina para onde aponta: por trás, quase nada.
       olho.uniforms.uVira.value.copy(olha);
     },

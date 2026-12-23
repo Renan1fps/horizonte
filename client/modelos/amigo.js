@@ -1,12 +1,14 @@
 // Os outros jogadores: traje pesado de pano remendado, capacete fechado e mochila com lampião.
 import {
-  CanvasTexture, CircleGeometry, Quaternion, SRGBColorSpace, Sprite, SpriteMaterial, Vector3,
+  CanvasTexture, CircleGeometry, Quaternion, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, Vector4,
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
-import { CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
+import { AR, CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
+import { quantoSolta } from '../voo.js';
 import { validarArma } from '../../shared/economia.js';
 import { PECAS_DA_ARMA } from './arma.js';
+import { esticarCorpo } from './estica.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
 import {
   VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarContorno, criarCorpo, criarTinta, esfera, joelho,
@@ -162,7 +164,6 @@ const LEGENDA = { caido: 'caiu', ausente: 'sem conexão' };
 
 /** Geometrias e material valem para todos; cada amigo tem só o esqueleto. */
 export function criarAmigos({ scene }) {
-  const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.3, claro: 0.35, neblina: VER_LONGE });
   const trajes = new Map();
   const amigos = new Map();
 
@@ -173,6 +174,8 @@ export function criarAmigos({ scene }) {
   };
 
   function criar(j) {
+    const uCorpo = { value: new Vector4() }; // cada um estica a partir dos próprios pés
+    const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.3, claro: 0.35, neblina: VER_LONGE, uniforms: { uCorpo } });
     const corpo = criarCorpo(traje(j.cor, validarArma(j.arma)), tinta, 11, 1.9);
     const contorno = criarContorno(corpo);
     const tag = etiqueta();
@@ -187,6 +190,7 @@ export function criarAmigos({ scene }) {
     const { corpo, contorno, tag } = amigos.get(id);
     scene.remove(corpo.malha, contorno.malha);
     corpo.malha.skeleton.dispose();
+    corpo.malha.material.dispose();
     contorno.malha.material.dispose();
     if (tag) {
       scene.remove(tag.sprite);
@@ -269,14 +273,19 @@ export function criarAmigos({ scene }) {
       apontar(ossos[canela], meio, pe, frente);
     });
 
-    const armado = !j.armaGuardada && !caiu && !comNucleo && !sentado && j.estado === 'ativo';
+    const solto = quantoSolta(AR.uEngole.value);
+    const armado = solto === 0 && !j.armaGuardada && !caiu && !comNucleo && !sentado && j.estado === 'ativo';
     const aponta = armado && rapidez < 4.2 && a.aceno === 0; // correndo ou acenando, a arma vai baixa
     const coice = a.coice * a.coice;
     [[BRACO_E, ANTE_E, -1, 0.5], [BRACO_D, ANTE_D, 1, 0]].forEach(([braco, ante, s, defasa]) => {
       const ombro = v[4].copy(quadril).addScaledVector(sobe, 0.5).add(rumo(s * 0.31, 0, 0, v[5]));
       const balanca = Math.sin((a.fase + defasa) * Math.PI * 2) * a.bracos * 0.32 * mexe;
       let mao;
-      if (a.aceno > 0 && s > 0) {
+      if (solto > 0) {
+        // Puxado pelo buraco: os braços se debatem acima da cabeça.
+        const t = AR.uEngole.value * 10;
+        mao = rumo(s * (0.22 + 0.2 * Math.sin(t * 9 + s)), 0.42 + 0.18 * Math.sin(t * 11 + s * 2), -0.2 + 0.2 * Math.cos(t * 7 + s), v[5]);
+      } else if (a.aceno > 0 && s > 0) {
         const onda = Math.sin(a.aceno * 11) * 0.17;
         mao = rumo(0.12 + onda, 0.56, -0.06, v[5]);
       } else if (comNucleo) mao = rumo(-s * 0.13, -0.24, -0.44, v[5]);
@@ -303,6 +312,7 @@ export function criarAmigos({ scene }) {
       apontar(ossos[ARMA], cinto, v[7].copy(cinto).add(rumo(0, 0, 1, v[5])), rumo(0, -1, 0, v[6]));
     }
     a.corpo.malha.boundingSphere.center.set(j.x, chao + 0.9, j.z);
+    a.corpo.malha.material.userData.corpo.value.set(j.x, chao, j.z, 0);
   }
 
   return {
@@ -335,7 +345,8 @@ export function criarAmigos({ scene }) {
         const tamanho = 0.7 + longe * 0.13;
         a.tag.sprite.scale.set(tamanho, tamanho / 4, 1);
         const acima = j.estado === 'caido' ? 0.75 : ['agachado', 'sentado'].includes(j.postura) ? 1.55 : 2.15;
-        a.tag.sprite.position.set(j.x, (j.piso ?? altura(j.z)) + (j.salto ?? 0) + acima + tamanho * 0.12, j.z);
+        a.tag.sprite.position.set(j.x, (j.piso ?? altura(j.z)) + (j.salto ?? 0) + acima, j.z);
+        esticarCorpo(a.tag.sprite.position, a.corpo.malha.material.userData.corpo.value, camera).y += tamanho * 0.12;
       }
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
     },
@@ -350,7 +361,6 @@ export function criarAmigos({ scene }) {
     destruir() {
       for (const id of [...amigos.keys()]) remover(id);
       for (const g of trajes.values()) g.dispose();
-      tinta.dispose();
     },
   };
 }

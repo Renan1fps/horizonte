@@ -119,7 +119,8 @@ export function criarPos({ renderer, scene, camera, luz }) {
     const material = tinta.clone();
     material.uniforms = {
       ...comum, uTelaAgora: telaAgora, uTelaDeAntes: telaDeAntes,
-      uBuraco: AR.uBuraco, uEngole: AR.uEngole, uAgito: AR.uAgito, uDesfaz: AR.uDesfaz, uVento: AR.uVento,
+      uBuraco: AR.uBuraco, uEngole: AR.uEngole, uAgito: AR.uAgito, uDesfaz: AR.uDesfaz, uVento: AR.uVento, uVoo: AR.uVoo, uFirme: AR.uFirme,
+      uCorpo: malha.material.userData.corpo ?? AR.uCorpo,
       uPuxa: { value: malha.material.userData.puxa ?? 0 },
       uMundoAntes: { value: new Matrix4() }, uOssosAntes: { value: null },
     };
