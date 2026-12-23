@@ -19,6 +19,7 @@ const INCLINACAO_CAIDO = 0.5;
 const SUAVIDADE_DOS_OLHOS = 10; // por segundo
 const BALANCO = { pe: 0.03, correndo: 0.055, agachado: 0.015 };
 const METROS_POR_PASSADA = 1.6;
+const PEDIDO_DE_PULO_SEG = 0.15;
 const DOBRA_AO_CAIR = 0.14; // os joelhos cedem ao tocar o chão
 
 const ENVIO_SEG = 1 / CONFIG.tickHz;
@@ -129,6 +130,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   let ultimoTiro = -Infinity;
   let relogio = 0;
   let salto = noChao();
+  let pediuPuloEm = -Infinity; // no ar, um instante antes de cair: pula ao tocar o chão
   let armaGuardada = false;
   let inventario = false;
   let naCabine = false;
@@ -170,6 +172,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function pular() {
+    if (noAr(salto)) pediuPuloEm = relogio;
     if (!m || queda || noAr(salto) || !podePular(eu)) return;
     salto = saltar();
     agachado = false;
@@ -394,7 +397,10 @@ export function criarJogador({ camera, elemento, enviar }) {
       const noArAntes = noAr(salto);
       salto = eu.estado === 'ativo' && !eu.noGuincho && !eu.naNave && !queda
         ? passoDoSalto(salto, visao.estado.planetaMin ?? 0, passo) : noChao();
-      if (noArAntes && !noAr(salto)) olhos -= DOBRA_AO_CAIR;
+      if (noArAntes && !noAr(salto)) {
+        olhos -= DOBRA_AO_CAIR;
+        if (relogio - pediuPuloEm < PEDIDO_DE_PULO_SEG) pular();
+      }
       const golpe = visao.eventos?.find((e) => e.nome === 'caiu' && e.autor === visao.meuId && e.dados?.motivo === 'maquina');
       if (golpe) comecarQueda(visao.estado.maquina);
       if (queda) {

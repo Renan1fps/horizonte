@@ -23,6 +23,7 @@ const TECLAS = [
   ['F', 'guardar ou sacar a arma: sem ela, anda mais rápido'],
   ['Botão esquerdo', 'atirar'],
   ['Botão direito', 'lançar isca'],
+  ['B', 'ligar ou desligar o tremor e o balanço da câmera'],
   ['Esc', 'soltar o mouse'],
 ];
 

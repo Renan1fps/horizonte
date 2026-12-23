@@ -351,9 +351,14 @@ test('Espaço pula na hora, uma vez por aperto, e avisa o servidor', (t) => {
   j.passar(1.5);
   perto(j.camera.position.y, chao, 0.02);
   assert.equal(j.tirar('pular').length, 1);
+  j.tecla('Space');
+  j.passar(0.6);
+  j.tecla('Space'); // quase no chão: vale ao cair
+  j.passar(1.5);
+  assert.equal(j.tirar('pular').length, 3);
   j.eu.nucleo = true;
   j.tecla('Space');
-  assert.equal(j.tirar('pular').length, 1);
+  assert.equal(j.tirar('pular').length, 3);
 });
 
 test('F guarda e saca; clicar com ela guardada só saca', (t) => {
