@@ -1,9 +1,10 @@
 // A sala única: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { CONFIG } from '../shared/config.js';
 import { validarEquipamento } from '../shared/economia.js';
 
 const LIMITE_DO_NOME = 16;
+const PAUSA_DO_CODIGO_MS = 1000; // depois de um código errado, para ninguém testar todos
 const POSTURAS = new Set(['pe', 'agachado', 'correndo']);
 
 const finitos = (...valores) => valores.every(Number.isFinite);
@@ -14,8 +15,17 @@ function limparNome(nome) {
   return Array.from(limpo).slice(0, LIMITE_DO_NOME).join('');
 }
 
-/** @param {{criarPartida: Function, aoTerminar: (resultado:object, resumo:object) => void}} opcoes */
-export function criarSala({ criarPartida, aoTerminar }) {
+/** Compara os resumos, que têm sempre o mesmo tamanho: o tempo não diz quantas letras acertaram. */
+function mesmoCodigo(a, b) {
+  const resumo = (texto) => createHash('sha256').update(texto.trim().toLowerCase()).digest();
+  return typeof a === 'string' && timingSafeEqual(resumo(a), resumo(b));
+}
+
+/**
+ * @param {{criarPartida: Function, aoTerminar: (resultado:object, resumo:object) => void,
+ *   codigo?: string}} opcoes  com `codigo`, só entra quem o mandar em `entrar`
+ */
+export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
   // Cada pessoa: { id, token, nome, cor, pronto, equipamento, conexao, foraSeg, fimPendente }.
   // conexao é null enquanto ela está desconectada.
   const pessoas = new Map();
@@ -96,8 +106,15 @@ export function criarSala({ criarPartida, aoTerminar }) {
     if (partida) enviarExpedicao(conexao);
   }
 
-  function entrar(conexao, { nome, token }) {
+  function entrar(conexao, { nome, token, codigo: recebido }) {
     if (conexao.pessoa) return;
+    // Antes de tudo: sem o código certo, a pessoa nem sabe se há vaga.
+    const agora = performance.now();
+    if (codigo && (agora < conexao.liberaEm || !mesmoCodigo(recebido, codigo))) {
+      conexao.liberaEm = agora + PAUSA_DO_CODIGO_MS;
+      conexao.enviar({ tipo: 'recusado', motivo: 'codigo' });
+      return;
+    }
 
     const conhecida =
       typeof token === 'string' && [...pessoas.values()].find((p) => p.token === token);
@@ -174,7 +191,7 @@ export function criarSala({ criarPartida, aoTerminar }) {
      * @param {() => void} [encerrar] chamado quando outra conexão assume o mesmo token
      */
     conectar(enviar, encerrar = () => {}) {
-      const conexao = { enviar, encerrar, pessoa: null };
+      const conexao = { enviar, encerrar, pessoa: null, liberaEm: 0 };
       return {
         /** @param {unknown} msg já lida do JSON, mas ainda não confiável */
         receber(msg) {

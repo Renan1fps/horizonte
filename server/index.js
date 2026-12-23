@@ -9,6 +9,7 @@ import { criarPartida as criarPartidaPadrao } from './partida.js';
 import { gravarRegistro } from './registro.js';
 import { criarSala } from './sala.js';
 
+// Sem HOST e PORT, o jogo só existe neste computador.
 const ENDERECO = '127.0.0.1';
 const PORTA = 47311;
 const DT_MAXIMO = 0.25;
@@ -100,9 +101,27 @@ function iniciarCiclo(passo) {
   return () => clearTimeout(timer);
 }
 
+/**
+ * PORT, HOST e CODIGO_SALA. Uma porta inválida é erro: trocar em silêncio esconderia o engano.
+ * @param {Record<string, string|undefined>} env
+ */
+export function lerAmbiente(env) {
+  const porta = env.PORT ? Number(env.PORT) : PORTA;
+  if (!Number.isInteger(porta) || porta < 0 || porta > 65535) throw new Error(`PORT inválida: ${env.PORT}`);
+  const endereco = env.HOST || ENDERECO;
+  const codigo = (env.CODIGO_SALA ?? '').trim();
+  const avisos = [];
+  if (!codigo && !['127.0.0.1', '::1', 'localhost'].includes(endereco)) {
+    avisos.push('Atenção: aberto para a rede e sem CODIGO_SALA. Qualquer pessoa com o endereço pode entrar.');
+  }
+  return { opcoes: { porta, endereco, codigo }, avisos };
+}
+
 /** @returns {Promise<{porta:number, fechar:() => Promise<void>}>} */
 export function iniciarServidor({
   porta = PORTA,
+  endereco = ENDERECO,
+  codigo = '',
   criarPartida = criarPartidaPadrao,
   aoTerminar = (resultado, resumo) => {
     gravarRegistro(resultado, resumo).catch((erro) => {
@@ -112,12 +131,12 @@ export function iniciarServidor({
 } = {}) {
   const http = createServer(entregarArquivo);
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: QUADRO_MAXIMO });
-  const sala = criarSala({ criarPartida, aoTerminar });
+  const sala = criarSala({ criarPartida, aoTerminar, codigo });
   wss.on('connection', (ws) => atender(ws, sala));
 
   return new Promise((pronto, falhou) => {
     wss.once('error', falhou);
-    http.listen(porta, ENDERECO, () => {
+    http.listen(porta, endereco, () => {
       const pararCiclo = iniciarCiclo((dt) => sala.passo(dt));
       const batimento = setInterval(() => {
         for (const ws of wss.clients) {
@@ -147,8 +166,10 @@ export function iniciarServidor({
 const executado = process.argv[1] && resolve(process.argv[1]).toLowerCase();
 if (executado === fileURLToPath(import.meta.url).toLowerCase()) {
   try {
-    const { porta } = await iniciarServidor();
-    console.log(`Servidor do jogo em http://${ENDERECO}:${porta}`);
+    const { opcoes, avisos } = lerAmbiente(process.env);
+    for (const aviso of avisos) console.warn(aviso);
+    const { porta } = await iniciarServidor(opcoes);
+    console.log(`Servidor do jogo em http://${opcoes.endereco}:${porta}${opcoes.codigo ? ', com código de acesso' : ''}`);
   } catch (erro) {
     console.error(`Servidor do jogo: ${erro.message}`);
     process.exit(1);

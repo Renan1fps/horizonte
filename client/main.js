@@ -2,6 +2,7 @@
 //
 // Endereço: ?debug=1 liga o painel e as teclas de teste; ?foto=F1 a F6, com &min= para o minuto do
 // planeta, abre uma câmera fixa, sem interface e sem servidor; ?fps=30 baixa o limite de quadros.
+// #sala=CODIGO leva o código de acesso; por vir depois do #, ele não vai para os registros do servidor.
 import { WebGLRenderer } from 'three';
 import { CONFIG } from '../shared/config.js';
 import { aplicarResultado, cancelarExpedicao, iniciarExpedicao } from '../shared/economia.js';
@@ -77,6 +78,7 @@ function jogar() {
   raizDoHud.hidden = true;
 
   let nome = lerNome();
+  let codigo = new URLSearchParams(location.hash.slice(1)).get('sala') ?? '';
   let meuId = null;
   let sala = null;
   let status = 'conectando';
@@ -107,12 +109,13 @@ function jogar() {
 
   function tentarEntrar() {
     mensagem('Entrando');
-    rede.enviar('entrar', { nome });
+    rede.enviar('entrar', codigo ? { nome, codigo } : { nome });
   }
 
-  function aoEntrar(novo) {
+  function aoEntrar(novo, novoCodigo) {
     som.iniciar();
     nome = novo;
+    if (novoCodigo !== undefined) codigo = novoCodigo;
     try {
       localStorage.setItem(CHAVE_DO_NOME, nome);
     } catch {
@@ -217,11 +220,17 @@ function jogar() {
     switch (msg.tipo) {
       case 'bemvindo':
         meuId = msg.id;
+        // Fica no endereço: recarregar não pede de novo, e o link copiado já serve aos amigos.
+        if (codigo) history.replaceState(null, '', `#${new URLSearchParams({ sala: codigo })}`);
         if (prontoNoAr) base.esconder(); // o pronto se perdeu no caminho
         prontoNoAr = false;
         break;
       case 'recusado':
         encerrar();
+        if (msg.motivo === 'codigo') {
+          base.mostrar('entrada', { nome, codigo });
+          break;
+        }
         mensagem(msg.motivo === 'cheia'
           ? `A sala já tem ${CONFIG.maxJogadores} pessoas.`
           : 'O grupo já está no vale. Entre quando a expedição terminar.', 'Tentar de novo', tentarEntrar);

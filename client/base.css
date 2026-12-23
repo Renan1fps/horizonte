@@ -81,6 +81,7 @@
 .tela-entrada .linha { display: flex; gap: 10px; }
 .tela-entrada input { flex: 1; min-width: 0; max-width: 18em; font-size: 1.1em; }
 .tela-entrada .aviso { max-width: 34em; margin-top: 2em; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
+.tela-entrada #b-codigo-nota { margin: 0.8em 0 1.4em; }
 .tela-entrada .teclas { display: grid; grid-template-columns: max-content 1fr; gap: 0.55em 1.1em; align-items: center; }
 .tela kbd { display: inline-block; font: inherit; font-size: 0.9em; padding: 0.15em 0.6em; border: 1px solid var(--linha); border-bottom-width: 3px; border-radius: 4px; background: var(--painel); }
 

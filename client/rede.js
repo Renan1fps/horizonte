@@ -59,7 +59,7 @@ function misturarEstados(a, b, t) {
  * @param {Object} opcoes
  * @param {(msg: object) => void} opcoes.aoMensagem  tudo o que o servidor manda, menos `pong`
  * @param {(status: Status, motivo?: string) => void} opcoes.aoStatus  só quando muda; o motivo
- *   vem com 'recusado': 'cheia', 'em-andamento' ou 'substituida' (outra aba assumiu o lugar)
+ *   vem com 'recusado': 'cheia', 'em-andamento', 'codigo' ou 'substituida' (outra aba assumiu o lugar)
  */
 export function criarRede({ aoMensagem, aoStatus }) {
   let ws = null;

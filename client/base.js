@@ -93,7 +93,7 @@ export function salvarPerfil(perfil) {
 
 /**
  * Dados de cada tela em `mostrar(tela, dados)`:
- * - `entrada`: `{ nome? }`
+ * - `entrada`: `{ nome?, codigo? }`. Com `codigo`, mesmo vazio, a tela pede o código da sala
  * - `base`: `{ meuId, jogadores }`, com os jogadores da mensagem `sala`. Relê o perfil a cada vez.
  *   Com o resumo aberto, espera a pessoa clicar em "Voltar à base".
  * - `resumo`: `{ meuId, resultado }`
@@ -101,7 +101,7 @@ export function salvarPerfil(perfil) {
  *
  * @param {Object} opcoes
  * @param {HTMLElement} opcoes.raiz
- * @param {(nome: string) => void} opcoes.aoEntrar
+ * @param {(nome: string, codigo?: string) => void} opcoes.aoEntrar
  * @param {(extras: {municao:number, iscas:number}) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
  */
@@ -124,20 +124,32 @@ export function criarBase({ raiz, aoEntrar, aoPronto }) {
     alvo?.focus({ preventScroll: true });
   }
 
-  function desenharEntrada({ nome = '' }) {
+  function desenharEntrada({ nome = '', codigo }) {
+    const pedeCodigo = codigo !== undefined;
     const campo = el('input', {
       id: 'b-nome', name: 'nome', maxlength: 16, required: true, autocomplete: 'off',
-      spellcheck: 'false', value: nome, 'data-foco': true,
+      spellcheck: 'false', value: nome, 'data-foco': pedeCodigo ? null : true,
+    });
+    const campoDoCodigo = pedeCodigo && el('input', {
+      id: 'b-codigo', name: 'codigo', maxlength: 64, required: true, autocomplete: 'off',
+      spellcheck: 'false', value: codigo, 'data-foco': true, 'aria-describedby': 'b-codigo-nota',
     });
     const formulario = el('form', {
       class: 'entrar',
       onsubmit(e) {
         e.preventDefault();
         const limpo = campo.value.trim();
-        if (limpo) aoEntrar(limpo);
+        if (limpo) aoEntrar(limpo, campoDoCodigo ? campoDoCodigo.value.trim() : undefined);
         else campo.focus();
       },
     },
+    ...(pedeCodigo ? [
+      el('label', { for: 'b-codigo' }, 'Código da sala'),
+      el('div', { class: 'linha' }, campoDoCodigo),
+      el('p', { id: 'b-codigo-nota', class: 'aviso' }, codigo
+        ? 'Este código não abriu a sala. Confira com quem chamou você.'
+        : 'Esta sala pede um código. Peça a quem chamou você.'),
+    ] : []),
     el('label', { for: 'b-nome' }, 'Seu nome'),
     el('div', { class: 'linha' }, campo, el('button', { id: 'b-entrar', class: 'principal' }, 'Entrar')));
 
