@@ -1,10 +1,10 @@
 // HTTP que entrega dist/, WebSocket em /ws e o ciclo de 20 Hz. Nunca registra IP, nome ou token.
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { CONFIG } from '../shared/config.js';
+import { criarEntrega } from './arquivos.js';
 import { criarPartida as criarPartidaPadrao } from './partida.js';
 import { gravarRegistro } from './registro.js';
 import { criarSalas } from './salas.js';
@@ -22,30 +22,6 @@ const BATIMENTO_MS = 5000;
 const CODIGO_SUBSTITUIDA = 4001; // client/rede.js não reconecta ao receber este código
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url));
-const TIPOS = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.webp': 'image/webp',
-};
-
-async function entregarArquivo(req, res) {
-  try {
-    const caminho = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    const arquivo = resolve(DIST, `.${caminho === '/' ? '/index.html' : caminho}`);
-    if (!arquivo.startsWith(DIST + sep)) throw new Error('fora de dist');
-    const conteudo = await readFile(arquivo);
-    res.writeHead(200, {
-      'content-type': TIPOS[extname(arquivo)] ?? 'application/octet-stream',
-      // O nome do que está em assets/ muda junto com o conteúdo: quem já baixou não baixa de novo.
-      ...(arquivo.startsWith(join(DIST, 'assets') + sep) && { 'cache-control': 'public, max-age=31536000, immutable' }),
-    });
-    res.end(conteudo);
-  } catch {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('Não encontrado. Se for a página inicial, rode npm run build antes.');
-  }
-}
 
 function lerMensagem(dados, binaria) {
   if (binaria || dados.length > MENSAGEM_MAXIMA) return null;
@@ -144,7 +120,7 @@ export function iniciarServidor({
     });
   },
 } = {}) {
-  const http = createServer(entregarArquivo);
+  const http = createServer(criarEntrega(DIST));
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: QUADRO_MAXIMO });
   const salas = criarSalas({ criarPartida, aoTerminar, maxSalas });
   wss.on('connection', (ws, req) => {
