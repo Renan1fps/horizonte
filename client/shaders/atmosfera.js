@@ -97,7 +97,8 @@ vec3 comNeblina(vec3 cor, vec3 pos) {
   float densa = mix(1. + mancha * .7, .5, smoothstep(1., 24., acima));
   densa *= 1. + .25 * smoothstep(16., 62., cameraPosition.y - pos.y); // do mirante, o vale some na neblina
   float x = d * uDensidade * densa;
-  return mix(cor, corDoAr(v / max(d, 1e-3)), 1. - exp(-x * x));
+  // Do mirante, o ar é limpo por perto e só fecha ao longe, no mesmo lugar de antes.
+  return mix(cor, corDoAr(v / max(d, 1e-3)), 1. - exp(-x * x * mix(1., min(x * x / 3., 1.), uMirante)));
 }
 `;
 

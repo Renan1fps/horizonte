@@ -1,10 +1,10 @@
-// Texturas desenhadas pelo próprio jogo ao abrir. Nada é baixado.
+// Texturas desenhadas pelo próprio jogo ao abrir. As fotos de casca, chão e folhas vêm de imagens.js.
 import {
   DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RepeatWrapping, SRGBColorSpace,
 } from 'three';
 import { gerador } from '../../shared/terreno.js';
 
-function texturaDe(dados, lado, { repetir = false, cor = false } = {}) {
+export function texturaDe(dados, lado, { repetir = false, cor = false } = {}) {
   const textura = new DataTexture(dados, lado, lado, RGBAFormat);
   textura.magFilter = LinearFilter;
   textura.minFilter = LinearMipmapLinearFilter;
@@ -78,50 +78,6 @@ export function texturaDeRuido(lado = 256) {
  * Casca em placas compridas, sem emenda: R altura, G cor de cada placa, B fibra, A quanto é fenda.
  * Cada placa é a região mais perto de um ponto sorteado, com a distância esticada na vertical.
  */
-export function texturaDeCasca(lado = 512) {
-  const sorteio = gerador(37);
-  const [NX, NY] = [13, 4];
-  const pontos = Array.from({ length: NX * NY }, (_, i) => ({
-    x: ((i % NX) + 0.15 + sorteio() * 0.7) / NX, y: (Math.floor(i / NX) + ((i % NX) % 2) * 0.5 + 0.1 + sorteio() * 0.8) / NY, tom: sorteio(),
-  }));
-  const onda = [1, 2, 3, 5].map((f) => ({ f, a: sorteio() * 6.28, b: sorteio() * 6.28 }));
-  const fibras = Float32Array.from({ length: 128 * 32 }, sorteio);
-  const fibra = (u, v) => {
-    const [x, y] = [u * 128, v * 32];
-    const [x0, y0] = [Math.floor(x), Math.floor(y)];
-    const em = (i, j) => fibras[((y0 + j) % 32) * 128 + ((x0 + i) % 128)];
-    const [fx, fy] = [x - x0, y - y0];
-    return (em(0, 0) * (1 - fx) + em(1, 0) * fx) * (1 - fy) + (em(0, 1) * (1 - fx) + em(1, 1) * fx) * fy;
-  };
-  const perto = (d) => d - Math.round(d);
-  const dados = new Uint8Array(lado * lado * 4);
-  for (let j = 0; j < lado; j++) {
-    for (let i = 0; i < lado; i++) {
-      let [u, v] = [i / lado, j / lado];
-      const fio = fibra(u, v);
-      for (const { f, a, b } of onda) {
-        u += (0.018 / f) * Math.sin(6.2832 * f * 2 * (j / lado) + a);
-        v += (0.02 / f) * Math.sin(6.2832 * f * (i / lado) + b);
-      }
-      u += (fio - 0.5) * 0.02;
-      let [d1, d2, tom] = [9, 9, 0];
-      for (const p of pontos) {
-        const d = Math.hypot(perto(u - p.x) * NX, perto(v - p.y) * NY * 0.62);
-        if (d < d1) [d2, d1, tom] = [d1, d, p.tom];
-        else if (d < d2) d2 = d;
-      }
-      const dentro = Math.min(1, (d2 - d1) / 0.4); // 0 na fenda, 1 no meio da placa
-      const placa = dentro * dentro * (3 - 2 * dentro);
-      const n = (j * lado + i) * 4;
-      dados[n] = 255 * Math.min(1, placa * (0.68 + tom * 0.2) + fio * 0.14 * placa);
-      dados[n + 1] = 255 * tom;
-      dados[n + 2] = 255 * fio;
-      dados[n + 3] = 255 * (1 - placa);
-    }
-  }
-  return texturaDe(dados, lado, { repetir: true });
-}
-
 function folha(ctx, x, y, tamanho, angulo, cor, largura = 0.32) {
   ctx.save();
   ctx.translate(x, y);
@@ -141,65 +97,90 @@ function folha(ctx, x, y, tamanho, angulo, cor, largura = 0.32) {
   ctx.restore();
 }
 
-/** Chão de folhas caídas, sem emenda. O canal A guarda o relevo. */
-export function texturaDeFolhas(lado = 1024) {
-  const sorteio = gerador(23);
+/**
+ * Um galho com ramos finos e folhas de verdade, com céu entre elas: as de trás escuras, as da frente claras.
+ * `jeito` guarda, no mesmo desenho, para onde cada folha está virada (RGB, de -1 a 1 no mundo).
+ * @param {HTMLCanvasElement} fotos  grade de 3 por 3 folhas recortadas, com o cabo para baixo
+ */
+export function texturasDoRamo(fotos, lado = 1024) {
+  const sorteio = gerador(31);
   const ctx = telaDe(lado);
-  ctx.fillStyle = '#3a2a1b';
-  ctx.fillRect(0, 0, lado, lado);
-  const total = 9000;
-  for (let n = 0; n < total; n++) {
-    const camada = n / total;
-    const luz = 24 + camada * 18 + sorteio() ** 2 * 26;
-    const matiz = 22 + sorteio() * 22;
-    const cor = `hsl(${matiz} ${26 + sorteio() * 30}% ${luz}%)`;
-    const [x, y] = [sorteio() * lado, sorteio() * lado];
-    const tamanho = 12 + sorteio() * 20;
-    const angulo = sorteio() * Math.PI * 2;
-    // As que cruzam a borda são repetidas do outro lado.
-    for (const dx of [-lado, 0, lado]) {
-      for (const dy of [-lado, 0, lado]) {
-        if (x + dx < -50 || x + dx > lado + 50 || y + dy < -50 || y + dy > lado + 50) continue;
-        folha(ctx, x + dx + 2, y + dy + 3, tamanho, angulo, 'rgba(10,6,3,0.3)');
-        folha(ctx, x + dx, y + dy, tamanho, angulo, cor);
+  const jeito = telaDe(lado);
+  const LADO = Math.floor(fotos.width / 3) || 1;
+  // Cada folha em quatro tons, e o contorno dela para pintar o jeito.
+  const pintar = (n, cor, modo) => {
+    const c = telaDe(LADO);
+    const recorta = () => c.drawImage(fotos, (n % 3) * LADO, Math.floor(n / 3) * LADO, LADO, LADO, 0, 0, LADO, LADO);
+    recorta();
+    c.globalCompositeOperation = modo;
+    c.fillStyle = cor;
+    c.fillRect(0, 0, LADO, LADO);
+    c.globalCompositeOperation = 'destination-in';
+    recorta();
+    return c.canvas;
+  };
+  const TONS = ['#7c8a5c', '#a9b47c', '#d6d9a2', '#fffde0'];
+  const folhas = Array.from({ length: 9 }, (_, n) => TONS.map((tom) => pintar(n, tom, 'multiply')));
+  const viradas = Array.from({ length: 24 }, (_, i) => {
+    const v = [0, 0, 0].map(() => Math.round(127.5 + (sorteio() * 2 - 1) * 115));
+    return pintar(i % 9, `rgb(${v})`, 'source-in');
+  });
+  const por = (x, y, tamanho, angulo, tom) => {
+    const n = Math.floor(sorteio() * 9);
+    const estreita = 0.55 + sorteio() * 0.45; // vista de lado, a folha é mais fina
+    const iguais = viradas.filter((_, i) => i % 9 === n);
+    for (const [c, foto] of [[ctx, folhas[n][tom]], [jeito, iguais[Math.floor(sorteio() * iguais.length)]]]) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(angulo + Math.PI / 2);
+      c.scale(estreita, 1);
+      c.drawImage(foto, -tamanho / 2, -tamanho * 0.95, tamanho, tamanho);
+      c.restore();
+    }
+  };
+
+  const ramos = [];
+  const crescer = (x, y, angulo, comprimento, grosso, nivel) => {
+    const pontos = [[x, y, angulo]];
+    const passos = 7;
+    for (let i = 0; i < passos; i++) {
+      angulo += (sorteio() - 0.5) * 0.36;
+      x += (Math.cos(angulo) * comprimento) / passos;
+      y += (Math.sin(angulo) * comprimento) / passos;
+      pontos.push([x, y, angulo]);
+      if (nivel < 1 && i > 0) {
+        const s = i % 2 ? 1 : -1;
+        crescer(x, y, angulo + s * (0.6 + sorteio() * 0.5), comprimento * (0.62 - i * 0.04) * (0.8 + sorteio() * 0.4), grosso * 0.55, nivel + 1);
+      }
+    }
+    ramos.push({ pontos, grosso });
+  };
+  for (let i = 0; i < 5; i++) crescer(lado / 2, lado / 2, i * 1.257 + sorteio() * 0.7, lado * 0.42, 7, 0);
+  const dentro = (v) => Math.max(lado * 0.07, Math.min(lado * 0.93, v));
+  for (let camada = 0; camada < 4; camada++) {
+    if (camada === 1) {
+      ctx.strokeStyle = '#4a3d2c';
+      ctx.lineCap = 'round';
+      for (const { pontos, grosso } of ramos) {
+        ctx.lineWidth = grosso;
+        ctx.beginPath();
+        pontos.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
+      }
+    }
+    for (const { pontos } of ramos) {
+      for (const [x, y, angulo] of pontos) {
+        if (sorteio() < 0.66) continue;
+        const s = sorteio() < 0.5 ? 1 : -1;
+        por(dentro(x), dentro(y), lado * (0.046 + sorteio() * 0.026), angulo + s * (0.35 + sorteio() * 0.8), camada);
       }
     }
   }
-  const { data } = ctx.getImageData(0, 0, lado, lado);
-  for (let i = 0; i < data.length; i += 4) data[i + 3] = (data[i] + data[i + 1] + data[i + 2]) / 3;
-  return texturaDe(new Uint8Array(data.buffer), lado, { repetir: true, cor: true });
-}
-
-/** Uma massa de folhas de contorno irregular: as de trás escuras, as da frente claras, sem centro à vista. */
-export function texturaDeRamo(lado = 512) {
-  const sorteio = gerador(31);
-  const ctx = telaDe(lado);
-  const tufos = Array.from({ length: 9 }, (_, i) => {
-    const a = i * 2.4 + sorteio();
-    const longe = lado * (i === 0 ? 0 : 0.12 + sorteio() * 0.16);
-    return { x: lado / 2 + Math.cos(a) * longe, y: lado / 2 + Math.sin(a) * longe * 0.85, r: lado * (0.09 + sorteio() * 0.085), cai: sorteio() * 6.28 };
-  });
-  ctx.strokeStyle = '#3a3022';
-  ctx.lineWidth = 2.5;
-  for (const [i, t] of tufos.entries()) {
-    const de = tufos[Math.floor(i / 2)];
-    ctx.beginPath();
-    ctx.moveTo(de.x, de.y);
-    ctx.quadraticCurveTo((de.x + t.x) / 2 + (sorteio() - 0.5) * 50, (de.y + t.y) / 2 + (sorteio() - 0.5) * 50, t.x, t.y);
-    ctx.stroke();
-  }
-  const FOLHAS = 620;
-  for (let n = 0; n < FOLHAS; n++) {
-    const frente = n / FOLHAS;
-    const t = tufos[Math.floor(sorteio() * tufos.length)];
-    const a = sorteio() * Math.PI * 2;
-    const r = t.r * Math.sqrt(sorteio()) * (1.25 - frente * 0.35);
-    const [x, y] = [t.x + Math.cos(a) * r, t.y + Math.sin(a) * r];
-    const luz = 24 + frente * 34 + sorteio() * 14 - ((y - lado / 2) / lado) * 16;
-    // Cada tufo tem o seu caimento; as folhas variam em volta dele.
-    folha(ctx, x, y, 17 + sorteio() * 15, t.cai + (sorteio() - 0.5) * 2.6, `hsl(${78 + sorteio() * 26} ${22 + sorteio() * 16}% ${luz}%)`, 0.3);
-  }
-  return recorte(ctx, lado);
+  const { data } = jeito.getImageData(0, 0, lado, lado);
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] < 128) data[i] = data[i + 1] = data[i + 2] = 128;
+  const virada = texturaDe(new Uint8Array(data.buffer), lado);
+  virada.flipY = true;
+  return { cor: recorte(ctx, lado), jeito: virada };
 }
 
 /** Uma fronde de samambaia, da base (embaixo) à ponta. */
@@ -275,13 +256,6 @@ export function mapaDeRelevo(alturas, lado, { forca, rugosidade, fresta = 6 }) {
     }
   }
   return texturaDe(dados, lado, { repetir: true });
-}
-
-/** O relevo de uma textura já desenhada, lido de um dos canais dela. */
-export function relevoDaTextura(textura, canal, opcoes) {
-  const { data, width: lado } = textura.image;
-  const alturas = Float32Array.from({ length: lado * lado }, (_, i) => data[i * 4 + canal] / 255);
-  return mapaDeRelevo(alturas, lado, opcoes);
 }
 
 /**

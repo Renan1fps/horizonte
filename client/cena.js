@@ -17,8 +17,8 @@ import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/
 import { CASCA, CASCA_DO_GALHO, CHAO, PEDRA } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
 import {
-  relevoDaTextura, texturaDeCapim, texturaDeCasca, texturaDeFolhas, texturaDeRamo, texturaDeRuido,
-  texturaDeSamambaia, texturasDeRocha,
+  texturaDeCapim, texturaDeRuido,
+  texturaDeSamambaia, texturasDoRamo, texturasDeRocha,
 } from './shaders/texturas.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -384,7 +384,7 @@ function plantar() {
     if (!livre(x, z, crista > 0.5 ? 0.15 : 0.5)) continue;
     const s = 0.2 + sorteio() ** 1.6 * 0.5;
     const cores = crista > sorteio()
-      ? [0.095 + sorteio() * 0.05, 0.3, 0.22 + sorteio() * 0.2]
+      ? [0.115 + sorteio() * 0.095, 0.32, 0.2 + sorteio() * 0.2]
       : [0.17 + sorteio() * 0.05, 0.38, 0.26 + sorteio() * 0.12];
     lista.capim.push(pecas(x, alturaVisual(x, z) - 0.03, z, s * 1.25, s, s * 1.25, cores, 0.25));
   }
@@ -444,13 +444,17 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
 }
 
 // Por dentro e por baixo, a copa recebe pouco céu; e cada ramo tem a inclinação dele.
-const DENTRO_DA_COPA = 'gFresta = mix(.22, 1., smoothstep(.05, .27, length((vLocal - vec3(0., .74, 0.)) * vec3(1., 1.15, 1.))));';
-const CADA_RAMO = 'vec3 ramo = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal + ramo * .55);';
+const DENTRO_DA_COPA = 'gFresta = mix(.34, 1., smoothstep(.05, .27, length((vLocal - vec3(0., .74, 0.)) * vec3(1., 1.15, 1.))));';
+const CADA_RAMO = `
+  vec3 ramo = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  vec3 virada = texture2D(uJeito, vMapUv).rgb * 2. - 1.; // cada folha pega a luz do seu jeito
+  normal = normalize(normal + ramo * .4 + (viewMatrix * vec4(virada, 0.)).xyz * .75);`;
 
-function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda }) {
+function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda, jeito }) {
   return criarMaterial(
     { map, alphaTest, side: DoubleSide },
     { nome, vento, inclina, folhagem: atravessa, soNaBorda,
+      ...(jeito && { funcoes: 'uniform sampler2D uJeito;', uniforms: { uJeito: { value: jeito } } }),
       cor: `gRugoso = .6; ${soNaBorda ? DENTRO_DA_COPA : ''}
         ${GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2))}`,
       normal: soNaBorda ? CADA_RAMO : '' },
@@ -458,13 +462,12 @@ function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volum
 }
 
 /** @returns {{malhas:{malha:InstancedMesh, alcance:number}[], capim:object[]}} alcance em vezes a vista da neblina */
-function montarFloresta(scene, texturas) {
+function montarFloresta(scene, texturas, imagens) {
   const lista = plantar();
   const malhas = [];
   const por = (...dados) => malhas.push(...espalharPecas(scene, ...dados));
-  const tronco = texturaDeCasca();
-  const uCasca = { value: tronco };
-  const uCascaRelevo = { value: relevoDaTextura(tronco, 0, { forca: 30, rugosidade: (h) => 0.95 - 0.2 * h, fresta: 2 }) };
+  const uCasca = { value: imagens.casca.cor };
+  const uCascaRelevo = { value: imagens.casca.relevo };
   // Tronco, galhos e folhas têm a mesma altura e a mesma curva: entortam juntos.
   const arvoreInclina = { forca: 0.11, altura: 'max(position.y, 0.) * max(position.y, 0.)' };
   const baixoInclina = { forca: 0.75, altura: 'position.y * position.y' };
@@ -473,12 +476,12 @@ function montarFloresta(scene, texturas) {
   const pedra = criarMaterial({}, { ...PEDRA, uniforms: texturas });
   const ventoDaCopa = { forca: 0.0035, altura: 'max(position.y - .3, 0.) * 2.' };
   const ventoBaixo = { forca: 0.045, altura: 'position.y * position.y' };
-  const ramo = texturaDeRamo();
+  const { cor: ramo, jeito } = texturasDoRamo(imagens.ramo);
   const samambaia = texturaDeSamambaia();
 
   por(lista.troncos, geometriaDoTronco(), casca);
-  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, atravessa: 1.5, lado: 512, volume: 0.28, soNaBorda: true });
-  const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.4);
+  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, atravessa: 3.6, lado: 1024, volume: 0.12, soNaBorda: true, jeito });
+  const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.55);
   lista.copas.forEach((pecas, i) => {
     const { galhos, folhas } = geometriasDaCopa(100 + i);
     por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, cascaDoGalho);
@@ -544,8 +547,8 @@ function balancoLigado() {
   }
 }
 
-/** @param {{renderer: import('three').WebGLRenderer}} opcoes */
-export function criarCena({ renderer }) {
+/** @param {{renderer: import('three').WebGLRenderer, imagens: object}} opcoes  imagens: de carregarImagens() */
+export function criarCena({ renderer, imagens }) {
   const scene = new Scene();
   const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 4500);
   camera.position.set(centroDaTrilha(50), altura(50) + 1.65, 50);
@@ -557,10 +560,9 @@ export function criarCena({ renderer }) {
 
   AR.uRuido.value = texturaDeRuido();
   const rocha = texturasDeRocha();
-  const folhas = texturaDeFolhas();
   const texturas = {
-    uRocha: { value: rocha.cor }, uRochaRelevo: { value: rocha.relevo }, uFolhas: { value: folhas },
-    uFolhasRelevo: { value: relevoDaTextura(folhas, 3, { forca: 9, rugosidade: (h) => 0.95 - 0.2 * h, fresta: 1.2 }) },
+    uRocha: { value: rocha.cor }, uRochaRelevo: { value: rocha.relevo }, uFolhas: { value: imagens.folhas.cor },
+    uFolhasRelevo: { value: imagens.folhas.relevo }, uTerra: { value: imagens.terra.cor }, uTerraRelevo: { value: imagens.terra.relevo },
   };
   const ceu = criarCeu({ scene, texturas });
 
@@ -570,7 +572,7 @@ export function criarCena({ renderer }) {
   );
   chao.receiveShadow = true;
   scene.add(chao);
-  const { malhas, capim } = montarFloresta(scene, texturas);
+  const { malhas, capim } = montarFloresta(scene, texturas, imagens);
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
   const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), texturas, alturaEm: alturaVisual });

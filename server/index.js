@@ -1,7 +1,7 @@
 // HTTP que entrega dist/, WebSocket em /ws e o ciclo de 20 Hz. Nunca registra IP, nome ou token.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { CONFIG } from '../shared/config.js';
@@ -26,6 +26,7 @@ const TIPOS = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.webp': 'image/webp',
 };
 
 async function entregarArquivo(req, res) {
@@ -34,7 +35,11 @@ async function entregarArquivo(req, res) {
     const arquivo = resolve(DIST, `.${caminho === '/' ? '/index.html' : caminho}`);
     if (!arquivo.startsWith(DIST + sep)) throw new Error('fora de dist');
     const conteudo = await readFile(arquivo);
-    res.writeHead(200, { 'content-type': TIPOS[extname(arquivo)] ?? 'application/octet-stream' });
+    res.writeHead(200, {
+      'content-type': TIPOS[extname(arquivo)] ?? 'application/octet-stream',
+      // O nome do que está em assets/ muda junto com o conteúdo: quem já baixou não baixa de novo.
+      ...(arquivo.startsWith(join(DIST, 'assets') + sep) && { 'cache-control': 'public, max-age=31536000, immutable' }),
+    });
     res.end(conteudo);
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });

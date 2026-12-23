@@ -119,12 +119,25 @@ export const MONTANHAS = {
     vec4 a = texture2D(uRuido, vMundo.xz * .0011), b = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .0035);
     Rocha larga = rochaEm(vMundo, n, .0024), fina = rochaEm(vMundo, n, .011);
     gVariacao = larga.variacao * .5 + fina.variacao * .25;
+    // Sulcos que descem a encosta: a água e a neve correm por eles.
+    vec2 deLado = abs(n.x) > abs(n.z) ? vMundo.zy : vMundo.xy;
+    vec2 desce = vec2(deLado.x * .0042 + (a.g - .5) * .9, deLado.y * .0011);
+    float sulco = texture2D(uRuido, desce).a * .65 + texture2D(uRuido, desce * 2.7 + .3).a * .35;
+    float aoLado = texture2D(uRuido, desce + vec2(.012, 0.)).a * .65 + texture2D(uRuido, desce * 2.7 + .3 + vec2(.0324, 0.)).a * .35;
+    vec3 paraOLado = abs(n.x) > abs(n.z) ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+    float empinado = 1. - smoothstep(.6, .92, n.y);
+    gVariacao += paraOLado * (aoLado - sulco) * 7. * empinado;
     n = normalize(n - (gVariacao - n * dot(gVariacao, n)) * .3); // a neve assenta nos degraus, não na forma lisa
-    gFresta = larga.fresta * mix(1., fina.fresta, .7);
-    vec3 rocha = mix(vec3(.085, .09, .1), vec3(.21, .205, .2), larga.cor.r * .6 + b.a * .4) * mix(.75, 1.15, fina.cor.r);
-    float mato = smoothstep(.62, .85, n.y + (a.a - .5) * .5) * (1. - smoothstep(120., 330., vMundo.y));
-    rocha = mix(rocha, vec3(.035, .05, .03), mato);
-    float neve = smoothstep(330., 520., vMundo.y + (b.a - .5) * 260.) * smoothstep(.38, .62, n.y + (b.g - .5) * .35);
+    gFresta = larga.fresta * mix(1., fina.fresta, .7) * mix(1., .55 + .9 * smoothstep(.3, .6, sulco), empinado);
+    vec3 rocha = mix(vec3(.085, .09, .1), vec3(.21, .205, .2), larga.cor.r * .6 + b.a * .4) * mix(.75, 1.15, fina.cor.r) * .85;
+    // Camadas de pedra, deitadas e um pouco tortas, que só aparecem na parede.
+    float camada = texture2D(uRuido, vec2(vMundo.y * .0085 + a.r * 1.3 + (vMundo.x - vMundo.z) * .0004, .37)).r;
+    rocha *= mix(1., mix(.62, 1.4, smoothstep(.36, .62, camada)), empinado);
+    rocha = mix(rocha, rocha * vec3(1.22, 1., .8), smoothstep(.45, .65, a.b) * .7);
+    // A mata sobe do pé da serra e se desfaz em pontas pelos sulcos.
+    float mato = smoothstep(.42, .66, n.y + (a.a - .5) * .5) * (1. - smoothstep(130., 300., vMundo.y + (sulco - .5) * 420.));
+    rocha = mix(rocha, vec3(.03, .046, .026) * (.6 + .9 * fina.cor.r), mato);
+    float neve = smoothstep(300., 520., vMundo.y + (b.a - .5) * 260.) * smoothstep(.42, .6, n.y + (b.g - .5) * .3 + (.5 - sulco) * 1.1 * empinado);
     diffuseColor.rgb = mix(rocha, vec3(.62, .66, .72), neve);
     gVariacao *= 1. - .6 * neve;
     gRugoso = mix(.92, .6, neve);
@@ -145,7 +158,7 @@ export const NA_SERRA = {
       vec3 dir = normalize(vMundo - cameraPosition);
       float contra = pow(max(dot(dir, uParaLuz), 0.), 12.);
       vec3 longe = mix(corDoAr(dir), uFrio * 1.35, .6 * (1. - contra));
-      vec3 c = mix(gl_FragColor.rgb * .8, longe, .42 + .42 * smoothstep(1500., 3900., distance(vMundo, cameraPosition)));
+      vec3 c = mix(gl_FragColor.rgb * .85, longe, .16 + .5 * smoothstep(1400., 4000., distance(vMundo, cameraPosition)));
       float giro = atan(dir.x, dir.z);
       vec2 p = vec2(giro * .55 + uNuvens * .0004, dir.y * 1.9);
       // Nuvens baixas em bancos: fundo reto e escuro, topo redondo e claro.
@@ -156,7 +169,7 @@ export const NA_SERRA = {
       float nuvem = smoothstep(.46, .6, n) * faixa;
       float topo = clamp(.45 + (n - acima) * 5., 0., 1.);
       vec3 clara = mix(uFrio * 1.1, uFrio * 1.45 + uNeblina * .5 + uEspalha * (.1 + .6 * contra), topo);
-      c = mix(c, clara, nuvem * .8);
+      c = mix(c, clara, nuvem * .6);
       c = mix(c, corDoAr(dir), 1. - smoothstep(-.06, .075, dir.y));
       c += claraoDoAlto(dir) * .75;
       gl_FragColor = vec4(c, uSerra);

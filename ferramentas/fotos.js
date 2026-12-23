@@ -30,6 +30,7 @@ const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 const PAGINA = /* js */ `
 import { WebGLRenderer } from 'three';
 import { criarCena } from '/client/cena.js';
+import { carregarImagens } from '/client/imagens.js';
 import { criarEntidades } from '/client/entidades.js';
 import { criarHud } from '/client/hud.js';
 import { criarRitmo } from '/client/ritmo.js';
@@ -39,7 +40,7 @@ import { altura, centroDaTrilha } from '/shared/terreno.js';
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 document.querySelector('#cena').append(renderer.domElement);
-const cena = criarCena({ renderer });
+const cena = criarCena({ renderer, imagens: await carregarImagens() });
 const { scene, camera } = cena;
 const hud = criarHud({ raiz: document.querySelector('#hud') });
 camera.aspect = innerWidth / innerHeight;
@@ -291,7 +292,7 @@ async function compilar() {
       },
       load: (id) => (id === `\0${ENTRADA}` ? PAGINA : null),
     }],
-    build: { write: false, rollupOptions: { input: ENTRADA, output: { entryFileNames: 'fotos.js', assetFileNames: 'fotos.[ext]' } } },
+    build: { write: false, rollupOptions: { input: ENTRADA, output: { entryFileNames: 'fotos.js', assetFileNames: ({ names }) => (names[0]?.endsWith('.css') ? 'fotos.css' : '[name].[ext]') } } },
   });
   const arquivos = new Map((Array.isArray(saida) ? saida[0] : saida).output.map((o) => [`/${o.fileName}`, o.code ?? o.source]));
   arquivos.set('/', HTML);
@@ -299,7 +300,7 @@ async function compilar() {
 }
 
 function servir(arquivos) {
-  const tipos = { js: 'text/javascript', css: 'text/css' };
+  const tipos = { js: 'text/javascript', css: 'text/css', webp: 'image/webp' };
   const servidor = createServer((req, res) => {
     const corpo = arquivos.get(req.url);
     res.writeHead(corpo === undefined ? 404 : 200, { 'content-type': `${tipos[req.url.split('.').pop()] ?? 'text/html'}; charset=utf-8` });

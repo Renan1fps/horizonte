@@ -36,7 +36,18 @@ export const CHAO = {
     ${GLSL_RELEVO}
     ${GLSL_INCLINACAO}
     ${GLSL_ROCHA}
-    uniform sampler2D uFolhas, uFolhasRelevo;
+    uniform sampler2D uFolhas, uFolhasRelevo, uTerra, uTerraRelevo;
+    struct Forro { vec4 cor; vec2 inclina; float rugoso; float luz; };
+    // A foto muda de lugar em manchas, e a troca segue a altura: a repetição não aparece nem na emenda.
+    Forro forroEm(sampler2D cor, sampler2D relevo, vec2 uv, float mancha) {
+      float k = mancha * 9., n = floor(k), f = fract(k);
+      vec2 a = uv + sin(vec2(3., 7.) * n) * 3.7, b = uv + sin(vec2(3., 7.) * (n + 1.)) * 3.7;
+      vec2 dx = dFdx(uv), dy = dFdy(uv);
+      vec4 ca = textureGrad(cor, a, dx, dy), cb = textureGrad(cor, b, dx, dy);
+      float t = smoothstep(.3, .7, f + (cb.a - ca.a) * .35);
+      vec4 r = mix(textureGrad(relevo, a, dx, dy), textureGrad(relevo, b, dx, dy), t);
+      return Forro(mix(ca, cb, t), inclinacao(r), r.b, r.a);
+    }
     float gMolhado;
     vec3 gVariacao;
     float cascalhoEm(vec2 p) {
@@ -48,27 +59,33 @@ export const CHAO = {
     vec2 p = vMundo.xz;
     float crista = naCrista(p.y), fundo = noFundo(p.y);
     vec4 r1 = texture2D(uRuido, p * .017), r2 = texture2D(uRuido, p * .093 + .37);
-    // Duas camadas de folhas, uma girada, trocam de lugar em manchas: a repetição some.
-    const mat2 GIRA = mat2(.8, -.6, .6, .8);
-    vec2 pA = p * .31, pB = GIRA * p * .19 + .4;
-    float troca = smoothstep(.42, .58, r2.r);
-    vec4 folhas = mix(texture2D(uFolhas, pA), texture2D(uFolhas, pB), troca);
-    vec4 mA = texture2D(uFolhasRelevo, pA), mB = texture2D(uFolhasRelevo, pB);
-    vec4 forro = mix(mA, mB, troca);
-    vec2 inclinaFolhas = mix(inclinacao(mA), inclinacao(mB) * GIRA, troca);
+    float mancha = texture2D(uRuido, p * .021 + .61).r;
+    Forro doLitter = forroEm(uFolhas, uFolhasRelevo, p * .42, mancha);
+    Forro daTerra = forroEm(uTerra, uTerraRelevo, p * .45 + .3, mancha);
+    vec4 folhas = doLitter.cor;
+    folhas.rgb = mix(vec3(dot(folhas.rgb, vec3(.3, .6, .1))) * vec3(1.12, .98, .8), folhas.rgb, .62); // folha velha, sem o vermelho vivo
     float deitado = normalize(vNormalMundo).y;
     float parede = 1. - smoothstep(.62, .84, deitado + (r2.a - .5) * .25);
     float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);
 
-    vec3 terra = mix(vec3(.10, .066, .04), vec3(.17, .115, .07), r2.g);
-    vec3 mata = folhas.rgb * mix(vec3(.62, .52, .42), vec3(1.05, .8, .55), r1.g);
+    vec3 terra = mix(vec3(.10, .066, .04), vec3(.17, .115, .07), r2.g) * (.45 + 1.1 * daTerra.cor.a);
+    // Folhas em montes, com terra, galhinhos e mato baixo aparecendo entre eles.
+    float monte = smoothstep(.33, .52, r2.r * .5 + r1.g * .5 + (folhas.a - daTerra.cor.a) * .16) * (1. - trilha * .5);
+    vec3 mata = mix(daTerra.cor.rgb * vec3(1.05, .92, .75), folhas.rgb * mix(vec3(.95, .74, .55), vec3(1.35, .98, .66), r1.g), monte);
+    // No mirante a foto do mato seco domina, com folhas só onde o vento junta.
+    monte *= 1. - .55 * crista;
+    folhas.a = mix(daTerra.cor.a, folhas.a, monte);
+    vec4 forro = vec4(0., 0., mix(daTerra.rugoso, doLitter.rugoso, monte), mix(daTerra.luz, doLitter.luz, monte));
+    vec2 inclinaFolhas = mix(daTerra.inclina, doLitter.inclina, monte);
     float musgo = smoothstep(.5, .66, r1.a * .55 + r2.a * .45) * (1. - trilha);
-    mata = mix(mata, vec3(.055, .085, .02) * (.6 + folhas.a * 1.6), musgo * .85);
-    mata = mix(mata, terra * (.55 + folhas.a * .9), trilha * .7);
+    mata = mix(mata, vec3(.055, .085, .02) * (.4 + folhas.a * 1.8), musgo * .7);
+    mata = mix(mata, terra * 1.25, trilha * .35) * mix(vec3(1.), vec3(2., 1.75, 1.45), 1. - musgo * .6) * (.45 + 1.05 * folhas.a) * (1. - .25 * trilha);
 
     float palha = texture2D(uRuido, p * vec2(1.7, .5)).b * .6 + texture2D(uRuido, p.yx * vec2(1.3, .6)).b * .4;
     vec3 seco = mix(vec3(.12, .085, .042), vec3(.235, .18, .09), r2.a) * (.25 + palha * .6 + folhas.a * 1.3);
-    seco = mix(seco, vec3(.085, .09, .032) * (.5 + folhas.a * 1.2), smoothstep(.45, .62, r1.a) * .8);
+    seco = mix(seco, mix(daTerra.cor.rgb * vec3(1.5, 1.3, .95), folhas.rgb * vec3(1.35, 1.05, .75), monte), .65);
+    float verde = smoothstep(.38, .56, r1.a * .6 + r2.a * .4 + (daTerra.cor.a - .5) * .12);
+    seco = mix(seco, vec3(.075, .105, .026) * (.3 + daTerra.cor.a * 1.7), verde * .8);
     seco = mix(seco, terra * 1.15 * (.45 + r2.b * .5 + folhas.a * .7), trilha * .8);
 
     float poca = smoothstep(.4, .52, r1.a * .6 + r2.r * .4 + trilha * .05);
@@ -86,7 +103,7 @@ export const CHAO = {
     gMolhado = fundo * mix(.09, 1., poca) * smoothstep(.9, .985, deitado);
     vec4 pedrinha = texture2D(uRochaRelevo, p * .83);
     vec2 inclinaChao = inclinaFolhas * mix(mix(.62, .4, crista), .12, fundo) * (1. - trilha * .35)
-      + inclinacao(pedrinha) * mix(mix(.06, .16, crista) + trilha * .2, .4, fundo);
+      + inclinacao(pedrinha) * mix(mix(.06, .16 * (1. - .85 * verde), crista) + trilha * .2 * (1. - verde * crista), .4, fundo);
     vec3 forrado = vec3(inclinaChao.x, 0., inclinaChao.y) * (1. - fundo * poca);
     gVariacao = mix(forrado, (larga.variacao * .6 + fina.variacao * .25) * (1. - .3 * fundo), parede);
     // Folha seca é fosca, com um brilho de cera nas de cima; a terra batida é a mais fosca de todas.
@@ -154,7 +171,7 @@ const casca = (nome, vertice) => ({
     float gFundo, gMusgo;
     vec3 comPlacas(vec3 pos, vec3 n, float quanto) {
       vec2 dx = dFdx(vCasca), dy = dFdy(vCasca);
-      vec2 sobe = inclinacao(texture2D(uCascaRelevo, vCasca)) + inclinacao(texture2D(uCascaRelevo, vCasca * vec2(3., 2.) + .37)) * vec2(.5, .33);
+      vec2 sobe = inclinacao(texture2D(uCascaRelevo, vCasca));
       vec2 d = vec2(dot(sobe, dx), dot(sobe, dy)) * quanto;
       vec3 sx = dFdx(pos), sy = dFdy(pos);
       vec3 r1 = cross(sy, n), r2 = cross(n, sx);
@@ -164,15 +181,14 @@ const casca = (nome, vertice) => ({
   `,
   cor: /* glsl */ `
     vec3 nm = normalize(vNormalMundo);
-    vec4 k = texture2D(uCasca, vCasca), fina = texture2D(uCasca, vCasca * vec2(3., 2.) + .37);
+    vec4 k = texture2D(uCasca, vCasca);
     float crista = naCrista(vMundo.z);
     gFundo = noFundo(vMundo.z);
     float acima = vMundo.y - alturaDoVale(vMundo.z);
-    float placa = k.r;
-    vec3 c = mix(vec3(.042, .031, .023), mix(vec3(.15, .115, .085), vec3(.23, .185, .14), k.g), placa);
-    c *= .72 + .3 * fina.r + .25 * (k.b - .5);
+    float placa = k.a;
+    vec3 c = k.rgb * vec3(2.9, 2.6, 2.25) * (.3 + 1.3 * placa);
     c = mix(c, c * vec3(1.25, 1.1, .9), crista);
-    vec4 m = texture2D(uRuido, vMundo.xz * .11 + vMundo.y * .06), mf = texture2D(uRuido, vMundo.xy * .7 + vMundo.z * .7);
+    vec4 m = texture2D(uRuido, vMundo.xz * .11 + vMundo.y * .06), mf = texture2D(uRuido, vCasca * vec2(2., 4.) + .3); // presa ao tronco, para não esticar em faixas
     // O musgo pega embaixo, no lado da sombra e por cima dos galhos.
     float pega = m.a + .2 * exp(-max(acima, 0.) * .35) + .1 * nm.y + .06 * dot(nm, -uParaLuz) + (mf.g - .5) * .3 + (placa - .5) * .1;
     gMusgo = smoothstep(.56, .68, pega) * (1. - crista * .75) * (1. - gFundo);
@@ -188,13 +204,13 @@ const casca = (nome, vertice) => ({
     gFresta = rel.a;
     gEspelho = mix(.35, 1., gFundo);
   `,
-  normal: `normal = comPlacas(-vViewPosition, normal, ${nome === 'casca' ? '.5' : '.2'} * (1. - .5 * gMusgo));`,
+  normal: `normal = comPlacas(-vViewPosition, normal, ${nome === 'casca' ? '1.1' : '.25'} * (1. - .5 * gMusgo));`,
 });
 /** No tronco, a volta e a altura dependem da escala de cada árvore. */
 export const CASCA = casca('casca', /* glsl */ `
   {
     float raioDoTronco = length(instanceMatrix[0].xyz), altoDoTronco = length(instanceMatrix[1].xyz);
-    vCasca = vec2(uv.x * max(1., floor(raioDoTronco * 2.6 + .5)), uv.y * altoDoTronco * .27 + instanceMatrix[3].x);
+    vCasca = vec2(uv.x * max(1., floor(raioDoTronco * 1.7 + .5)), uv.y * altoDoTronco * .17 + instanceMatrix[3].x);
   }`);
 /** No galho, a geometria já traz a volta e o comprimento. */
 export const CASCA_DO_GALHO = casca('galho', 'vCasca = vec2(uv.x, uv.y * length(instanceMatrix[1].xyz) * .5 + instanceMatrix[3].x);');

@@ -13,6 +13,7 @@ import { criarCena } from './cena.js';
 import { criarEntidades } from './entidades.js';
 import { lerGraficos, nomeDaPlaca, salvarGraficos } from './graficos.js';
 import { criarHud } from './hud.js';
+import { carregarImagens } from './imagens.js';
 import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
 import { criarRitmo } from './ritmo.js';
@@ -34,7 +35,7 @@ const DESPEDIDA_SEG = { decolagem: 6, mare: 2, 'todos-perdidos': 4 }; // da últ
 
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 document.querySelector('#cena').append(renderer.domElement);
-const cena = criarCena({ renderer });
+const cena = criarCena({ renderer, imagens: await carregarImagens() });
 const { scene, camera } = cena;
 let graficos = lerGraficos(nomeDaPlaca(renderer.getContext()));
 cena.qualidade(graficos.nivel, graficos);
