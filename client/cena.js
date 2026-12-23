@@ -1,19 +1,560 @@
-// ESQUELETO: o cenário é da T08. Devolve uma cena vazia.
-import { PerspectiveCamera, Scene } from 'three';
+// O vale: terreno, floresta, neblina, raios de luz e pólen. O céu e a luz ficam em ceu.js.
+import {
+  ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, FogExp2,
+  IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh,
+  PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3,
+} from 'three';
+import { CONFIG } from '../shared/config.js';
+import { camadaEm } from '../shared/tempo.js';
+import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
 import { criarCeu } from './ceu.js';
+import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/atmosfera.js';
+import { CASCA, CHAO } from './shaders/chao.js';
+import { POLEN, RAIOS } from './shaders/luzes.js';
+import {
+  texturaDeCapim, texturaDeFolhas, texturaDeRamo, texturaDeRuido, texturaDeSamambaia,
+} from './shaders/texturas.js';
+
+/** @typedef {import('../shared/contratos.js').Visao} Visao */
+
+const { vale } = CONFIG;
+
+// `vista` é a distância em que a neblina cobre 95%.
+const AMBIENTES = {
+  Crista: { vista: 200, fechado: 0.12, raios: 0.35, polen: 1, claro: 1 },
+  Mata: { vista: 90, fechado: 0.72, raios: 1, polen: 1, claro: 1 },
+  Fundo: { vista: 100, fechado: 0.34, raios: 0.3, polen: 0.2, claro: 0.42 },
+};
+const densidadePara = (vista) => Math.sqrt(3) / vista;
+const TRANSICAO_SEG = 1;
+const PASTILHA = 60; // m de vale por grupo de instâncias, para só desenhar o que se vê
+const POLENS = 1400;
+const Z_DO_CHAO = [-90, 700];
+const X_DO_CHAO = 170;
+
+const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
+const suave = (a, b, v) => {
+  const t = limitar((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** Ondas somadas: um relevo que não se repete à vista e dispensa tabela. De -1 a 1. */
+function ondula(x, z) {
+  return (
+    Math.sin(x * 0.11 + z * 0.047) * 0.4 +
+    Math.sin(z * 0.083 - x * 0.061 + 1.7) * 0.35 +
+    Math.sin(x * 0.27 + z * 0.21 + 4.1) * 0.15 +
+    Math.sin(z * 0.39 - x * 0.31 + 2.3) * 0.1
+  );
+}
+
+/** Dentro do corredor é a altura das regras. Fora dele o vale sobe em paredes. */
+function alturaVisual(x, z) {
+  const base = altura(z);
+  const lado = Math.max(0, Math.abs(x) - vale.meiaLargura - 0.6);
+  const irregular = 1 + 0.45 * ondula(x * 1.3, z);
+  let sobe = (30 * (1 - Math.exp(-lado / 34)) + suave(3, 16, lado) * 4 * (1 + ondula(z, x))) * irregular;
+  sobe += suave(6, 40, lado) * 3.2 * ondula(x * 2.4, z * 2.4);
+  const fim = Math.max(0, z - vale.zMax - 3);
+  const atras = Math.max(0, -z - 3);
+  // No fim do vale a parede é baixa no meio, para o buraco negro aparecer.
+  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) + atras ** 1.15 * 0.3;
+  return base + Math.max(0, sobe) - (lado > 0 ? 0 : 0.02);
+}
+
+function geometriaDoChao() {
+  const xs = [];
+  for (let x = 0; x < X_DO_CHAO; x += x < 40 ? 1.25 : 1.25 + (x - 40) * 0.07) xs.push(x);
+  const colunas = [...xs.slice(1).reverse().map((x) => -x), ...xs];
+  const linhas = (Z_DO_CHAO[1] - Z_DO_CHAO[0]) / 2 + 1;
+  const posicoes = new Float32Array(colunas.length * linhas * 3);
+  const cores = new Float32Array(colunas.length * linhas * 3); // R: quanto é trilha
+  const indices = [];
+  for (let j = 0; j < linhas; j++) {
+    const z = Z_DO_CHAO[0] + j * 2;
+    const centro = centroDaTrilha(limitar(z, 0, 560));
+    colunas.forEach((x, i) => {
+      const n = j * colunas.length + i;
+      posicoes.set([x, alturaVisual(x, z), z], n * 3);
+      cores[n * 3] = (1 - suave(0.6, 3.4, Math.abs(x - centro))) * suave(0, 14, z) * (1 - suave(548, 560, z));
+      if (i + 1 === colunas.length || j + 1 === linhas) return;
+      indices.push(n, n + colunas.length, n + 1, n + 1, n + colunas.length, n + colunas.length + 1);
+    });
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(posicoes, 3));
+  g.setAttribute('color', new BufferAttribute(cores, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Junta triângulos soltos numa geometria. */
+function criarMalha() {
+  const p = [];
+  const n = [];
+  const uv = [];
+  const indices = [];
+  return {
+    ponto(pos, normal, u = 0, v = 0) {
+      p.push(pos.x, pos.y, pos.z);
+      n.push(normal.x, normal.y, normal.z);
+      uv.push(u, v);
+      return p.length / 3 - 1;
+    },
+    quadro(a, b, c, d) {
+      indices.push(a, b, c, c, b, d);
+    },
+    /** Tubo por uma lista de centros e raios. */
+    tubo(centros, raios, lados) {
+      const eixo = new Vector3();
+      const t = new Vector3();
+      const b = new Vector3();
+      let antes = null;
+      centros.forEach((c, i) => {
+        eixo.subVectors(centros[Math.min(i + 1, centros.length - 1)], centros[Math.max(i - 1, 0)]).normalize();
+        t.set(0, 0, 1).cross(eixo);
+        if (t.lengthSq() < 0.01) t.set(1, 0, 0);
+        t.normalize();
+        b.crossVectors(eixo, t);
+        const anel = [];
+        for (let k = 0; k <= lados; k++) {
+          const a = (k / lados) * Math.PI * 2;
+          const normal = new Vector3().addScaledVector(t, Math.cos(a)).addScaledVector(b, Math.sin(a));
+          anel.push(this.ponto(c.clone().addScaledVector(normal, raios[i]), normal));
+        }
+        if (antes) for (let k = 0; k < lados; k++) this.quadro(antes[k], antes[k + 1], anel[k], anel[k + 1]);
+        antes = anel;
+      });
+    },
+    pronta() {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(n), 3));
+      g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+      g.setIndex(indices);
+      return g;
+    },
+  };
+}
+
+/** Tronco de raio 1 na base e altura 1, com raízes que se abrem no chão. */
+function geometriaDoTronco() {
+  const alturas = [-0.05, 0, 0.012, 0.03, 0.06, 0.12, 0.25, 0.45, 0.7, 1];
+  const lados = 11;
+  const g = new BufferGeometry();
+  const p = [];
+  const indices = [];
+  for (const h of alturas) {
+    const acima = Math.max(h, 0);
+    for (let k = 0; k <= lados; k++) {
+      const a = (k / lados) * Math.PI * 2;
+      const raiz = Math.exp(-acima * 34) * (0.3 + 0.24 * Math.cos(a * 5 + 1));
+      const r = (1 - 0.78 * acima ** 0.8) * (1 + 0.05 * Math.cos(a * 3 + h * 9)) + raiz;
+      const torto = 0.35 * Math.sin(acima * 4) * acima;
+      p.push(Math.cos(a) * r + torto, h, Math.sin(a) * r);
+    }
+  }
+  for (let i = 0; i + 1 < alturas.length; i++) {
+    for (let k = 0; k < lados; k++) {
+      const n = i * (lados + 1) + k;
+      indices.push(n, n + lados + 1, n + 1, n + 1, n + lados + 1, n + lados + 2);
+    }
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Galhos e folhas de uma árvore de altura 1. `morta` só tem galhos. */
+function geometriasDaCopa(semente, morta = false) {
+  const sorteio = gerador(semente);
+  const galhos = criarMalha();
+  const folhas = criarMalha();
+  const centro = new Vector3(0, 0.78, 0);
+  const pontas = [];
+  const quantos = morta ? 9 : 13;
+  for (let i = 0; i < quantos; i++) {
+    const h = (morta ? 0.34 : 0.4) + (i / quantos) * 0.56;
+    const a = i * 2.4 + sorteio() * 0.8;
+    const alcance = (0.3 - 0.2 * (i / quantos)) * (0.75 + sorteio() * 0.5) * (morta ? 0.8 : 1);
+    const inicio = new Vector3(0, h, 0);
+    const meio = new Vector3(Math.cos(a) * alcance * 0.5, h + 0.035 + sorteio() * 0.03, Math.sin(a) * alcance * 0.5);
+    const fim = new Vector3(
+      Math.cos(a + 0.25) * alcance, h + 0.06 + sorteio() * 0.09, Math.sin(a + 0.25) * alcance,
+    );
+    const grosso = 0.011 * (1.25 - i / quantos);
+    galhos.tubo([inicio, meio, fim], [grosso, grosso * 0.65, grosso * 0.15], 4);
+    if (morta) {
+      const desvio = new Vector3(Math.cos(a - 0.9), 0.5, Math.sin(a - 0.9)).multiplyScalar(alcance * 0.4);
+      galhos.tubo([meio, meio.clone().add(desvio)], [grosso * 0.5, grosso * 0.1], 4);
+    }
+    pontas.push(fim, meio.clone().lerp(fim, 0.45));
+  }
+  pontas.push(new Vector3(0, 1, 0), new Vector3(0, 0.93, 0));
+
+  const lado = new Vector3();
+  const cima = new Vector3();
+  const giro = new Quaternion();
+  const normal = new Vector3();
+  for (const ponta of morta ? [] : pontas) {
+    for (let c = 0; c < 5; c++) {
+      const pos = ponta.clone().add(
+        new Vector3(sorteio() - 0.5, (sorteio() - 0.5) * 0.55, sorteio() - 0.5).multiplyScalar(0.13),
+      );
+      const tamanho = 0.05 + sorteio() * 0.032;
+      giro.set(sorteio() - 0.5, sorteio() - 0.5, sorteio() - 0.5, sorteio() - 0.5).normalize();
+      lado.set(tamanho, 0, 0).applyQuaternion(giro);
+      cima.set(0, tamanho, 0).applyQuaternion(giro);
+      // A normal aponta para fora da copa: ela recebe luz como um volume.
+      normal.subVectors(pos, centro).setY((pos.y - centro.y) * 1.4 + 0.05).normalize();
+      const cantos = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) =>
+        folhas.ponto(
+          pos.clone().addScaledVector(lado, u).addScaledVector(cima, v), normal, u * 0.5 + 0.5, v * 0.5 + 0.5,
+        ));
+      folhas.quadro(...cantos);
+    }
+  }
+  return { galhos: galhos.pronta(), folhas: morta ? null : folhas.pronta() };
+}
+
+/** Moita de frondes que sobem e caem, com 1 m de raio. */
+function geometriaDaSamambaia() {
+  const sorteio = gerador(5);
+  const malha = criarMalha();
+  const FRONDES = 9;
+  for (let i = 0; i < FRONDES; i++) {
+    const a = (i / FRONDES) * Math.PI * 2 + sorteio() * 0.5;
+    const fora = new Vector3(Math.cos(a), 0, Math.sin(a));
+    const lado = new Vector3(-fora.z, 0, fora.x);
+    const alcance = 0.75 + sorteio() * 0.35;
+    const sobe = 0.55 + sorteio() * 0.35;
+    let antes = null;
+    for (let s = 0; s <= 3; s++) {
+      const t = s / 3;
+      const pos = fora.clone().multiplyScalar(alcance * t ** 0.85);
+      pos.y = sobe * Math.sin(t * 2.35) * 0.95;
+      const normal = fora.clone().multiplyScalar(t * 0.7).setY(1).normalize();
+      const largura = 0.2;
+      const par = [-1, 1].map((u) =>
+        malha.ponto(pos.clone().addScaledVector(lado, largura * u), normal, u * 0.5 + 0.5, t));
+      if (antes) malha.quadro(...antes, ...par);
+      antes = par;
+    }
+  }
+  return malha.pronta();
+}
+
+/** Três planos cruzados, com 1 m de altura. */
+function geometriaDoTufo() {
+  const malha = criarMalha();
+  const cima = new Vector3(0, 1, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI;
+    const lado = new Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.6);
+    const cantos = [[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([u, v]) =>
+      malha.ponto(lado.clone().multiplyScalar(u).setY(v), cima, u * 0.5 + 0.5, v));
+    malha.quadro(...cantos);
+  }
+  return malha.pronta();
+}
+
+function geometriaDaPedra() {
+  const g = new IcosahedronGeometry(1, 2);
+  const p = g.attributes.position;
+  const v = new Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const r = 0.8 + 0.22 * Math.sin(v.x * 3.1 + v.y * 2.3) + 0.16 * Math.sin(v.z * 5.3 - v.y * 4.1 + 1)
+      + 0.05 * Math.sin(v.x * 13 + v.z * 11);
+    p.setXYZ(i, v.x * r * 1.2, v.y * r * 0.75, v.z * r);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Onde fica cada coisa. A semente é fixa: todos veem o mesmo vale. */
+function plantar() {
+  const sorteio = gerador(97);
+  const lista = { troncos: [], copas: [[], [], []], mortas: [], samambaias: [], capim: [], pedras: [] };
+  const cor = new Color();
+  const matriz = new Matrix4();
+  const giro = new Quaternion();
+  const Y = new Vector3(0, 1, 0);
+
+  const pecas = (x, y, z, sx, sy, sz, cores, inclina = 0) => {
+    giro.setFromAxisAngle(Y, sorteio() * Math.PI * 2);
+    if (inclina) {
+      giro.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (sorteio() - 0.5) * inclina));
+    }
+    matriz.compose(new Vector3(x, y, z), giro, new Vector3(sx, sy, sz));
+    return { z, matriz: matriz.clone(), cor: cores && cor.setHSL(...cores).clone() };
+  };
+
+  function arvore(x, z, raio, alto) {
+    const y = alturaVisual(x, z);
+    lista.troncos.push(pecas(x, y, z, raio, alto, raio));
+    const camada = camadaEm(z);
+    const largo = alto * (0.85 + sorteio() * 0.4) * (camada === 'Crista' ? 0.8 : 1);
+    if (camada === 'Fundo') {
+      lista.mortas.push(pecas(x, y, z, largo, alto, largo));
+      return;
+    }
+    const outono = sorteio();
+    const cores = camada === 'Crista' || outono > 0.86
+      ? [0.085 + sorteio() * 0.05, 0.5, 0.3 + sorteio() * 0.12]
+      : [0.17 + sorteio() * 0.07, 0.36, 0.25 + sorteio() * 0.1];
+    lista.copas[Math.floor(sorteio() * 3)].push(pecas(x, y, z, largo, alto, largo, cores));
+  }
+
+  for (const t of TRONCOS) arvore(t.x, t.z, t.raio, t.altura);
+
+  // Fora do corredor ninguém anda: a floresta continua pelas paredes, sem entrar nas regras.
+  const deFora = [];
+  for (let n = 0; n < 9000 && deFora.length < 620; n++) {
+    const lado = sorteio() < 0.5 ? -1 : 1;
+    const x = lado * (vale.meiaLargura + 1.5 + sorteio() ** 1.4 * 62);
+    const z = -60 + sorteio() * 690;
+    const chance = { Crista: 0.32, Mata: 1, Fundo: 0.3 }[camadaEm(z)];
+    if (sorteio() > chance || deFora.some((o) => Math.hypot(o.x - x, o.z - z) < 4.2)) continue;
+    deFora.push({ x, z });
+    arvore(x, z, 0.32 + sorteio() ** 2 * 0.8, 13 + sorteio() * 13);
+  }
+
+  const livre = (x, z, folga) =>
+    Math.abs(x - centroDaTrilha(limitar(z, 0, 560))) > folga + 1.3 &&
+    [CONFIG.nave, CONFIG.nucleo].every((l) => Math.hypot(x - l.x, z - l.z) > 6) &&
+    [CONFIG.guincho.zCima, CONFIG.guincho.zBaixo].every((gz) => Math.hypot(x - CONFIG.guincho.x, z - gz) > 3.5) &&
+    !TRONCOS.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
+  const mancha = (x, z) => 0.5 + 0.5 * ondula(x * 2.2 + 40, z * 2.2);
+
+  for (let n = 0; n < 11000; n++) {
+    const x = (sorteio() * 2 - 1) * 44;
+    const z = 92 + sorteio() * 280;
+    if (sorteio() > mancha(x, z) ** 1.6 * 1.25 * suave(92, 125, z) * (1 - suave(335, 372, z))) continue;
+    if (!livre(x, z, 0.8)) continue;
+    const s = 0.45 + sorteio() * 0.6;
+    lista.samambaias.push(pecas(x, alturaVisual(x, z) - 0.04, z, s, s, s,
+      [0.19 + sorteio() * 0.06, 0.3, 0.19 + sorteio() * 0.12], 0.3));
+  }
+
+  for (let n = 0; n < 64000; n++) {
+    const x = (sorteio() * 2 - 1) * 46;
+    const z = -30 + sorteio() ** 1.15 * 420;
+    const crista = 1 - suave(98, 135, z);
+    if (sorteio() > crista * (0.35 + mancha(z, x)) + 0.16 * (1 - suave(330, 370, z))) continue;
+    if (!livre(x, z, crista > 0.5 ? 0.15 : 0.5)) continue;
+    const s = 0.2 + sorteio() ** 1.6 * 0.5;
+    const cores = crista > sorteio()
+      ? [0.095 + sorteio() * 0.05, 0.3, 0.22 + sorteio() * 0.2]
+      : [0.17 + sorteio() * 0.05, 0.38, 0.26 + sorteio() * 0.12];
+    lista.capim.push(pecas(x, alturaVisual(x, z) - 0.03, z, s * 1.25, s, s * 1.25, cores, 0.25));
+  }
+
+  for (let n = 0; n < 420; n++) {
+    const lado = sorteio() < 0.5 ? -1 : 1;
+    const x = lado * (vale.meiaLargura + 0.9 + sorteio() ** 2 * 45);
+    const z = -40 + sorteio() * 690;
+    const s = 0.5 + sorteio() ** 3 * 3.6;
+    const px = lado * Math.max(Math.abs(x), vale.meiaLargura + 0.4 + s * 1.2);
+    lista.pedras.push(pecas(px, alturaVisual(px, z) + s * 0.1, z, s, s * (0.7 + sorteio() * 0.5), s, null, 0.8));
+  }
+  return lista;
+}
+
+/** Um InstancedMesh por trecho do vale. */
+function espalharPecas(scene, pecas, geometria, material, { sombra = null, projeta = true, alcance = 1.4 } = {}) {
+  const malhas = [];
+  const trechos = Map.groupBy(pecas, ({ z }) => Math.floor(z / PASTILHA));
+  for (const grupo of trechos.values()) {
+    const malha = new InstancedMesh(geometria, material, grupo.length);
+    grupo.forEach(({ matriz, cor }, i) => {
+      malha.setMatrixAt(i, matriz);
+      if (cor) malha.setColorAt(i, cor);
+    });
+    malha.computeBoundingSphere();
+    malha.castShadow = projeta;
+    malha.receiveShadow = true;
+    if (sombra) malha.customDepthMaterial = sombra;
+    scene.add(malha);
+    malhas.push({ malha, alcance });
+  }
+  return malhas;
+}
+
+function folhagem(nome, map, { alphaTest, vento, atravessa, lado, volume }) {
+  return criarMaterial(
+    { map, alphaTest, side: DoubleSide, alphaToCoverage: true },
+    { nome, vento, folhagem: atravessa, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
+  );
+}
+
+/** @returns {{malha:InstancedMesh, alcance:number}[]} alcance em vezes a vista da neblina */
+function montarFloresta(scene) {
+  const lista = plantar();
+  const malhas = [];
+  const por = (...dados) => malhas.push(...espalharPecas(scene, ...dados));
+  const casca = criarMaterial({}, CASCA);
+  const pedra = criarMaterial({}, {
+    ...CHAO, nome: 'pedra', uniforms: { uFolhas: { value: AR.uRuido.value } },
+    // A pedra usa a rocha das paredes, com musgo por cima.
+    cor: CHAO.cor.replace('float parede = 1. - smoothstep(.62, .84,', 'float parede = 1. - smoothstep(.8, 1.3,')
+      .replace('float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);', 'float trilha = 0.;'),
+  });
+  const ventoDaCopa = { forca: 0.0035, altura: 'max(position.y - .3, 0.) * 2.' };
+  const ventoBaixo = { forca: 0.045, altura: 'position.y * position.y' };
+  const ramo = texturaDeRamo();
+  const samambaia = texturaDeSamambaia();
+
+  por(lista.troncos, geometriaDoTronco(), casca);
+  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, atravessa: 1.5, lado: 512, volume: 0.28 });
+  const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.4);
+  lista.copas.forEach((pecas, i) => {
+    const { galhos, folhas } = geometriasDaCopa(100 + i);
+    por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, casca);
+    por(pecas, folhas, verdes, { sombra: sombraDaCopa });
+  });
+  por(lista.mortas, geometriasDaCopa(200, true).galhos, casca);
+  por(
+    lista.samambaias, geometriaDaSamambaia(),
+    folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, atravessa: 1.3, lado: 256, volume: 0.12 }),
+    { sombra: criarSombraComVento(samambaia, ventoBaixo, 0.35), alcance: 0.8 },
+  );
+  por(
+    lista.capim, geometriaDoTufo(),
+    folhagem('capim', texturaDeCapim(), { alphaTest: 0.35, vento: ventoBaixo, atravessa: 1.1, lado: 256, volume: 0.2 }),
+    { projeta: false, alcance: 0.55 },
+  );
+  por(lista.pedras, geometriaDaPedra(), pedra);
+  return malhas;
+}
+
+function montarRaios(scene) {
+  const sorteio = gerador(61);
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 2, 1, 3]);
+  const raios = [];
+  for (let z = 100; z < 390; z += 2.1) {
+    const x = centroDaTrilha(z) + (sorteio() * 2 - 1) * 20;
+    raios.push(x, z, 0.7 + sorteio() ** 2 * 2.6, sorteio());
+  }
+  g.setAttribute('raio', new InstancedBufferAttribute(new Float32Array(raios), 4));
+  const uQuanto = { value: 1 };
+  const malha = new Mesh(g, new ShaderMaterial({
+    ...RAIOS, uniforms: { ...AR, uQuanto }, transparent: true, depthWrite: false,
+    blending: AdditiveBlending, side: DoubleSide,
+  }));
+  malha.frustumCulled = false;
+  malha.renderOrder = 20;
+  scene.add(malha);
+  return uQuanto;
+}
+
+function montarPolen(scene) {
+  const sorteio = gerador(67);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(Float32Array.from({ length: POLENS * 3 }, sorteio), 3));
+  g.setAttribute('sorte', new BufferAttribute(Float32Array.from({ length: POLENS }, sorteio), 1));
+  const uniforms = { ...AR, uAndou: { value: 0 }, uEscala: { value: 1000 } };
+  const pontos = new Points(g, new ShaderMaterial({ ...POLEN, uniforms, transparent: true, depthWrite: false }));
+  pontos.frustumCulled = false;
+  pontos.renderOrder = 21;
+  scene.add(pontos);
+  return { pontos, uniforms };
+}
+
+/** A mesma curva do ACES do Three.js, para a neblina dos outros módulos casar com a daqui. */
+function corNaTela(cor, exposicao, saida) {
+  const curva = (v) => {
+    const x = (v * exposicao) / 0.6;
+    return limitar((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081), 0, 1);
+  };
+  return saida.setRGB(curva(cor.r), curva(cor.g), curva(cor.b));
+}
 
 /** @param {{renderer: import('three').WebGLRenderer}} opcoes */
 export function criarCena({ renderer }) {
   const scene = new Scene();
-  const camera = new PerspectiveCamera();
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 4500);
+  camera.position.set(centroDaTrilha(50), altura(50) + 1.65, 50);
+  camera.rotation.set(0, Math.PI, 0);
+
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+
+  AR.uRuido.value = texturaDeRuido();
   const ceu = criarCeu({ scene });
+  scene.fog = new FogExp2(0x808080, 0.01); // só para os materiais dos outros módulos
+
+  const chao = new Mesh(
+    geometriaDoChao(),
+    criarMaterial({ vertexColors: true }, { ...CHAO, uniforms: { uFolhas: { value: texturaDeFolhas() } } }),
+  );
+  chao.receiveShadow = true;
+  scene.add(chao);
+  const malhas = montarFloresta(scene);
+  const uRaios = montarRaios(scene);
+  const polen = montarPolen(scene);
+
+  const agora = { ...AMBIENTES.Crista, densidade: densidadePara(AMBIENTES.Crista.vista) };
+  /** O que a neblina já cobriu não é desenhado. */
+  function esconderLonge() {
+    const vista = Math.sqrt(3) / agora.densidade;
+    for (const { malha, alcance } of malhas) {
+      const { center, radius } = malha.boundingSphere;
+      malha.visible = center.distanceTo(camera.position) - radius < vista * alcance;
+    }
+  }
+
+  let primeiro = true;
+  const tamanho = new Vector2();
+
+  function respirar(dt, fator) {
+    const alvo = AMBIENTES[camadaEm(camera.position.z)];
+    // Em 1 s chega a 98% do caminho. No primeiro quadro, vai direto.
+    const t = primeiro ? 1 : 1 - Math.exp((-4 * dt) / TRANSICAO_SEG);
+    primeiro = false;
+    agora.densidade += (densidadePara(alvo.vista) - agora.densidade) * t;
+    for (const chave of ['fechado', 'raios', 'polen', 'claro']) agora[chave] += (alvo[chave] - agora[chave]) * t;
+
+    AR.uDensidade.value = agora.densidade;
+    AR.uFechado.value = agora.fechado;
+    AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro
+    AR.uVento.value += dt * (0.7 + 0.3 * fator);
+    uRaios.value = agora.raios;
+    polen.uniforms.uAndou.value += dt * fator * agora.polen * 0.6;
+    renderer.getDrawingBufferSize(tamanho);
+    polen.uniforms.uEscala.value = tamanho.y;
+
+    esconderLonge();
+
+    scene.fog.density = agora.densidade * 0.9;
+    corNaTela(AR.uNeblina.value, renderer.toneMappingExposure, scene.fog.color);
+  }
+
+  // Antes da primeira Visao, o vale já aparece atrás da tela de entrada.
+  respirar(0, 1);
+  ceu.seguir(camera);
+
   return {
     scene,
     camera,
-    /** @param {import('../shared/contratos.js').Visao} visao */
+    /** @param {number} dt @param {Visao} visao  chame depois de mover a câmera */
     atualizar(dt, visao) {
       ceu.atualizar(dt, visao);
+      respirar(dt, visao.eu.fator);
+      ceu.seguir(camera);
     },
-    qualidade(nivel) {},
+    /** @param {'alta'|'baixa'} nivel  baixa: sem sombra, metade do pólen e resolução a 75% */
+    qualidade(nivel) {
+      const alta = nivel !== 'baixa';
+      ceu.sombra(alta);
+      polen.pontos.geometry.setDrawRange(0, alta ? POLENS : POLENS / 2);
+      renderer.setPixelRatio(devicePixelRatio * (alta ? 1 : 0.75));
+    },
   };
 }
