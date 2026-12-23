@@ -65,8 +65,8 @@ function alturaVisual(x, z) {
   const fim = Math.max(0, z - vale.zMax - 3);
   const atras = Math.max(0, -z - 3);
   // No fim do vale a parede é baixa no meio, para o buraco negro aparecer.
-  const dentes = 1 - Math.abs(ondula(x * 1.7 + 9, z * 0.9 + x * 0.3)) * 1.5; // cristas partidas, com gargantas entre elas
-  sobe += fim ** 1.1 * (0.045 + 0.23 * suave(5, 85, Math.abs(x)) * (0.55 + 0.75 * dentes) + 0.05 * suave(10, 30, Math.abs(x)) * ondula(x * 5, z * 3)) + atras ** 1.15 * 0.3;
+  const dentes = 0.5 + 0.75 * ondula(x * 0.62 + 9, z * 0.35); // poucos picos largos, com gargantas entre eles
+  sobe += fim ** 1.1 * (0.045 + 0.23 * suave(5, 85, Math.abs(x)) * (0.55 + 0.75 * dentes) + 0.018 * suave(10, 30, Math.abs(x)) * ondula(x * 3, z * 2)) + atras ** 1.15 * 0.3;
   return base + Math.max(0, sobe) - (lado > 0 ? 0 : 0.02);
 }
 

@@ -66,6 +66,7 @@ const CENAS = {
   'F6-vigiar': naMata(bicho('vigiar', 245, 1, 0.8)),
   'F6-atordoada': naMata(bicho('atordoada', 245, 1, 1)),
   'maquina-40m': naMata(bicho('cacar', 260, 2, 0.1, 6.5)),
+  'maquina-fundo': { z: 450, dx: -8, rotX: 0.03, olhar: nucleo, m: bicho('cacar', 489, 8, 0.4, 6.5) },
   'maquina-40m-escutar': naMata(bicho('escutar', 260, 2, 0.4)),
   'maquina-perto': naMata(bicho('cacar', 227, 0.6, 0.25, 6.5), 0.05),
   'maquina-lado': naMata(bicho('cacar', 230, 0, 1.45, 6.5)),

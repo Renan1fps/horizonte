@@ -365,6 +365,8 @@ export const SAIDA = /* glsl */ `
     vec2 anda = -v / r * min(r * puxa - corre, .075) / tela;
     anda += .005 * vec2(onda(uv.y * 7. + uTempo * .8), onda(uv.x * 6. - uTempo * .7));
     anda *= uEntorta * smoothstep(.03, .3, length((uv - .5) * tela));
+    // Em volta da arma a força cai aos poucos, para o fundo não ter um degrau na beira dela.
+    anda *= smoothstep(.12, .5, length((uv - vec2(.65, .17)) * vec2(1.4, 1.)));
     vec2 nova = clamp(uv + anda, uPixel, 1. - uPixel);
     float d = min(distanciaEm(uv), distanciaEm(nova));
     return mix(uv, nova, smoothstep(1.1, 2.2, d));

@@ -255,12 +255,17 @@ export function criarMaterial(parametros, partes) {
     let v = shader.vertexShader;
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
       uniform float uVento, uAtracao, uDesfaz;
       uniform vec3 uParaLuz;
       ${partes.atributos ?? ''}`);
     v = trocar(v, '#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position;
+      #ifdef USE_SKINNING
+        vVivo = 1.;
+      #else
+        vVivo = 0.;
+      #endif
       ${partes.vertice ?? ''}
       ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}
       ${partes.inclina ? INCLINA(partes.inclina.forca, partes.inclina.altura) : ''}
@@ -272,7 +277,7 @@ export function criarMaterial(parametros, partes) {
         vNormalMundo = inverseTransformDirection(transformedNormal, viewMatrix);
       }`);
     f = trocar(f, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
       ${GLSL_AR}
       ${SUPERFICIE}
       ${partes.funcoes ?? ''}`);
@@ -306,7 +311,14 @@ export function criarMaterial(parametros, partes) {
       outgoingLight += diffuseColor.rgb * luzDasLampadas(vMundo, normalize(vNormalMundo));
       { ${partes.brilho ?? ''} }
       #include <opaque_fragment>
-      gl_FragColor.rgb = ${partes.neblina ?? 'comNeblina(gl_FragColor.rgb, vMundo)'};`);
+      vec3 semAr = gl_FragColor.rgb;
+      gl_FragColor.rgb = ${partes.neblina ?? 'comNeblina(gl_FragColor.rgb, vMundo)'};
+      // Nos últimos minutos, tudo que tem ossos (máquinas e amigos) passa da neblina: corpo escuro, beira fria.
+      if (vVivo > .5 && uDesfaz > .1) {
+        float longe = smoothstep(6., 22., length(vMundo - cameraPosition));
+        float beira = pow(1. - abs(dot(normalize(vNormalMundo), normalize(vMundo - cameraPosition))), 2.);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, semAr * mix(.5, 1., smoothstep(.5, 1.5, semAr.r)) + vec3(.03, .1, .17) * beira, .85 * longe * smoothstep(.1, .5, uDesfaz));
+      }`);
     shader.vertexShader = v;
     shader.fragmentShader = f;
   };
