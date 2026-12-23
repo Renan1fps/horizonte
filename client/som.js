@@ -1,10 +1,268 @@
-// ESQUELETO: os sons são da T11.
+// O som é o radar do jogo. Decide o que toca e quando; os timbres ficam em sintese/.
+import { CONFIG } from '../shared/config.js';
+import { altura } from '../shared/terreno.js';
+import * as timbres from './sintese/timbres.js';
+import { criarVozes } from './sintese/vozes.js';
 
-export function criarSom() {
+/** @typedef {import('../shared/contratos.js').Visao} Visao */
+
+const { ruido: RUIDO, maquina: MAQUINA, nave: NAVE, guincho: GUINCHO } = CONFIG;
+const CHAVE_DO_VOLUME = 'horizonte.volume';
+const VOLUME_PADRAO = 0.8;
+const INSETOS_SOMEM_SEG = 1.5;
+const INSETOS_VOLTAM_SEG = 4;
+const AR_BAIXO = 20;
+const MARE_RONCA_MIN = 10; // últimos minutos do planeta
+const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
+const ALCANCE_DO_PASSO = { agachado: RUIDO.agachado, pe: RUIDO.andando, correndo: RUIDO.correndo };
+
+const AMBIENTE = {
+  Crista: { hz: 620, agudo: 0.16, grave: 0.1, insetos: 0.02, tom: 1 },
+  Mata: { hz: 330, agudo: 0.1, grave: 0.14, insetos: 0.032, tom: 0.94 },
+  Fundo: { hz: 170, agudo: 0.12, grave: 0.34, insetos: 0.014, tom: 0.62 },
+};
+
+/**
+ * Quanto se ouve dos insetos, de 0 a 1, depois de `dt` segundos. Com a máquina a menos de 40 m eles
+ * somem em 1,5 s; longe dela, voltam em 4 s.
+ */
+export function nivelDosInsetos(nivel, distMaquina, dt) {
+  return distMaquina < MAQUINA.raioSilencio
+    ? Math.max(0, nivel - dt / INSETOS_SOMEM_SEG)
+    : Math.min(1, nivel + dt / INSETOS_VOLTAM_SEG);
+}
+
+export const forcaDoMotor = (restaSeg) => Math.min(1, Math.max(0, 1 - restaSeg / NAVE.motorSeg));
+export const forcaDaMare = (planetaMin) =>
+  Math.min(1, Math.max(0, (planetaMin - (CONFIG.mareMin - MARE_RONCA_MIN)) / MARE_RONCA_MIN));
+
+function lerVolume(memoria) {
+  try {
+    const salvo = memoria?.getItem(CHAVE_DO_VOLUME);
+    const v = salvo === null || salvo === undefined ? NaN : Number(salvo);
+    return v >= 0 && v <= 1 ? v : VOLUME_PADRAO;
+  } catch {
+    return VOLUME_PADRAO; // navegador que bloqueia o armazenamento
+  }
+}
+
+/** @param {{criarContexto?: () => AudioContext, memoria?: Storage}} [trocas] só em teste */
+export function criarSom({
+  criarContexto = () => new AudioContext(),
+  memoria = globalThis.localStorage,
+} = {}) {
+  let ctx = null;
+  let geral = null;
+  let vozes = null;
+  let volume = lerVolume(memoria);
+
+  let continuos = {}; // nome -> voz que toca enquanto a situação dura
+  let insetos = 1;
+  let camada = null;
+  let maquina = null; // onde ela estava no quadro anterior
+  let andouDesdeOPasso = 0;
+  let cacandoSeg = 0;
+  let proximaRespiracao = 0;
+  let pulsos = new Map(); // isca -> segundo do último pulso
+  let ajustes = new WeakMap();
+
+  /** Leva um parâmetro até o valor sem estalo, e só quando ele muda de fato. */
+  function levar(param, valor, em = 0.1) {
+    const antes = ajustes.get(param);
+    if (antes !== undefined && Math.abs(antes - valor) <= Math.abs(valor) * 0.01) return;
+    ajustes.set(param, valor);
+    param.setTargetAtTime(valor, ctx.currentTime, em);
+  }
+
+  const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
+
+  /** Som com posição. Fora do alcance, nem ocupa voz. */
+  function tocarEm(lugar, alcance, som, camera, opcoes = {}) {
+    if (Math.hypot(lugar.x - camera.x, lugar.z - camera.z) >= alcance) return;
+    vozes.tocar(som.montar, { dura: som.dura, lugar: noChao(lugar), alcance, ...opcoes });
+  }
+
+  const tocarAqui = (som, opcoes) => vozes.tocar(som.montar, { dura: som.dura, ...opcoes });
+
+  /** Liga ou solta um som contínuo conforme a situação. Devolve a voz, se ela estiver tocando. */
+  function manter(nome, ligado, montar, opcoes) {
+    if (ligado && !continuos[nome]) continuos[nome] = vozes.tocar(montar, { prioridade: 9, ...opcoes?.() });
+    else if (!ligado && continuos[nome]) {
+      continuos[nome].soltar(0.4);
+      delete continuos[nome];
+    }
+    return continuos[nome];
+  }
+
+  function ouvir({ x, y, z, rotY, rotX }) {
+    const { listener } = ctx;
+    const frente = [-Math.sin(rotY) * Math.cos(rotX), Math.sin(rotX), -Math.cos(rotY) * Math.cos(rotX)];
+    if (!listener.positionX) { // Firefox
+      listener.setPosition(x, y, z);
+      listener.setOrientation(...frente, 0, 1, 0);
+      return;
+    }
+    listener.positionX.value = x;
+    listener.positionY.value = y;
+    listener.positionZ.value = z;
+    [listener.forwardX.value, listener.forwardY.value, listener.forwardZ.value] = frente;
+  }
+
+  function tocarAmbiente(dt, { eu, distMaquina }) {
+    const a = AMBIENTE[eu.camada];
+    const vento = manter('vento', true, timbres.vento);
+    const rajada = 0.75 + 0.25 * Math.sin(ctx.currentTime * 0.37) * Math.sin(ctx.currentTime * 0.23 + 1);
+    levar(vento.partes.hz, a.hz * rajada, 0.8);
+    levar(vento.partes.agudo, a.agudo * rajada, 0.8);
+    levar(vento.partes.grave, a.grave, 0.8);
+
+    insetos = nivelDosInsetos(insetos, distMaquina, dt);
+    const canto = manter('insetos', true, timbres.insetos);
+    // O silêncio é a informação: aqui o valor vai a zero de verdade, sem o corte de 1%.
+    levar(canto.partes.nivel, a.insetos * insetos, 0.04);
+    for (const [hz, tom] of canto.partes.hz) levar(hz, tom * a.tom, 0.5);
+
+    if (camada !== null && camada !== eu.camada) {
+      tocarAqui(timbres.mudancaDeCamada(eu.camada), { volume: 0.8, prioridade: 5 });
+    }
+    camada = eu.camada;
+  }
+
+  function tocarMaquina(dt, { estado, camera }) {
+    const m = estado.maquina;
+    const andou = maquina ? Math.hypot(m.x - maquina.x, m.z - maquina.z) : 0;
+    maquina = { x: m.x, z: m.z };
+    const rapidez = dt > 0 && andou < 4 ? andou / dt : 0;
+    if (rapidez > 0.1) andouDesdeOPasso += andou;
+    // O mesmo comprimento de passada do modelo, para o pé e o som baterem juntos.
+    if (andouDesdeOPasso >= Math.min(1.9, 0.7 + rapidez * 0.2)) {
+      andouDesdeOPasso = 0;
+      tocarEm(m, ALCANCE_DA_MAQUINA, timbres.passoDaMaquina(rapidez), camera, { prioridade: 4 });
+    }
+
+    const lugar = () => ({ lugar: noChao(m, 1.7), alcance: ALCANCE_DA_MAQUINA });
+    manter('chiado', m.estado === 'escutar', timbres.chiado, lugar)?.mover(noChao(m, 2.5));
+    const caca = manter('cacada', m.estado === 'cacar', timbres.cacada, lugar);
+    cacandoSeg = caca ? cacandoSeg + dt : 0;
+    if (caca) {
+      caca.mover(noChao(m, 1.7));
+      const sobe = 1 + Math.min(1, cacandoSeg / MAQUINA.cacarSeg) * 1.2;
+      for (const [hz, tom] of caca.partes.tons) levar(hz, tom * sobe);
+      levar(caca.partes.brilho, 420 * sobe * sobe);
+    }
+  }
+
+  function tocarLugares({ estado, camera }) {
+    const { pos } = estado.guincho;
+    const cabine = { x: GUINCHO.x, z: GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * pos };
+    manter('guincho', pos > 0 && pos < 1, timbres.guincho,
+      () => ({ lugar: noChao(cabine, 3), alcance: RUIDO.guincho, volume: 0.6 }))?.mover(noChao(cabine, 3));
+
+    const motor = manter('motor', estado.motorRestaSeg !== null, timbres.motor,
+      () => ({ lugar: noChao(NAVE, 3), alcance: RUIDO.motor }));
+    if (motor) {
+      const forca = forcaDoMotor(estado.motorRestaSeg);
+      levar(motor.partes.nivel, 0.12 + forca * 0.75);
+      levar(motor.partes.brilho, 110 + forca * 620);
+      for (const [hz, tom] of motor.partes.tons) levar(hz, tom * (1 + forca * 1.1));
+    }
+
+    const mare = forcaDaMare(estado.planetaMin);
+    const ronco = manter('ronco', mare > 0, timbres.ronco);
+    if (ronco) levar(ronco.partes.nivel, mare * 0.8, 0.5);
+
+    const agora = new Map();
+    for (const i of estado.iscas) {
+      const pulso = Math.ceil(i.restaSeg / CONFIG.isca.pulsoSeg);
+      agora.set(i.id, pulso);
+      if (pulso > 0 && pulsos.get(i.id) !== pulso) tocarEm(i, RUIDO.isca, timbres.isca(), camera, { prioridade: 3 });
+    }
+    pulsos = agora;
+  }
+
+  function respirar(dt, { eu }) {
+    if (eu.estado !== 'ativo' || eu.ar >= AR_BAIXO) {
+      proximaRespiracao = 0;
+      return;
+    }
+    proximaRespiracao -= dt;
+    if (proximaRespiracao > 0) return;
+    const falta = 1 - eu.ar / AR_BAIXO;
+    proximaRespiracao = 3.4 - falta * 1.8;
+    tocarAqui(timbres.respiracao(falta), { volume: 0.45, prioridade: 5 });
+  }
+
+  const reagir = {
+    passo(e, { meuId, eu, estado, camera }) {
+      const postura = e.dados?.postura ?? 'pe';
+      if (e.autor === meuId) {
+        tocarAqui(timbres.passo(eu.camada, postura), { volume: 0.3, prioridade: 2 });
+        return;
+      }
+      const quem = estado.jogadores.find(({ id }) => id === e.autor);
+      tocarEm(e, ALCANCE_DO_PASSO[postura], timbres.passo(quem?.camada ?? eu.camada, postura), camera);
+    },
+    tiro: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.tiro(), camera, { prioridade: 6 }),
+    acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
+    coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
+    atordoada: (e, { camera }) =>
+      tocarEm(e, ALCANCE_DA_MAQUINA, timbres.quedaDaMaquina(), camera, { prioridade: 7 }),
+    decolou: (e, { camera }) => tocarEm(NAVE, RUIDO.motor, timbres.decolagem(), camera, { prioridade: 8 }),
+  };
+
   return {
-    iniciar() {},
-    /** @param {import('../shared/contratos.js').Visao} visao */
-    atualizar(dt, visao) {},
-    volume(v) {},
+    /** Chame dentro de um clique: antes disso o navegador não deixa tocar. */
+    iniciar() {
+      if (!ctx) {
+        ctx = criarContexto();
+        geral = ctx.createGain();
+        geral.gain.value = volume;
+        const limitador = ctx.createDynamicsCompressor();
+        limitador.threshold.value = -8;
+        limitador.knee.value = 4;
+        limitador.ratio.value = 20;
+        limitador.attack.value = 0.002;
+        limitador.release.value = 0.18;
+        geral.connect(limitador);
+        limitador.connect(ctx.destination);
+        vozes = criarVozes(ctx, geral);
+      }
+      return ctx.resume?.();
+    },
+    /** @param {number} dt @param {Visao} visao */
+    atualizar(dt, visao) {
+      if (!ctx) return;
+      vozes.limpar();
+      ouvir(visao.camera);
+      tocarAmbiente(dt, visao);
+      tocarMaquina(dt, visao);
+      tocarLugares(visao);
+      respirar(dt, visao);
+      for (const e of visao.eventos) reagir[e.nome]?.(e, visao);
+    },
+    /** Muda o volume geral, de 0 a 1, e guarda. Sem valor, só responde qual é. */
+    volume(v) {
+      if (v === undefined) return volume;
+      volume = Math.min(1, Math.max(0, v));
+      if (ctx) geral.gain.setTargetAtTime(volume, ctx.currentTime, 0.03);
+      try {
+        memoria?.setItem(CHAVE_DO_VOLUME, String(volume));
+      } catch { /* sem armazenamento, vale só para esta página */ }
+      return volume;
+    },
+    /** Extra: cala tudo quando a expedição acaba. O próximo atualizar() recomeça do zero. */
+    silenciar() {
+      vozes?.fecharTudo();
+      continuos = {};
+      ajustes = new WeakMap();
+      pulsos = new Map();
+      insetos = 1;
+      camada = null;
+      maquina = null;
+      andouDesdeOPasso = 0;
+      proximaRespiracao = 0;
+    },
+    /** Extra, para teste e depuração. */
+    quantasVozes: () => vozes?.quantas() ?? 0,
   };
 }

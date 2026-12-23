@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { criarSom, forcaDaMare, forcaDoMotor, nivelDosInsetos } from '../client/som.js';
+
+/** Contexto de áudio falso: conta os nós que ainda estão ligados em alguma coisa. */
+function contextoFalso() {
+  const ligados = new Set();
+  const param = () => {
+    const p = { value: 0 };
+    for (const f of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime']) {
+      p[f] = (v, t) => {
+        assert.ok(Number.isFinite(v) && Number.isFinite(t), `${f}(${v}, ${t})`);
+        if (f.startsWith('exp')) assert.ok(v > 0, 'rampa exponencial não chega a zero');
+        p.value = v;
+      };
+    }
+    return p;
+  };
+  const no = (nomes = []) => {
+    const n = {
+      connect(para) { ligados.add(n); return para; },
+      disconnect() { ligados.delete(n); },
+      start() { n.tocando = true; },
+      stop() { n.tocando = false; },
+    };
+    for (const nome of nomes) n[nome] = param();
+    return n;
+  };
+  const ctx = {
+    currentTime: 0, sampleRate: 100, ligados,
+    destination: no(),
+    listener: Object.fromEntries(['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ'].map((p) => [p, param()])),
+    createGain: () => no(['gain']),
+    createOscillator: () => no(['frequency']),
+    createBufferSource: () => no(['playbackRate']),
+    createBiquadFilter: () => no(['frequency', 'Q']),
+    createPanner: () => no(['positionX', 'positionY', 'positionZ']),
+    createDynamicsCompressor: () => no(['threshold', 'knee', 'ratio', 'attack', 'release']),
+    createBuffer: (_, n) => ({ getChannelData: () => new Float32Array(n) }),
+  };
+  return ctx;
+}
+
+const memoriaFalsa = () => {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+};
+
+function visaoFalsa() {
+  const eu = { id: 'a', camada: 'Mata', ar: 80, estado: 'ativo' };
+  return {
+    meuId: 'a', eu, eventos: [], distMaquina: 100, mundo: {},
+    camera: { x: 0, y: 70, z: 200, rotY: 0, rotX: 0 },
+    estado: {
+      planetaMin: 5, motorRestaSeg: null, iscas: [], guincho: { pos: 0 },
+      jogadores: [eu, { id: 'b', camada: 'Mata' }],
+      maquina: { x: 0, z: 300, rotY: 0, estado: 'vagar' },
+    },
+  };
+}
+
+test('pass 22: insetos somem em 1,5 s abaixo de 40 m e voltam em 4 s', () => {
+  const dt = 1 / 60;
+  const ate = (nivel, dist, alvo) => {
+    let s = 0;
+    for (; nivel !== alvo; s += dt) nivel = nivelDosInsetos(nivel, dist, dt);
+    return s;
+  };
+  assert.ok(Math.abs(ate(1, 39.9, 0) - 1.5) < 2 * dt);
+  assert.ok(Math.abs(ate(0, 40, 1) - 4) < 2 * dt);
+  // A máquina cruza 40 m indo e voltando, a 6,5 m/s.
+  let nivel = 1;
+  let dist = 50;
+  const em = (s, v) => {
+    for (let t = 0; t < s; t += dt) nivel = nivelDosInsetos(nivel, dist += v * dt, dt);
+  };
+  em(1.5, -6.5); // 40,25 m
+  assert.equal(nivel, 1);
+  em(1, -6.5);
+  assert.ok(nivel > 0 && nivel < 0.5);
+  em(0.7, -6.5);
+  assert.equal(nivel, 0);
+  em(1.6, 6.5); // volta a cerca de 39,6 m
+  assert.equal(nivel, 0);
+  em(2.1, 6.5);
+  assert.ok(nivel > 0.4 && nivel < 0.6);
+  em(2.2, 0);
+  assert.equal(nivel, 1);
+});
+
+test('motor e Maré crescem', () => {
+  assert.deepEqual([60, 30, 0].map(forcaDoMotor), [0, 0.5, 1]);
+  assert.deepEqual([0, 50, 55, 60, 70].map(forcaDaMare), [0, 0, 0.5, 1, 1]);
+});
+
+test('nada toca antes de iniciar(), e o volume fica guardado', () => {
+  const memoria = memoriaFalsa();
+  let criou = 0;
+  const som = criarSom({ memoria, criarContexto: () => (criou++, contextoFalso()) });
+  som.atualizar(0.016, visaoFalsa());
+  assert.equal(criou, 0);
+  assert.equal(som.volume(), 0.8);
+  som.volume(0.35);
+  assert.equal(criarSom({ memoria }).volume(), 0.35);
+  som.volume(7);
+  assert.equal(som.volume(), 1);
+  som.iniciar();
+  som.iniciar();
+  assert.equal(criou, 1);
+  assert.equal(criarSom({ memoria: { getItem: () => 'x' } }).volume(), 0.8);
+});
+
+test('1.000 eventos não passam de 32 vozes nem deixam nós soltos', () => {
+  const ctx = contextoFalso();
+  const som = criarSom({ criarContexto: () => ctx, memoria: memoriaFalsa() });
+  som.iniciar();
+  const fixos = ctx.ligados.size;
+  const visao = visaoFalsa();
+  som.atualizar(0.016, visao);
+  const parado = ctx.ligados.size;
+  const nomes = ['passo', 'tiro', 'acerto', 'coleta', 'atordoada', 'decolou', 'aceno', 'mudouCamada'];
+  const estados = ['vagar', 'escutar', 'investigar', 'cacar', 'vigiar', 'atordoada'];
+  let maior = 0;
+  for (let i = 0; i < 100; i++) {
+    ctx.currentTime += 0.016;
+    visao.eventos = Array.from({ length: 10 }, (_, k) => ({
+      nome: nomes[(i + k) % nomes.length], x: k - 5, z: 200 + k, autor: k % 2 ? 'a' : 'b', dados: { postura: 'correndo' },
+    }));
+    visao.estado.maquina = { x: 0, z: 210 + i * 0.1, rotY: 0, estado: estados[Math.floor(i / 5) % 6] };
+    visao.estado.motorRestaSeg = 60 - i * 0.5;
+    visao.estado.planetaMin = 50 + i * 0.1;
+    visao.estado.guincho.pos = i / 100;
+    visao.estado.iscas = [{ id: `k${i % 9}`, x: 2, z: 205, restaSeg: 8 - (i % 8) }];
+    visao.eu.ar = 20 - i * 0.2;
+    visao.eu.camada = ['Crista', 'Mata', 'Fundo'][i % 3];
+    som.atualizar(0.016, visao);
+    maior = Math.max(maior, som.quantasVozes());
+    assert.ok(som.quantasVozes() <= 32);
+  }
+  assert.equal(maior, 32, 'o teste precisa chegar ao limite');
+
+  // Tudo volta ao normal: sobram só vento e insetos.
+  Object.assign(visao, visaoFalsa());
+  visao.eu.camada = 'Mata';
+  for (let i = 0; i < 20; i++) {
+    ctx.currentTime += 1;
+    som.atualizar(0.016, visao);
+  }
+  assert.equal(som.quantasVozes(), 2);
+  assert.equal(ctx.ligados.size, parado);
+  som.silenciar();
+  assert.equal(som.quantasVozes(), 0);
+  assert.equal(ctx.ligados.size, fixos);
+});
+
+test('fora do alcance da regra, o som não toca', () => {
+  const som = criarSom({ criarContexto: contextoFalso, memoria: memoriaFalsa() });
+  som.iniciar();
+  const visao = visaoFalsa();
+  const tocou = (evento) => {
+    som.silenciar();
+    visao.eventos = [];
+    som.atualizar(0.016, visao);
+    const antes = som.quantasVozes();
+    visao.eventos = [evento];
+    som.atualizar(0.016, visao);
+    return som.quantasVozes() > antes;
+  };
+  for (const [postura, alcance] of [['agachado', 2], ['pe', 6], ['correndo', 25]]) {
+    const passo = (d) => ({ nome: 'passo', autor: 'b', x: 0, z: 200 + d, dados: { postura } });
+    assert.ok(tocou(passo(alcance - 0.5)), postura);
+    assert.ok(!tocou(passo(alcance + 0.5)), postura);
+  }
+  assert.ok(tocou({ nome: 'tiro', autor: 'b', x: 0, z: 259, dados: {} }));
+  assert.ok(!tocou({ nome: 'tiro', autor: 'b', x: 0, z: 261, dados: {} }));
+});

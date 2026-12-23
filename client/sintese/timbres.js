@@ -1,0 +1,238 @@
+// Cada som do jogo, feito de ruído e osciladores. Uma função monta a voz; nada aqui decide quando tocar.
+
+/** Sobe rápido até `pico` e cai até sumir. */
+function golpe(param, t, pico, ataque, queda) {
+  param.setValueAtTime(0.0001, t);
+  param.linearRampToValueAtTime(pico, t + ataque);
+  param.exponentialRampToValueAtTime(0.0001, t + ataque + queda);
+}
+
+function descer(param, t, de, para, em) {
+  param.setValueAtTime(de, t);
+  param.exponentialRampToValueAtTime(para, t + em);
+}
+
+function estalo(voz, t, { hz, q = 1, pico, ataque = 0.004, queda, tipo = 'bandpass' }) {
+  const g = voz.ganho(0);
+  golpe(g.gain, t, pico, ataque, queda);
+  voz.ligar(voz.ruido(), voz.filtro(tipo, hz, q), g);
+}
+
+function batida(voz, t, { de, para, pico, queda, tipo = 'sine' }) {
+  const o = voz.osc(tipo, de);
+  descer(o.frequency, t, de, para, queda * 0.7);
+  const g = voz.ganho(0);
+  golpe(g.gain, t, pico, 0.004, queda);
+  voz.ligar(o, g);
+}
+
+const CHAO = {
+  Crista: { hz: 2600, corpo: 95 }, // capim seco
+  Mata: { hz: 1300, corpo: 78 }, // folhas sobre terra
+  Fundo: { hz: 620, corpo: 60 }, // chão molhado
+};
+const PESO = { agachado: 0.35, pe: 0.7, correndo: 1.15 };
+
+export const passo = (camada, postura) => ({
+  dura: 0.3,
+  montar(voz, t) {
+    const { hz, corpo } = CHAO[camada];
+    const peso = PESO[postura] ?? PESO.pe;
+    const varia = 0.88 + Math.random() * 0.24;
+    estalo(voz, t, { hz: hz * varia, q: 0.8, pico: 0.55 * peso, queda: 0.09 });
+    estalo(voz, t + 0.05, { hz: hz * 1.6 * varia, q: 1.2, pico: 0.22 * peso, queda: 0.12 });
+    batida(voz, t, { de: corpo * 1.4 * varia, para: corpo * 0.7, pico: 0.6 * peso, queda: 0.1 });
+  },
+});
+
+export const tiro = () => ({
+  dura: 1.3,
+  montar(voz, t) {
+    estalo(voz, t, { hz: 1500, q: 0.4, pico: 1.6, ataque: 0.001, queda: 0.12 });
+    estalo(voz, t, { hz: 420, q: 0.5, pico: 0.9, queda: 1.1, tipo: 'lowpass' });
+    batida(voz, t, { de: 190, para: 42, pico: 1.1, queda: 0.3 });
+  },
+});
+
+export const acerto = () => ({
+  dura: 0.7,
+  montar(voz, t) {
+    for (const [hz, pico] of [[610, 0.4], [1377, 0.28], [2291, 0.16]]) {
+      batida(voz, t, { de: hz * 1.02, para: hz, pico, queda: 0.5, tipo: 'triangle' });
+    }
+    estalo(voz, t, { hz: 3200, pico: 0.6, queda: 0.05 });
+  },
+});
+
+export const isca = () => ({
+  dura: 0.6,
+  montar(voz, t) {
+    for (const [hz, atraso] of [[880, 0], [1175, 0.12]]) {
+      const o = voz.osc('square', hz);
+      const g = voz.ganho(0);
+      golpe(g.gain, t + atraso, 0.35, 0.008, 0.3);
+      voz.ligar(o, voz.filtro('lowpass', 2600), g);
+    }
+  },
+});
+
+export const coleta = () => ({
+  dura: 0.4,
+  montar(voz, t) {
+    estalo(voz, t, { hz: 2100, q: 3, pico: 0.8, queda: 0.06 });
+    estalo(voz, t + 0.09, { hz: 1400, q: 3, pico: 0.7, queda: 0.09 });
+    batida(voz, t + 0.09, { de: 320, para: 210, pico: 0.3, queda: 0.12, tipo: 'triangle' });
+  },
+});
+
+export const passoDaMaquina = (rapidez) => ({
+  dura: 0.75,
+  montar(voz, t) {
+    const forca = Math.min(1.3, 0.75 + rapidez * 0.08);
+    const varia = 0.93 + Math.random() * 0.14;
+    batida(voz, t, { de: 92 * varia, para: 31, pico: 1.3 * forca, queda: 0.34 });
+    estalo(voz, t, { hz: 240, q: 0.7, pico: 1.1 * forca, queda: 0.16, tipo: 'lowpass' });
+    // As chapas respondem um instante depois
+    batida(voz, t + 0.05, { de: 417 * varia, para: 398 * varia, pico: 0.12, queda: 0.45, tipo: 'triangle' });
+    batida(voz, t + 0.06, { de: 1130 * varia, para: 1090 * varia, pico: 0.05, queda: 0.3, tipo: 'triangle' });
+  },
+});
+
+export const quedaDaMaquina = () => ({
+  dura: 2.4,
+  montar(voz, t) {
+    batida(voz, t, { de: 120, para: 26, pico: 1.5, queda: 0.7 });
+    estalo(voz, t, { hz: 700, q: 0.5, pico: 1.2, queda: 0.4 });
+    [[0, 233], [0.03, 391], [0.16, 547], [0.31, 811], [0.44, 1213]].forEach(([atraso, hz]) => {
+      batida(voz, t + atraso, { de: hz * 1.03, para: hz, pico: 0.4, queda: 1.5, tipo: 'triangle' });
+      estalo(voz, t + atraso, { hz: hz * 3, q: 2, pico: 0.4, queda: 0.08 });
+    });
+  },
+});
+
+const GRAVE = { Crista: 88, Mata: 61, Fundo: 41 };
+
+export const mudancaDeCamada = (camada) => ({
+  dura: 0.5,
+  montar(voz, t) {
+    const hz = GRAVE[camada];
+    for (const [vezes, pico] of [[1, 0.9], [2.01, 0.22]]) {
+      const o = voz.osc('sine', hz * vezes);
+      descer(o.frequency, t, hz * vezes * 1.25, hz * vezes, 0.35);
+      const g = voz.ganho(0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(pico, t + 0.08);
+      g.gain.setValueAtTime(pico, t + 0.25);
+      g.gain.linearRampToValueAtTime(0, t + 0.49);
+      voz.ligar(o, g);
+    }
+  },
+});
+
+/** Uma inspiração e uma expiração dentro do capacete. `falta` vai de 0 (20% de ar) a 1 (nada). */
+export const respiracao = (falta) => ({
+  dura: 1.5,
+  montar(voz, t) {
+    [[0, 1150, 0.45], [0.62, 640, 0.65]].forEach(([atraso, hz, dura]) => {
+      const f = voz.filtro('bandpass', hz, 1.4);
+      f.frequency.setValueAtTime(hz * 0.8, t + atraso);
+      f.frequency.linearRampToValueAtTime(hz * 1.15, t + atraso + dura);
+      const g = voz.ganho(0);
+      g.gain.setValueAtTime(0, t + atraso);
+      g.gain.linearRampToValueAtTime(0.35 + falta * 0.4, t + atraso + dura * 0.4);
+      g.gain.linearRampToValueAtTime(0, t + atraso + dura);
+      voz.ligar(voz.ruido(), f, g);
+    });
+  },
+});
+
+export const decolagem = () => ({
+  dura: 7,
+  montar(voz, t) {
+    const g = voz.ganho(0);
+    g.gain.setValueAtTime(0.9, t);
+    g.gain.linearRampToValueAtTime(1.4, t + 1.2);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 6.9);
+    const f = voz.filtro('lowpass', 300);
+    f.frequency.setValueAtTime(300, t);
+    f.frequency.linearRampToValueAtTime(1500, t + 2);
+    f.frequency.linearRampToValueAtTime(160, t + 6.9);
+    voz.ligar(voz.ruido(0.7), f, g);
+    voz.ligar(voz.osc('sawtooth', 38), voz.filtro('lowpass', 140), voz.ganho(0.5), g);
+  },
+});
+
+// Sons que duram enquanto a situação dura. Cada um devolve em `voz.mudar` o que pode variar.
+
+export function vento(voz) {
+  const f = voz.filtro('bandpass', 400, 0.6);
+  const g = voz.ganho(0);
+  const grave = voz.ganho(0);
+  voz.ligar(voz.ruido(), f, g);
+  voz.ligar(voz.ruido(0.31), voz.filtro('lowpass', 130), grave);
+  voz.partes = { hz: f.frequency, agudo: g.gain, grave: grave.gain };
+}
+
+/** Dois cantos com ritmos diferentes, para nunca soarem como um só. */
+export function insetos(voz) {
+  const nivel = voz.ganho(0);
+  const hz = [];
+  for (const [tom, treme, quanto] of [[4150, 23, 0.5], [5230, 31, 0.32], [3380, 7.3, 0.28]]) {
+    const g = voz.ganho(0.5);
+    voz.osc('square', treme).connect(voz.ganho(0.5)).connect(g.gain);
+    const o = voz.osc('triangle', tom);
+    hz.push([o.frequency, tom]);
+    o.connect(g).connect(voz.ganho(quanto)).connect(nivel);
+  }
+  voz.ligar(nivel);
+  voz.partes = { nivel: nivel.gain, hz };
+}
+
+export function chiado(voz, t) {
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.7, t + 0.5);
+  const treme = voz.ganho(0.25);
+  voz.osc('sine', 5.5).connect(treme).connect(g.gain);
+  voz.ligar(voz.ruido(), voz.filtro('bandpass', 3400, 1.6), g);
+  voz.ligar(voz.osc('sine', 1830), voz.ganho(0.06), g);
+}
+
+export function cacada(voz, t) {
+  const f = voz.filtro('lowpass', 500, 4);
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.33, t + 0.25);
+  const tons = [voz.osc('sawtooth', 110), voz.osc('sawtooth', 116.5), voz.osc('square', 55)];
+  for (const o of tons) o.connect(f);
+  voz.ligar(f, g);
+  voz.partes = { tons: tons.map((o, i) => [o.frequency, [110, 116.5, 55][i]]), brilho: f.frequency };
+}
+
+export function guincho(voz) {
+  const g = voz.ganho(0.5);
+  voz.osc('square', 8.5).connect(voz.ganho(0.35)).connect(g.gain);
+  voz.ligar(voz.osc('sawtooth', 73), voz.filtro('lowpass', 420, 2), g);
+  voz.ligar(voz.ruido(0.6), voz.filtro('bandpass', 900, 3), voz.ganho(0.5), g);
+}
+
+export function motor(voz) {
+  const nivel = voz.ganho(0);
+  const f = voz.filtro('lowpass', 120, 1.5);
+  const o = voz.osc('sawtooth', 28);
+  const o2 = voz.osc('sawtooth', 28.4);
+  o.connect(f);
+  o2.connect(f);
+  voz.ruido(0.5).connect(f);
+  voz.ligar(f, nivel);
+  voz.partes = { nivel: nivel.gain, brilho: f.frequency, tons: [[o.frequency, 28], [o2.frequency, 28.4]] };
+}
+
+export function ronco(voz) {
+  const nivel = voz.ganho(0);
+  const onda = voz.ganho(0.8);
+  voz.osc('sine', 0.13).connect(voz.ganho(0.25)).connect(onda.gain);
+  voz.ligar(voz.ruido(0.22), voz.filtro('lowpass', 85, 1), onda, nivel);
+  voz.ligar(voz.osc('sine', 33), voz.ganho(0.5), nivel);
+  voz.partes = { nivel: nivel.gain };
+}
