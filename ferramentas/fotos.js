@@ -64,6 +64,8 @@ const CENAS = {
   // O mesmo, com os bichos já sem chão, como o servidor manda no último minuto.
   'F1-solto': { z: 50, dx: 2, rotX: -0.13, m: bicho('atordoada', 64, 3, 0.1, 0), bichos: true, amigos: true, solto: 1, eu: { arma: 'matraca', municao: 50 } },
   F2: { z: 125, rotX: -0.03 },
+  // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
+  'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
   F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
@@ -180,7 +182,8 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const corpos = s.bichos ? Array.from({ length: CONFIG.corposMax }, (_, i) => (
     { id: 'c' + versao + '-' + i, tipo: i % 4 === 3 ? 'maquina' : 'sifao', em: -99, ...naFrente(i, CONFIG.corposMax, 5, 1) })) : [];
   const sifoes = s.bichos ? Array.from({ length: SIFOES_VIVOS }, (_, i) => (
-    { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) })) : [];
+    { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) }))
+    : (s.fila ?? []).map((d, i) => ({ id: 's' + i, estado: 'vagar', x: x + (i % 2 ? 1 : -1) * d * 0.12 * (1 + i % 3), z: z + d, rotY: 0.6 + i }));
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
     naveSubiu: s.subiu ?? 0,

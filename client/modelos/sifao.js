@@ -34,7 +34,8 @@ const PASSO_SEG = 0.17;
 const TORTO = 0.3; // m fora do lugar para levantar o pé
 
 const SOME_A = 130; // m
-const VULTO_A = 45; // m: daqui para longe, só a silhueta, sem sombra no chão
+const VULTO_A = 28; // m: daqui para longe, só a silhueta
+const SOMBRA_ATE = { vivo: 20, morto: 10 }; // m: o corpo caído já está rente ao chão
 const PARA_DE_SE_MEXER_SEG = 3; // depois de morto
 
 /**
@@ -184,7 +185,7 @@ export function criarSifaoVisivel({ scene, geometrias }) {
       vulto = Boolean(geometrias.vulto) && longe > VULTO_A - (vulto ? 3 : 0) && AR.uEngole.value === 0;
       if (vulto) malha.geometry = geometrias.vulto;
       else trocarPorDistancia(malha, geometrias, m, camera);
-      malha.castShadow = !vulto;
+      malha.castShadow = longe < (morto ? SOMBRA_ATE.morto : SOMBRA_ATE.vivo);
       // O buraco negro tira o chão dele: o servidor diz quanto e a que altura; na queda, todos.
       const solto = morto ? 0 : Math.max(m.solto ?? 0, quantoSolta(AR.uEngole.value));
       const ergue = m.ergue ?? 0;

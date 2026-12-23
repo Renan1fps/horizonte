@@ -96,7 +96,7 @@ function pecasDaLancadora(osso = 0) {
 
   // Fio que alimenta o mostrador, preso por presilhas
   const fio = [[0.043, 0.03, -0.24], [0.047, 0.045, -0.19], [0.0445, 0.036, -0.12], [0.046, 0.05, -0.04], [0.043, 0.045, 0.05]];
-  fio.slice(1).forEach((ate, i) => solta(haste(fio[i], ate, 0.0042, 0.0042, 7), '#1a1512', { tipo: COURO }));
+  fio.slice(1).forEach((ate, i) => solta(haste(fio[i], ate, 0.0042, 0.0042, 7), '#1a1512', { tipo: COUROS }));
   for (const [x, y, z] of fio.slice(1, 4)) por(caixa(0.008, 0.014, 0.009, 0.002), PARAFUSO, [x, y, z]);
 
   // Mira: um poste com brasa e duas abas
