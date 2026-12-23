@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { criarMusica } from '../client/sintese/musica.js';
 import { criarSom, forcaDoMotor, iniciarNoGesto, nivelDoRonco, nivelDosInsetos } from '../client/som.js';
 
 /** Contexto de áudio falso: conta os nós que ainda estão ligados em alguma coisa. */
@@ -36,6 +37,7 @@ function contextoFalso() {
     createBufferSource: () => no(['playbackRate']),
     createBiquadFilter: () => no(['frequency', 'Q']),
     createPanner: () => no(['positionX', 'positionY', 'positionZ']),
+    createConvolver: () => no(),
     createDynamicsCompressor: () => no(['threshold', 'knee', 'ratio', 'attack', 'release']),
     createBuffer: (_, n) => ({ getChannelData: () => new Float32Array(n) }),
   };
@@ -213,4 +215,37 @@ test('no fim, o voo cresce e tudo cala antes de o tempo acabar; na partida segui
   assert.equal(mundo.gain.value, 0);
   som.silenciar();
   assert.equal(mundo.gain.value, 1);
+});
+
+test('a música espera o som ser liberado, não dobra, e solta tudo quando sai', () => {
+  const ctx = contextoFalso();
+  const marcados = new Map();
+  let n = 0;
+  const musica = criarMusica(ctx, ctx.destination, { cada: (fn) => (marcados.set(++n, fn), n), parar: (id) => marcados.delete(id) });
+  musica.tocar();
+  const ligados = ctx.ligados.size;
+  assert.ok(ligados > 20);
+  musica.tocar();
+  assert.equal(ctx.ligados.size, ligados, 'pedir de novo não toca duas vezes');
+  for (let i = 0; i < 60; i++) {
+    ctx.currentTime += 1;
+    marcados.get(1)();
+  }
+  assert.ok(ctx.ligados.size > ligados, 'continua marcando notas');
+  musica.parar();
+  musica.tocar(); // voltou antes de sumir: a mesma música sobe de novo
+  assert.equal(marcados.size, 1);
+  musica.parar();
+  marcados.get(n)();
+  assert.equal(ctx.ligados.size, 0);
+  assert.equal(marcados.size, 0);
+  assert.equal(musica.tocando(), false);
+
+  let criou = 0;
+  const som = criarSom({ criarContexto: () => (criou++, contextoFalso()), memoria: memoriaFalsa() });
+  som.musica(true);
+  assert.equal(criou, 0);
+  som.musica(false);
+  som.iniciar();
+  assert.equal(som.quantasVozes(), 0);
 });
