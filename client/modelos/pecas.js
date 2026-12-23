@@ -7,36 +7,62 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AR, GLSL_AR, criarMaterial } from '../shaders/atmosfera.js';
 
-export const caixa = (x, y, z, canto = 0.03) =>
-  new RoundedBoxGeometry(x, y, z, 2, Math.min(canto, x / 2.01, y / 2.01, z / 2.01));
+export const caixa = (x, y, z, canto = 0.03) => {
+  const g = new RoundedBoxGeometry(x, y, z, 2, Math.min(canto, x / 2.01, y / 2.01, z / 2.01));
+  g.userData.quinas = true; // a tinta sabe onde fica a beirada, e a gasta
+  return g;
+};
 export const reta = (x, y, z) => new BoxGeometry(x, y, z);
 export const cilindro = (cima, baixo, altura, lados = 10) => new CylinderGeometry(cima, baixo, altura, lados);
 export const esfera = (raio, lados = 14) => new SphereGeometry(raio, lados, Math.ceil(lados * 0.7));
 export const anel = (raio, grosso, lados = 20) => new TorusGeometry(raio, grosso, 6, lados);
 
+/** Leva uma geometria em pé sobre a origem (+Y) para a reta que sai de `de` e vai a `para`. */
+export function deitar(g, de, para) {
+  const a = new Vector3(...de);
+  const rumo = new Vector3(...para).sub(a).normalize();
+  return g.applyMatrix4(new Matrix4().compose(a, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), rumo), new Vector3(1, 1, 1)));
+}
+/** Barra redonda entre dois pontos: as peças se encontram de verdade. */
+export function haste(de, para, raio, raioNoFim = raio, lados = 10) {
+  const alto = Math.hypot(para[0] - de[0], para[1] - de[1], para[2] - de[2]);
+  return deitar(new CylinderGeometry(raioNoFim, raio, alto, lados).translate(0, alto / 2, 0), de, para);
+}
+
+/** Do que a peça é feita: muda a trama, o brilho e o jeito de gastar. */
+export const PINTADO = 0;
+export const PANO = 1;
+export const COURO = 2;
+
 /**
  * Peça posta no lugar e pintada. Cor acima de 1 acende: a peça brilha sozinha.
  * @param {import('three').BufferGeometry} geometria
  * @param {number|string} cor
- * @param {{osso?:number, em?:number[], gira?:number[], escala?:number[], luz?:number}} [onde]
+ * @param {{osso?:number, em?:number[], gira?:number[], escala?:number[], luz?:number, tipo?:number}} [onde]
  */
-export function peca(geometria, cor, { osso = 0, em = [0, 0, 0], gira = [0, 0, 0], escala = [1, 1, 1], luz = 0 } = {}) {
+export function peca(geometria, cor, { osso = 0, em = [0, 0, 0], gira = [0, 0, 0], escala = [1, 1, 1], luz = 0, tipo = PINTADO } = {}) {
   const g = geometria.index ? geometria.toNonIndexed() : geometria;
+  const n = g.attributes.position.count;
+  // O quarto canal da cor leva o material (parte inteira) e a beirada (fração).
+  const cores = new Float32Array(n * 4);
+  const normais = g.attributes.normal;
+  for (let i = 0; i < n; i++) {
+    const reta = geometria.userData.quinas ? Math.max(Math.abs(normais.getX(i)), Math.abs(normais.getY(i)), Math.abs(normais.getZ(i))) : 1;
+    cores[i * 4 + 3] = tipo + Math.min(0.9, (1 - reta) * 3);
+  }
   g.applyMatrix4(new Matrix4().compose(
     new Vector3(...em), new Quaternion().setFromEuler(new Euler(...gira)), new Vector3(...escala),
   ));
   const tinta = new Color(cor);
   if (luz > 0) tinta.multiplyScalar((1.05 + luz * 0.3) / Math.max(tinta.r, tinta.g, tinta.b));
-  const n = g.attributes.position.count;
-  const cores = new Float32Array(n * 3);
   const ossos = new Uint16Array(n * 4);
   const pesos = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
-    tinta.toArray(cores, i * 3);
+    tinta.toArray(cores, i * 4);
     ossos[i * 4] = osso;
     pesos[i * 4] = 1;
   }
-  g.setAttribute('color', new BufferAttribute(cores, 3));
+  g.setAttribute('color', new BufferAttribute(cores, 4));
   g.setAttribute('skinIndex', new BufferAttribute(ossos, 4));
   g.setAttribute('skinWeight', new BufferAttribute(pesos, 4));
   if (!g.attributes.uv) g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2), 2));
@@ -59,7 +85,27 @@ export function juntar(pecas, { articulada = false } = {}) {
 export const VER_LONGE = 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .16)';
 
 const PINTURA = {
-  funcoes: 'float gLuz;',
+  funcoes: /* glsl */ `
+    float gLuz, gTipo, gLiso;
+    // A altura das falhas, lida em três pontos vizinhos: sai lisa, sem os degraus de dFdx(altura).
+    float altoEm(vec3 l) {
+      vec3 o = l * DETALHE;
+      vec4 r = texture2D(uRuido, o.xy * .31 + o.z * .23);
+      vec4 r2 = texture2D(uRuido, o.zy * 1.7 + o.x * 1.1);
+      if (gTipo < .5) return -smoothstep(.5, .66, r.g * .45 + r2.g * .35 + r2.b * .2) + r2.g * .15;
+      if (gTipo < 1.5) return r.g * 1.2 + r2.r * .5;
+      return r2.g * .5 - pow(1. - abs(r2.g * 2. - 1.), 6.) * .5;
+    }
+    vec3 comSaliencia(vec3 pos, vec3 n, float quanto) {
+      float h = altoEm(vLocal);
+      vec2 d = vec2(altoEm(vLocal + dFdx(vLocal)) - h, altoEm(vLocal + dFdy(vLocal)) - h) * quanto;
+      vec3 sx = dFdx(pos), sy = dFdy(pos);
+      vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+      float det = dot(sx, r1);
+      vec3 g = sign(det) * (d.x * r1 + d.y * r2);
+      return normalize(abs(det) * n - g);
+    }
+  `,
   cor: /* glsl */ `
     vec3 tinta = vColor.rgb;
     float forte = max(tinta.r, max(tinta.g, tinta.b));
@@ -67,30 +113,53 @@ const PINTURA = {
     vec3 onde = vLocal * DETALHE;
     vec4 r = texture2D(uRuido, onde.xy * .31 + onde.z * .23);
     vec4 r2 = texture2D(uRuido, onde.zy * 1.7 + onde.x * 1.1);
-    float gasto = smoothstep(.5, .66, r.g * .45 + r2.g * .35 + r2.b * .2);
+    float gasto = smoothstep(.5, .66, r.g * .45 + r2.g * .35 + r2.b * .2 + CORROI);
+    gTipo = floor(vColor.a + .02);
+    float quina = clamp((vColor.a - gTipo) / .9, 0., 1.);
     vec3 c = tinta * (.72 + .5 * r2.a);
-    c = mix(c, mix(tinta * .3, vec3(.10, .05, .025), FERRUGEM), gasto * .75);
+    if (gTipo < .5) {
+      vec3 oxido = mix(vec3(.10, .05, .025), vec3(.27, .11, .035), r2.b);
+      c = mix(c, mix(tinta * .3, oxido, FERRUGEM), gasto * .75);
+      // A tinta sai primeiro nas beiradas.
+      gLiso = smoothstep(.42, .62, quina * .75 + (r2.g - .5) * .9) * (1. - gasto * .6);
+      c = mix(c, vec3(.36, .34, .31) * (.6 + .6 * r2.b), gLiso * .8);
+    } else if (gTipo < 1.5) {
+      vec2 fio = vec2(vLocal.y + vLocal.x * .35, vLocal.z - vLocal.x * .5) * 1500.;
+      vec2 fw = fwidth(fio);
+      float trama = sin(fio.x) * sin(fio.y) * (1. - smoothstep(.8, 2.6, max(fw.x, fw.y)));
+      c = tinta * (.5 + .75 * r2.a) * (1. + .22 * trama);
+      c = mix(c, tinta * vec3(.42, .34, .27), smoothstep(.5, .7, r.g) * .7); // sujo
+      gLiso = 0.;
+    } else {
+      float vinco = 1. - abs(r2.g * 2. - 1.);
+      c = tinta * (.45 + .7 * r2.a) * (1. - .45 * pow(vinco, 6.));
+      c = mix(c, tinta * 1.9 + .02, smoothstep(.5, .72, r.g * .6 + r2.b * .4) * .45);
+      gLiso = .25;
+    }
     diffuseColor.rgb = gLuz > 0. ? tinta / forte : c;
   `,
   brilho: /* glsl */ `
     vec3 olhar = normalize(vMundo - cameraPosition);
     vec3 n = inverseTransformDirection(normal, viewMatrix);
     float f = pow(1. - saturate(-dot(olhar, n)), 3.);
-    outgoingLight += corDoAr(reflect(olhar, n)) * (.03 + f * .35) * METAL;
+    float metalico = gTipo < .5 ? METAL * (1. + gLiso * 2.5) : gTipo < 1.5 ? .12 : .35;
+    outgoingLight += corDoAr(reflect(olhar, n)) * (.03 + f * .35) * metalico;
     outgoingLight += diffuseColor.rgb * uNeblina * CLARO;
     if (gLuz > 0.) outgoingLight = diffuseColor.rgb * gLuz;
   `,
 };
 
 /** Pano, plástico ou chapa gastos. `detalhe` aperta as manchas, para peças pequenas; `brilho` e `funcoes`
- *  são GLSL somado ao da pintura. */
+ *  são GLSL somado ao da pintura; `relevo` é a altura das falhas da tinta, em metros,
+ *  e `corroi` espalha a ferrugem. */
 export function criarTinta(nome, {
-  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms,
+  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0, corroi = 0,
 } = {}) {
   return criarMaterial({ vertexColors: true, side: lados ? DoubleSide : 0 }, {
     nome: `tinta-${nome}`,
-    funcoes: PINTURA.funcoes + funcoes,
-    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)),
+    funcoes: PINTURA.funcoes.replace('DETALHE', detalhe.toFixed(2)) + funcoes,
+    cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)).replace('CORROI', corroi.toFixed(3)),
+    normal: relevo ? `if (gLuz <= 0.) normal = comSaliencia(-vViewPosition, normal, ${relevo.toFixed(5)});` : '',
     brilho: PINTURA.brilho.replace('METAL', metal.toFixed(2)).replace('CLARO', claro.toFixed(2)) + brilho,
     neblina,
     uniforms,

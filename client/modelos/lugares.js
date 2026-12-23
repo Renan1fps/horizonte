@@ -6,7 +6,7 @@ import {
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { AR, GLSL_AR } from '../shaders/atmosfera.js';
-import { anel, caixa, cilindro, criarTinta, esfera, juntar, malhaFixa, peca } from './pecas.js';
+import { PANO, anel, caixa, cilindro, criarTinta, esfera, haste, juntar, malhaFixa, peca } from './pecas.js';
 
 const { nave: NAVE, guincho: GUINCHO, nucleo: NUCLEO } = CONFIG;
 const AMBAR = '#ff9f35';
@@ -61,6 +61,11 @@ function liberar(scene, ...malhas) {
 const CHAO_DA_NAVE = 3.5;
 /** O olho de quem está a bordo, medido do centro da nave no chão: de pé, de frente para a porta. */
 export const OLHO_NA_NAVE = { y: CHAO_DA_NAVE + 2.2, z: 0.7 };
+
+/** Onde cada amigo se senta, de frente para o corredor. `piso` é medido do chão embaixo da nave. */
+export const BANCOS_DA_NAVE = [[-1, 2.1], [1, 1.9], [-1, 1.2]].map(([s, z]) => ({
+  x: NAVE.x + s * 1.42, z: NAVE.z + z, rotY: (s * Math.PI) / 2, piso: CHAO_DA_NAVE + 0.67,
+}));
 
 /** O que se vê de dentro: uma cabine estreita com a porta aberta para o vale. */
 function geometriaDaCabineDaNave() {
@@ -201,6 +206,7 @@ export function criarNave({ scene }) {
       rampa.scale.z = Math.max(0.02, aberta);
       rampa.visible = aberta > 0 && subiu < 600;
       dentro.visible = aBordo;
+      AR.uLampadas.value[3].set(NAVE.x, chao + 2.6 + subiu, NAVE.z, aBordo ? 0 : 2.5);
       malha.visible = !aBordo && subiu < 600;
       farol.visible = facho.visible = subiu < 600;
       posicionar();
@@ -212,24 +218,76 @@ export function criarNave({ scene }) {
 }
 
 export function criarGuincho({ scene }) {
-  const ferro = criarTinta('guincho', { metal: 0.6, ferrugem: 1 });
+  const ferro = criarTinta('guincho', { metal: 0.6, ferrugem: 1, detalhe: 1.6, relevo: 0.006 });
   const CABO_ALTO = 4.6;
 
   const torre = [];
   const por = (lista, g, c, em, resto) => lista.push(peca(g, c, { em, ...resto }));
+  const barra = (lista, de, para, raio, c, raioNoFim) => lista.push(peca(haste(de, para, raio, raioNoFim, 10), c));
+  /** Chapa de junção com quatro parafusos, virada para +Z e -Z. */
+  const junta = (lista, [x, y, z], lado = 0.34) => {
+    for (const s of [-1, 1]) {
+      por(lista, caixa(lado, lado, 0.035, 0.01), CASCO_ESCURO, [x, y, z + s * 0.15]);
+      for (const dx of [-1, 1]) for (const dy of [-1, 1]) por(lista, cilindro(0.022, 0.026, 0.03, 6), CASCO, [x + dx * lado * 0.33, y + dy * lado * 0.33, z + s * 0.175], { gira: [Math.PI / 2, 0, 0] });
+    }
+  };
+  // Dois cavaletes: cada pé vai do bloco de concreto à viga, e as travessas ligam os dois.
+  const PE = 2.15;
+  const ALTO = 5.2;
+  const noPe = (s, t, z) => [s * (PE + (1.3 - PE) * t), 0.25 + (ALTO - 0.25) * t, z * (1 - t * 0.75)];
   for (const s of [-1, 1]) {
-    por(torre, cilindro(0.09, 0.13, 5.6, 8), FERRO, [s * 1.75, 2.6, 0], { gira: [0, 0, s * 0.16] });
-    por(torre, caixa(0.7, 0.3, 0.8, 0.08), CASCO_ESCURO, [s * 2.2, 0.08, 0]);
-    por(torre, cilindro(0.05, 0.05, 2.2, 6), REMENDO, [s * 1.35, 4.2, 0], { gira: [0, 0, s * 0.95] });
+    for (const f of [-1, 1]) {
+      const z = f * 0.62;
+      barra(torre, noPe(s, 0, z), noPe(s, 1, z), 0.085, FERRO, 0.07);
+      por(torre, caixa(0.52, 0.42, 0.46, 0.05), '#6f6c64', [s * PE, 0.06, z]);
+      por(torre, caixa(0.34, 0.04, 0.3, 0.01), CASCO_ESCURO, [s * PE, 0.285, z]);
+      for (const dx of [-0.12, 0.12]) por(torre, cilindro(0.02, 0.02, 0.07, 6), CASCO, [s * PE + dx, 0.32, z + f * 0.09]);
+    }
+    for (const t of [0.22, 0.5, 0.78]) barra(torre, noPe(s, t, -0.62), noPe(s, t, 0.62), 0.04, REMENDO);
+    barra(torre, noPe(s, 0.22, -0.62), noPe(s, 0.5, 0.62), 0.025, FERRO);
+    barra(torre, noPe(s, 0.5, 0.62), noPe(s, 0.78, -0.62), 0.025, FERRO);
+    // Mão-francesa entre o pé e a viga
+    barra(torre, noPe(s, 0.72, 0), [s * 0.45, ALTO - 0.06, 0], 0.045, REMENDO);
+    junta(torre, [s * 1.3, ALTO - 0.03, 0]);
+    junta(torre, [s * 0.45, ALTO - 0.02, 0], 0.22);
+    barra(torre, noPe(s, 0.72, -0.2), noPe(s, 0.72, 0.2), 0.06, CASCO_ESCURO);
   }
-  por(torre, caixa(3.1, 0.24, 0.3, 0.05), REMENDO, [0, 5.2, 0]);
-  por(torre, cilindro(0.42, 0.42, 0.14, 20), FERRO, [0, CABO_ALTO + 0.38, 0], { gira: [Math.PI / 2, 0, Math.PI / 2] });
-  por(torre, anel(0.42, 0.05, 24), CASCO, [0, CABO_ALTO + 0.38, 0], { gira: [0, Math.PI / 2, 0] });
-  por(torre, esfera(0.11, 10), AMBAR, [0, 5.48, 0], { luz: 3 });
+  por(torre, caixa(3.1, 0.07, 0.28, 0.012), REMENDO, [0, ALTO + 0.12, 0]); // viga em I
+  por(torre, caixa(3.1, 0.2, 0.08, 0.01), REMENDO, [0, ALTO, 0]);
+  por(torre, caixa(3.1, 0.07, 0.28, 0.012), REMENDO, [0, ALTO - 0.12, 0]);
+  // Roldana entre duas chapas, no eixo que atravessa as duas
+  const ROLDANA = CABO_ALTO + 0.2;
+  for (const s of [-1, 1]) {
+    por(torre, caixa(0.05, 0.62, 0.34, 0.015), CASCO_ESCURO, [s * 0.2, ROLDANA + 0.12, 0]);
+    por(torre, cilindro(0.07, 0.07, 0.05, 8), CASCO, [s * 0.24, ROLDANA, 0], { gira: [0, 0, Math.PI / 2] });
+    por(torre, cilindro(0.3, 0.3, 0.02, 24), CASCO, [s * 0.15, ROLDANA, 0], { gira: [0, 0, Math.PI / 2] });
+  }
+  por(torre, cilindro(0.24, 0.24, 0.3, 24), FERRO, [0, ROLDANA, 0], { gira: [0, 0, Math.PI / 2] });
+  por(torre, cilindro(0.04, 0.04, 0.52, 10), CASCO, [0, ROLDANA, 0], { gira: [0, 0, Math.PI / 2] });
+  // Lâmpada na ponta da viga, com gaiola
+  const [LX, LY] = [1.45, ALTO - 0.5];
+  barra(torre, [LX, ALTO - 0.1, 0], [LX, LY + 0.22, 0], 0.02, FERRO);
+  por(torre, cilindro(0.06, 0.2, 0.14, 18), CASCO_ESCURO, [LX, LY + 0.16, 0]);
+  por(torre, esfera(0.075, 14), AMBAR, [LX, LY, 0], { luz: 6 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    barra(torre, [LX + Math.sin(a) * 0.12, LY + 0.1, Math.cos(a) * 0.12], [LX + Math.sin(a) * 0.09, LY - 0.11, Math.cos(a) * 0.09], 0.007, FERRO);
+  }
+  por(torre, anel(0.115, 0.007, 18), FERRO, [LX, LY - 0.01, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(torre, anel(0.09, 0.007, 18), FERRO, [LX, LY - 0.11, 0], { gira: [Math.PI / 2, 0, 0] });
+  // Fio da lâmpada, descendo pelo pé até o painel
+  const fio = [[LX, ALTO + 0.1, 0.1], noPe(1, 0.8, 0.75), noPe(1, 0.4, 0.75), [1.68, 1.15, 0.95]];
+  fio.slice(1).forEach((ate, i) => barra(torre, fio[i], ate, 0.012, '#17181a'));
   // Painel de quem opera
-  por(torre, caixa(0.4, 1.0, 0.35, 0.05), CASCO_ESCURO, [1.5, 0.5, 0.9]);
-  por(torre, cilindro(0.025, 0.025, 0.5, 6), CASCO, [1.5, 1.2, 0.9], { gira: [0.5, 0, 0] });
-  por(torre, esfera(0.06, 8), '#ff5a2a', [1.5, 1.43, 1.02], { luz: 1 });
+  por(torre, caixa(0.44, 0.06, 0.4, 0.02), '#6f6c64', [1.5, 0.03, 0.95]);
+  por(torre, caixa(0.1, 0.85, 0.1, 0.015), FERRO, [1.5, 0.45, 0.95]);
+  por(torre, caixa(0.42, 0.5, 0.24, 0.035), CASCO_ESCURO, [1.5, 1.0, 0.95]);
+  por(torre, caixa(0.36, 0.42, 0.03, 0.012), CASCO, [1.5, 1.0, 1.075]);
+  por(torre, caixa(0.05, 0.24, 0.03, 0.008), '#0c0c0e', [1.56, 1.0, 1.09]);
+  barra(torre, [1.56, 1.0, 1.08], [1.56, 1.1, 1.28], 0.016, CASCO);
+  por(torre, esfera(0.042, 10), '#ff5a2a', [1.56, 1.115, 1.3], { luz: 0.6 });
+  por(torre, cilindro(0.045, 0.045, 0.03, 16), '#e9dcc0', [1.4, 1.1, 1.09], { gira: [Math.PI / 2, 0, 0] });
+  por(torre, cilindro(0.018, 0.018, 0.03, 10), AMBAR, [1.4, 0.92, 1.09], { gira: [Math.PI / 2, 0, 0], luz: 1.6 });
   const torres = new InstancedMesh(juntar(torre), ferro, 2);
   [GUINCHO.zCima, GUINCHO.zBaixo].forEach((z, i) => {
     torres.setMatrixAt(i, new Matrix4().makeTranslation(GUINCHO.x, altura(z), z));
@@ -247,19 +305,60 @@ export function criarGuincho({ scene }) {
 
   // Cabine aberta: quem desce vê o vale.
   const c = [];
-  por(c, cilindro(1.35, 1.25, 0.16, 16), CASCO_ESCURO, [0, 0.02, 0]);
-  por(c, anel(1.32, 0.05, 28), CASCO, [0, 1.05, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(c, anel(1.32, 0.03, 28), FERRO, [0, 0.55, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(c, cilindro(0.5, 1.45, 0.4, 16), REMENDO, [0, 3.0, 0]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    por(c, cilindro(0.035, 0.035, 2.8, 6), FERRO, [Math.sin(a) * 1.3, 1.42, Math.cos(a) * 1.3]);
+  por(c, cilindro(1.34, 1.3, 0.05, 28), CASCO_ESCURO, [0, 0.08, 0]);
+  por(c, cilindro(1.26, 1.1, 0.12, 28), FERRO, [0, 0.0, 0]);
+  por(c, anel(1.33, 0.04, 40), REMENDO, [0, 0.07, 0], { gira: [Math.PI / 2, 0, 0] });
+  for (let i = -4; i <= 4; i++) por(c, caixa(2 * Math.sqrt(1.25 ** 2 - (i * 0.27) ** 2), 0.02, 0.2, 0.006), i % 2 ? '#5b4a38' : '#66543f', [0, 0.115, i * 0.27]); // tábuas
+  // Seis colunas do piso ao telhado; a grade fecha tudo menos a porta.
+  const COLUNAS = 6;
+  const coluna = (i) => ((i + 0.5) / COLUNAS) * Math.PI * 2;
+  const naBorda = (a, y, r = 1.28) => [Math.sin(a) * r, y, Math.cos(a) * r];
+  for (let i = 0; i < COLUNAS; i++) {
+    const a = coluna(i);
+    barra(c, naBorda(a, 0.06), naBorda(a, 2.86), 0.034, FERRO);
+    por(c, caixa(0.13, 0.1, 0.13, 0.015), CASCO_ESCURO, naBorda(a, 0.14), { gira: [0, a, 0] });
+    por(c, caixa(0.11, 0.09, 0.11, 0.015), CASCO_ESCURO, naBorda(a, 2.8), { gira: [0, a, 0] });
+    if (i === COLUNAS - 1) continue; // a porta
+    const b = coluna(i + 1);
+    const PARTES = 5;
+    for (let k = 0; k < PARTES; k++) {
+      const [de, ate] = [a + ((b - a) * k) / PARTES, a + ((b - a) * (k + 1)) / PARTES];
+      barra(c, naBorda(de, 1.06), naBorda(ate, 1.06), 0.03, CASCO);
+      barra(c, naBorda(de, 0.6), naBorda(ate, 0.6), 0.018, FERRO);
+      if (k > 0) barra(c, naBorda(de, 0.1), naBorda(de, 1.05), 0.012, FERRO);
+    }
   }
-  por(c, cilindro(0.06, 0.06, 1.5, 8), FERRO, [0, 3.85, 0]);
-  por(c, caixa(0.3, 0.3, 0.5, 0.06), FERRO, [0, CABO_ALTO, 0]);
-  por(c, cilindro(0.09, 0.09, 0.16, 10), AMBAR, [0, 2.72, 0], { luz: 3 });
+  // Telhado de chapas, com aba e cume
+  por(c, cilindro(0.3, 1.46, 0.42, 18), REMENDO, [0, 3.09, 0]);
+  por(c, anel(1.46, 0.028, 40), CASCO_ESCURO, [0, 2.89, 0], { gira: [Math.PI / 2, 0, 0] });
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    barra(c, naBorda(a, 2.91, 1.45), naBorda(a, 3.31, 0.3), 0.016, CASCO_ESCURO);
+  }
+  por(c, cilindro(0.16, 0.32, 0.12, 14), FERRO, [0, 3.35, 0]);
+  barra(c, [0, 3.35, 0], [0, CABO_ALTO - 0.1, 0], 0.05, FERRO);
+  // Carrinho que corre nos cabos
+  por(c, caixa(0.36, 0.2, 0.5, 0.03), CASCO_ESCURO, [0, CABO_ALTO - 0.12, 0]);
+  for (const s of [-1, 1]) for (const z of [-0.17, 0.17]) por(c, cilindro(0.08, 0.08, 0.04, 14), CASCO, [s * 0.12, CABO_ALTO + 0.02, z], { gira: [0, 0, Math.PI / 2] });
+  // Lâmpada pendurada no centro
+  barra(c, [0, 2.95, 0], [0, 2.62, 0], 0.012, FERRO);
+  por(c, cilindro(0.05, 0.19, 0.12, 18), CASCO_ESCURO, [0, 2.58, 0]);
+  por(c, esfera(0.07, 14), AMBAR, [0, 2.48, 0], { luz: 6 });
+  por(c, caixa(0.5, 0.34, 0.012, 0.004), '#8a7a52', [0.35, 1.45, -1.23], { gira: [0.05, -0.28, 0.04], tipo: PANO }); // lona amarrada
   const cabine = malhaFixa(juntar(c), ferro);
-  scene.add(torres, cabo, cabine);
+  // O brilho no ar em volta de cada lâmpada; a luz nas coisas vem de uLampadas.
+  const halos = [0, 1, 2].map(() => criarLuz({
+    largura: 3.2, alto: 3.2,
+    desenho: /* glsl */ `
+      float r = length(p);
+      c = vec3(1., .55, .2) * (exp(-r * 16.) * 1.1 + exp(-r * 4.5) * .2) * exp(-vLonge * .02) * (1. - smoothstep(.6, 1., r));`,
+  }));
+  scene.add(torres, cabo, cabine, ...halos);
+  const lampadas = AR.uLampadas.value;
+  [GUINCHO.zCima, GUINCHO.zBaixo].forEach((z, i) => {
+    halos[i].position.set(GUINCHO.x + LX, altura(z) + LY, z);
+    lampadas[i].set(GUINCHO.x + LX, altura(z) + LY, z, 3);
+  });
 
   return {
     cabine,
@@ -268,12 +367,15 @@ export function criarGuincho({ scene }) {
       const andando = pos > 0 && pos < 1;
       cabine.position.set(GUINCHO.x, altura(z), z);
       cabine.rotation.z = andando ? Math.sin(relogio * 2.1) * 0.02 : 0;
+      halos[2].position.set(GUINCHO.x, altura(z) + 2.48, z);
+      lampadas[2].set(GUINCHO.x, altura(z) + 2.48, z, 2.6);
     },
     destruir() {
       scene.remove(torres, cabo, cabine);
       for (const m of [torres, cabo, cabine]) m.geometry.dispose();
       torres.dispose();
       ferro.dispose();
+      liberar(scene, ...halos);
     },
   };
 }

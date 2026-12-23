@@ -5,6 +5,7 @@ import {
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { pecasDaArma } from './arma.js';
+import { BANCOS_DA_NAVE } from './lugares.js';
 import {
   VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarContorno, criarCorpo, criarTinta, esfera, joelho,
   juntar, peca, reta,
@@ -101,6 +102,7 @@ const POSES = {
   pe: { alto: 0.88, inclina: 0.06, passada: 0.75, ergue: 0.1, bracos: 0.45 },
   correndo: { alto: 0.82, inclina: 0.34, passada: 1.35, ergue: 0.24, bracos: 1.05 },
   agachado: { alto: 0.52, inclina: 0.5, passada: 0.5, ergue: 0.07, bracos: 0.25 },
+  sentado: { alto: 0.6, inclina: -0.04, passada: 0.75, ergue: 0, bracos: 0 },
 };
 
 function etiqueta() {
@@ -217,7 +219,8 @@ export function criarAmigos({ scene }) {
     a.coice = Math.max(0, a.coice - dt / 0.3);
     a.fase = (a.fase + andou / (2 * a.passada)) % 1;
 
-    const chao = altura(j.z);
+    const sentado = j.piso !== undefined;
+    const chao = j.piso ?? altura(j.z);
     const mexe = Math.min(1, rapidez / 1.2) * (1 - a.tomba);
     giro.setFromAxisAngle(EIXO_Y, j.rotY);
     deitado.setFromAxisAngle(EIXO_X, a.tomba * 1.45);
@@ -250,10 +253,10 @@ export function criarAmigos({ scene }) {
       const vai = (noAr ? t - 0.5 : 0.5 - t) * a.passada * mexe;
       const ergue = noAr ? Math.sin(t * Math.PI) * a.ergue * mexe : 0;
       const junta = local(s * 0.12, alto, 0.05, v[4]);
-      const pe = local(s * 0.14, 0.07 + a.tomba * 0.06, s * 0.05 * (1 - mexe) - a.tomba * 0.12 * (s + 1), v[5]);
+      const pe = local(s * 0.14, 0.07 + a.tomba * 0.06, sentado ? -0.44 : s * 0.05 * (1 - mexe) - a.tomba * 0.12 * (s + 1), v[5]);
       pe.x += ux * vai;
       pe.z += uz * vai;
-      if (a.tomba < 0.5) pe.y += altura(pe.z) - chao;
+      if (a.tomba < 0.5 && !sentado) pe.y += altura(pe.z) - chao;
       pe.y += ergue;
       const frente = rumo(0, a.tomba * 0.4, -1, v[6]);
       const meio = joelho(junta, pe, COXA, CANELA, frente, v[7]);
@@ -261,7 +264,7 @@ export function criarAmigos({ scene }) {
       apontar(ossos[canela], meio, pe, frente);
     });
 
-    const armado = !caiu && !comNucleo && j.estado === 'ativo';
+    const armado = !caiu && !comNucleo && !sentado && j.estado === 'ativo';
     const aponta = armado && rapidez < 4.2 && a.aceno === 0; // correndo ou acenando, a arma vai baixa
     const coice = a.coice * a.coice;
     [[BRACO_E, ANTE_E, -1, 0.5], [BRACO_D, ANTE_D, 1, 0]].forEach(([braco, ante, s, defasa]) => {
@@ -273,6 +276,7 @@ export function criarAmigos({ scene }) {
         mao = rumo(0.12 + onda, 0.56, -0.06, v[5]);
       } else if (comNucleo) mao = rumo(-s * 0.13, -0.24, -0.44, v[5]);
       else if (caiu) mao = rumo(s * 0.3, s * 0.3, -0.12, v[5]);
+      else if (sentado) mao = rumo(-s * 0.1, -0.4, -0.34, v[5]); // nos joelhos
       else if (aponta && s > 0) mao = rumo(-0.25, -0.2 + olha * 0.25, -0.38 + coice * 0.1, v[5]);
       else if (aponta) mao = rumo(0.33, -0.16 + olha * 0.4, -0.5 + coice * 0.1, v[5]);
       else if (s > 0) mao = rumo(-0.04, -0.36 + 0.12 * inclina, -0.3 - balanca * 0.5, v[5]);
@@ -301,15 +305,20 @@ export function criarAmigos({ scene }) {
     atualizar(dt, visao, camera) {
       const { estado, eu, meuId } = visao;
       const vistos = new Set();
-      for (const j of estado.jogadores) {
-        if (j.id === meuId || j.naNave || !['ativo', 'caido', 'ausente'].includes(j.estado)) continue;
+      let lugar = 0;
+      for (const noEstado of estado.jogadores) {
+        let j = noEstado;
+        if (j.id === meuId || (j.naNave && !eu.naNave) || !['ativo', 'caido', 'ausente'].includes(j.estado)) continue;
+        // Quem está a bordo vê os outros sentados nos bancos; de fora, eles somem dentro da nave.
+        if (j.naNave) j = { ...j, ...BANCOS_DA_NAVE[lugar++ % BANCOS_DA_NAVE.length], rotX: 0, postura: 'sentado' };
+        if (j.piso !== undefined) j.piso += altura(CONFIG.nave.z) + (visao.naveSubiu ?? 0);
         vistos.add(j.id);
         if (!amigos.has(j.id)) amigos.set(j.id, criar(j));
         const a = amigos.get(j.id);
         posar(a, j, dt, estado.nucleo.portador === j.id);
 
         const diferenca = ordemDaCamada(j.camada) - ordemDaCamada(eu.camada);
-        a.contorno.malha.visible = diferenca !== 0;
+        a.contorno.malha.visible = diferenca !== 0 && j.piso === undefined;
         if (diferenca < 0) a.contorno.cor.setRGB(0.25, 0.75, 2.2);
         else a.contorno.cor.setRGB(2.4, 0.22, 0.1);
 
@@ -320,8 +329,8 @@ export function criarAmigos({ scene }) {
         a.tag.escrever(j.nome, LEGENDA[j.estado] ? `${j.camada} · ${LEGENDA[j.estado]}` : j.camada, j.cor);
         const tamanho = 0.7 + longe * 0.13;
         a.tag.sprite.scale.set(tamanho, tamanho / 4, 1);
-        const acima = j.estado === 'caido' ? 0.75 : j.postura === 'agachado' ? 1.55 : 2.15;
-        a.tag.sprite.position.set(j.x, altura(j.z) + acima + tamanho * 0.12, j.z);
+        const acima = j.estado === 'caido' ? 0.75 : ['agachado', 'sentado'].includes(j.postura) ? 1.55 : 2.15;
+        a.tag.sprite.position.set(j.x, (j.piso ?? altura(j.z)) + acima + tamanho * 0.12, j.z);
       }
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
     },

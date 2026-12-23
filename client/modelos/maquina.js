@@ -43,8 +43,8 @@ const POSES = {
 // A luz do tambor. A forma também muda, para não depender só da cor: `anel` 0 é um ponto cheio e 1 é um aro;
 // `fenda` achata em risco; `pisca` é por segundo.
 const OLHOS = {
-  vagar: { cor: [1, 0.62, 0.3], forca: 0.8, raio: 0.34, anel: 0, fenda: 0.75, pisca: 0.25 },
-  escutar: { cor: [1, 0.86, 0.66], forca: 0.42, raio: 0.34, anel: 1, fenda: 0, pisca: 0.6 },
+  vagar: { cor: [1, 0.62, 0.3], forca: 1.05, raio: 0.34, anel: 0, fenda: 0.75, pisca: 0.25 },
+  escutar: { cor: [1, 0.86, 0.66], forca: 0.7, raio: 0.34, anel: 1, fenda: 0, pisca: 0.6 },
   investigar: { cor: [1, 0.74, 0.1], forca: 1.7, raio: 0.5, anel: 0.5, fenda: 0, pisca: 1.2 },
   cacar: { cor: [1, 0.07, 0.025], forca: 1.9, raio: 0.72, anel: 0, fenda: 0, pisca: 0 },
   vigiar: { cor: [1, 0.07, 0.025], forca: 1.5, raio: 0.5, anel: 0, fenda: 0.75, pisca: 0.5 },
@@ -148,8 +148,11 @@ const CONTRALUZ = /* glsl */ `
   float frente = max(dot(olhar, uParaLuz), 0.);
   float borda = pow(1. - saturate(-dot(olhar, n)), 5.) * saturate(.4 + .6 * n.y);
   outgoingLight += uLuzCor * (.03 + .22 * frente * frente) * borda;
+  // Um fio de luz em todo o contorno, mais forte por cima e do lado do buraco negro.
+  float fio = pow(1. - saturate(-dot(olhar, n)), 3.5);
+  outgoingLight += (uNeblina * .5 + uLuzCor * .06 * smoothstep(-.2, .8, dot(n, uParaLuz))) * fio * (.35 + .65 * saturate(n.y + .3)) * (1. - uFechado * .3);
   outgoingLight += vec3(1.4, .55, .16) * uDor * (.12 + pow(1. - saturate(-dot(olhar, n)), 2.));
-  if (gLuz > 0.) outgoingLight = uOlho * uOlho * gLuz * .62;`;
+  if (gLuz > 0.) outgoingLight = uOlho * uOlho * gLuz * .3;`;
 
 /** O clarão do tambor: um plano virado para a câmera, que cresce com a distância para se ver a 40 m. */
 function criarOlho() {
@@ -201,7 +204,7 @@ export function criarMaquinaVisivel({ scene }) {
   const uOlho = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('maquina', {
-    metal: 0.4, ferrugem: 1, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
+    metal: 0.4, ferrugem: 1, corroi: 0.06, detalhe: 1.7, relevo: 0.005, lados: true, funcoes: 'uniform vec3 uOlho; uniform float uDor;', brilho: CONTRALUZ, uniforms: { uOlho, uDor },
     neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .36)', // escura contra a névoa
   });
   const { malha, ossos } = criarCorpo(geometria, tinta, 21, 3.6);

@@ -22,7 +22,7 @@ export function lerAr(eu) {
   const vezes = eu.fator > 1 ? `×${Math.round(eu.fator * 10) / 10}` : '';
   if (eu.ar <= 0) return { numero: '0', vezes, situacao: 'vazio', nota: `Sem ar. Você cai em ${Math.ceil(eu.restaSeg)} s` };
   if (eu.ar < AR_BAIXO) return { numero, vezes, situacao: 'baixo', nota: vezes ? 'Ar baixo, e caindo rápido' : 'Ar baixo' };
-  if (vezes) return { numero, vezes, situacao: 'pagando', nota: 'Alguém está mais fundo que você' };
+  if (vezes) return { numero, vezes, situacao: 'pagando', nota: 'Alguém está mais fundo' };
   return { numero, vezes, situacao: 'normal', nota: '' };
 }
 
@@ -157,15 +157,15 @@ export function criarHud({ raiz }) {
   const arNumero = el('strong', 'grande');
   const arVezes = el('span', 'vezes');
   const arNota = el('p', 'nota');
+  const camada = el('p', 'camada');
   const ar = el('section', 'ar',
     el('div', 'linha', el('i', 'icone'), arNumero, el('span', 'unidade', '% de ar'), arVezes),
-    el('div', 'barra', el('i')), arNota);
+    el('div', 'barra', el('i')), arNota, camada);
 
   const mareRelogio = el('strong', 'grande');
-  const mareVezes = el('span', 'vezes');
   const mareNota = el('p', 'nota');
   const mare = el('section', 'mare',
-    el('div', 'linha', el('span', 'unidade', 'Maré em'), mareRelogio, mareVezes), mareNota);
+    el('div', 'linha', el('span', 'unidade', 'Maré em'), mareRelogio), mareNota);
 
   const amigos = el('ul', 'amigos');
   const linhas = new Map();
@@ -320,11 +320,11 @@ export function criarHud({ raiz }) {
     } else if (caido) {
       por(telaTitulo, 'texto', 'Você caiu');
       por(telaMotivo, 'texto', motivoDaQueda);
-      por(telaConta, 'texto', `${Math.ceil(eu.restaSeg)} s`);
+      por(telaConta, 'texto', `${Math.ceil(eu.restaSeg)} s para o socorro`);
       por(telaConta, 'visivel', !acabou);
       por(telaAjuda, 'texto', acabou
         ? 'Não sobrou ninguém de pé. A expedição acabou.'
-        : `Um amigo levanta você em ${CONFIG.caido.socorroSeg} s, se chegar a tempo.`);
+        : `Depois disso você morre. Um amigo ao seu lado leva ${CONFIG.caido.socorroSeg} s para levantar você.`);
     } else if (morto) {
       por(telaTitulo, 'texto', 'Você morreu');
       por(telaMotivo, 'texto', 'O que você levava ficou no chão. Alguém ainda pode buscar.');
@@ -390,7 +390,7 @@ export function criarHud({ raiz }) {
       const lidaMare = lerMare(estado);
       por(mare, 'situacao', lidaMare.situacao);
       por(mareRelogio, 'texto', lidaMare.relogio);
-      por(mareVezes, 'texto', lidaMare.vezes);
+      por(camada, 'texto', `Você está: ${eu.camada}`);
       por(mareNota, 'texto', lidaMare.ritmo);
 
       mostrarAmigos(visao);

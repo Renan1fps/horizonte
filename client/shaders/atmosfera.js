@@ -1,5 +1,5 @@
 // O ar do vale: neblina com luz espalhada, usada por tudo o que a T08 desenha.
-import { Color, MeshLambertMaterial, MeshDepthMaterial, ShaderChunk, Vector3 } from 'three';
+import { Color, MeshLambertMaterial, MeshDepthMaterial, ShaderChunk, Vector3, Vector4 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 
 /** Uniforms compartilhados. `ceu.js` cuida da luz e `cena.js`, da neblina e do vento. */
@@ -11,10 +11,14 @@ export const AR = {
   uZenite: { value: new Color(0.2, 0.3, 0.5) },
   uClarao: { value: 0 }, // com o buraco negro alto e fora da vista, o clarão dele ainda enche o céu
   uDensidade: { value: 0.01 },
+  uFrio: { value: new Color(0.1, 0.13, 0.19) }, // o ar longe do buraco negro, visto do mirante
+  uMirante: { value: 0 }, // 1 no alto da Crista, 0 no resto do vale
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
+  // x, y, z e força das lâmpadas: duas torres do guincho, a cabine e o anel sob a nave.
+  uLampadas: { value: [0, 1, 2, 3].map(() => new Vector4(0, -999, 0, 0)) },
 };
 
 const numero = (n) => n.toFixed(4);
@@ -24,10 +28,22 @@ const trechos = CONFIG.vale.perfil.slice(1).map(([z, y], i) => {
 });
 
 export const GLSL_AR = /* glsl */ `
-uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite;
-uniform float uDensidade, uFechado, uVento, uNuvens, uClarao;
+uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite, uFrio;
+uniform float uDensidade, uFechado, uVento, uNuvens, uClarao, uMirante;
 uniform sampler2D uRuido;
+uniform vec4 uLampadas[4];
 
+vec3 luzDasLampadas(vec3 pos, vec3 n) {
+  float soma = 0.;
+  for (int i = 0; i < 4; i++) {
+    vec3 v = uLampadas[i].xyz - pos;
+    float d2 = dot(v, v);
+    if (d2 > 200.) continue;
+    float some = 1. - d2 / 200.;
+    soma += uLampadas[i].w * (.25 + .75 * max(dot(n, v) / sqrt(d2 + .01), 0.)) * some * some / (1.6 + d2 * .4);
+  }
+  return vec3(1., .5, .17) * soma;
+}
 float alturaDoVale(float z) {
   float y = ${numero(CONFIG.vale.perfil[0][1])};
   ${trechos.join('\n  ')}
@@ -39,16 +55,18 @@ float noFundo(float z) { return smoothstep(340., 385., z); }
 vec3 corDoAr(vec3 dir) {
   float s = max(dot(dir, uParaLuz), 0.);
   float s2 = s * s, s8 = s2 * s2 * s2 * s2;
-  return uNeblina + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8 + .75 * uClarao * s2 * s);
+  vec3 naMata = uNeblina + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8 + .75 * uClarao * s2 * s);
+  vec3 doAlto = mix(uFrio, uNeblina * .8, smoothstep(.55, 1., s)) + uEspalha * (.2 * s8 + .5 * s8 * s8 * s8);
+  return mix(naMata, doAlto, uMirante);
 }
 // O buraco negro alto fica fora da vista: o clarão desce do alto do céu em raios largos.
 vec3 claraoDoAlto(vec3 dir) {
   float s = max(dot(dir, uParaLuz), 0.);
   vec3 lado = normalize(cross(vec3(0., 1., 0.), uParaLuz));
   float volta = atan(dot(dir, cross(uParaLuz, lado)), dot(dir, lado)) / 6.2832;
-  float leque = texture2D(uRuido, vec2(volta * 3., .3 + uNuvens * .0015)).a;
+  float leque = textureLod(uRuido, vec2(volta * 3., .3 + uNuvens * .0015), 0.).a;
   float s2 = s * s;
-  return uEspalha * uClarao * s2 * s2 * s * (.9 + 2.4 * smoothstep(.38, .7, leque));
+  return uEspalha * uClarao * (1. - .8 * uMirante) * s2 * s2 * s * (.9 + 2.4 * smoothstep(.38, .7, leque));
 }
 // Mais densa junto do chão, com manchas que andam.
 vec3 comNeblina(vec3 cor, vec3 pos) {
@@ -91,7 +109,7 @@ function trocar(codigo, de, para) {
  * MeshLambertMaterial com o ar do vale.
  * @param {object} parametros  do MeshLambertMaterial
  * @param {{nome:string, vento?:{forca:number, altura:string}, folhagem?:number,
- *   cor?:string, normal?:string, brilho?:string, semNeblina?:string, funcoes?:string}} partes
+ *   cor?:string, normal?:string, brilho?:string, neblina?:string, funcoes?:string, atributos?:string, vertice?:string}} partes
  *   trechos GLSL: `cor` muda diffuseColor, `normal` muda normal, `brilho` soma em outgoingLight;
  *   `folhagem` deixa a luz atravessar
  */
@@ -104,9 +122,11 @@ export function criarMaterial(parametros, partes) {
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
       varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
-      uniform float uVento;`);
+      uniform float uVento;
+      ${partes.atributos ?? ''}`);
     v = trocar(v, '#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position;
+      ${partes.vertice ?? ''}
       ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}`);
     v = trocar(v, '#include <project_vertex>', `#include <project_vertex>
       {
@@ -126,12 +146,16 @@ export function criarMaterial(parametros, partes) {
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float contra = saturate(dot(geometryViewDir, -directLight.direction));
          float dotNL = saturate(dot(geometryNormal, directLight.direction) * .6 + .4) * .75
-           + ${numero(partes.folhagem)} * (.18 + contra * contra * contra);`,
+           + ${numero(partes.folhagem)} * (${partes.soNaBorda
+    // A copa é uma massa: a luz atravessa só onde ela acaba, contra o buraco negro.
+    ? '.05 + contra * contra * contra * contra * (.12 + 1.1 * pow(1. - abs(dot(geometryNormal, geometryViewDir)), 1.5))'
+    : '.18 + contra * contra * contra'});`,
       ));
     }
     f = trocar(f, '#include <normal_fragment_maps>',
       `#include <normal_fragment_maps>\n{ ${partes.normal ?? ''} }`);
     f = trocar(f, '#include <opaque_fragment>', `
+      outgoingLight += diffuseColor.rgb * luzDasLampadas(vMundo, normalize(vNormalMundo));
       { ${partes.brilho ?? ''} }
       #include <opaque_fragment>
       gl_FragColor.rgb = ${partes.neblina ?? 'comNeblina(gl_FragColor.rgb, vMundo)'};`);

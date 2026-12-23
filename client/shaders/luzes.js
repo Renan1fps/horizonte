@@ -54,6 +54,7 @@ export const POLEN = {
       float d = length(p);
       float contra = max(dot(dir, uParaLuz), 0.);
       vLuz = (.06 + .8 * pow(contra, 4.)) * smoothstep(.6, 2., d) * (1. - smoothstep(8., 13., d));
+      vLuz *= 1. - smoothstep(.978, .99, contra); // nunca na frente do buraco negro
       vec4 v = viewMatrix * vec4(p + cameraPosition, 1.);
       gl_Position = projectionMatrix * v;
       gl_PointSize = clamp(uEscala * (.010 + .012 * sorte) / max(-v.z, .1), 1., 6.);

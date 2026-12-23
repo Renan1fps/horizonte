@@ -69,6 +69,9 @@ const CENAS = {
   nave: { z: 27, x: 5, rotY: 0.4, rotX: 0.08, motor: 42, hud: true },
   'nave-rampa': { z: 22.3, x: 0.3, rotY: 0, rotX: 0.05, motor: 40, hud: true, acao: 'Entrar na nave' },
   'nave-dentro': { z: 15, x: 0, rotX: -0.05, motor: 33, hud: true, naNave: true },
+  'nave-amigos': { z: 15, x: 0, rotX: -0.12, motor: 9, hud: true, naNave: true, amigos: true },
+  perigo: { z: 220, rotX: 0.02, hud: true, amigos: true, eu: { ar: 14, fator: 4 }, ritmo: 8, m: bicho('cacar', 232, 0.5, 0.12, 6.5) },
+  caido: { z: 220, rotX: 0.02, hud: true, amigos: true, eu: { estado: 'caido', restaSeg: 38 }, ritmo: 8 },
   'nave-subindo': { z: 15, x: 0, rotX: -0.4, naNave: true, subiu: 45 },
   tiro: { ...naMata(bicho('investigar', 238, 0.5, 0.2, 3)), evento: ['tiro', 0.03] },
   acerto: { ...naMata(bicho('investigar', 232, 0.5, 0.2, 3)), evento: ['acerto', 0.1] },
@@ -76,6 +79,10 @@ const CENAS = {
   'bote-arma': { ...naMata(bicho('cacar', 222, 0, 0.05, 0), 0.2), evento: ['caiu', 0.26] },
   'bote-bate': { ...naMata(bicho('cacar', 222, 0, 0.05, 0), 0.2), evento: ['caiu', 0.42] },
   amigos: { z: 220, rotX: -0.05, amigos: true },
+  arma: { z: 220, rotX: 0.02, arma: true },
+  guincho: { z: 282, x: 8.5, rotX: 0.02, olhar: { x: 12, z: 290 } },
+  copas: { z: 226, rotX: 0.5 },
+  tronco: { z: 220, rotX: 0.05, olhar: { x: T(220) + 9, z: 224 } },
   cristal: { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 1.4, 0.3], ['cristal', 12, 3], ['cristal', 25, -5]], alvo: 0, hud: true },
   'cristal-perto': { z: 450, dx: -8, rotX: -0.5, itens: [['cristal', 2, 0.2]] },
   'cristal-longe': { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 15, 2], ['cristal', 30, -4], ['cristal', 42, 6]] },
@@ -103,6 +110,7 @@ window.montar = (nome, min, comAmigos) => {
   camera.rotation.set(s.rotX, rotY, 0);
   const camada = CONFIG.camadas.findLast(({ zMin }) => z >= zMin);
   const eu = { ...amigo('eu', 0, z, 0), x, rotY, rotX: s.rotX, camada: camada.nome, ritmo: camada.ritmo, naNave: Boolean(s.naNave) };
+  Object.assign(eu, s.eu);
   if (s.acao) Object.assign(eu, { alvo: { tipo: 'embarcar', id: 'nave', texto: s.acao }, progresso: 0.3 });
   // Os itens ficam medidos da câmera: à frente e para a direita.
   const coisas = (s.itens ?? []).map(([tipo, frente, lado], i) => ({ id: 'i' + i, tipo, x: x - lado, z: z + frente }));
@@ -114,6 +122,7 @@ window.montar = (nome, min, comAmigos) => {
   const outros = s.amigos
     ? [{ ...amigo('b', 1, z + 3, -1.1), rotY: 2.2 }, { ...amigo('c', 2, z + 4, 0.9), rotY: 0.5 }, { ...amigo('d', 3, z + 9, -0.5), rotY: 1.4 }]
     : comAmigos ? [amigo('b', 1, z + 8, -2), amigo('c', 2, z + 12, 2), amigo('d', 3, z + 16, -1)] : [];
+  if (s.naNave) for (const o of outros) o.naNave = true;
   const m = s.m ?? { x: 0, z: 0, rotY: 0, estado: 'vagar', v: 0 };
   const longe = m.z === 0 ? CONFIG.vale.zMax : Math.hypot(m.x - x, m.z - z);
   visao = {
@@ -125,7 +134,7 @@ window.montar = (nome, min, comAmigos) => {
       itens: coisas.filter(({ tipo }) => tipo !== 'capsula'), capsulas: coisas.filter(({ tipo }) => tipo === 'capsula'),
     },
     estado: {
-      seq: 0, tSeg: 0, planetaMin: min, ritmo: camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
+      seq: 0, tSeg: 0, planetaMin: min, ritmo: s.ritmo ?? camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
       maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado },
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
@@ -146,6 +155,10 @@ window.montar = (nome, min, comAmigos) => {
     entidades.atualizar(1 / 60, visao);
   }
   document.querySelector('#hud').hidden = !s.hud;
+  camera.zoom = s.arma ? 2.1 : 1;
+  camera.setViewOffset(innerWidth, innerHeight, s.arma ? innerWidth * 0.22 : 0, s.arma ? innerHeight * 0.24 : 0, innerWidth, innerHeight);
+  if (!s.arma) camera.clearViewOffset();
+  camera.updateProjectionMatrix();
   hud.atualizar(0.016, visao);
   renderer.render(scene, camera);
 };

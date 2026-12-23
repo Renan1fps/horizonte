@@ -74,6 +74,54 @@ export function texturaDeRuido(lado = 256) {
   return texturaDe(dados, lado, { repetir: true });
 }
 
+/**
+ * Casca em placas compridas, sem emenda: R altura, G cor de cada placa, B fibra, A quanto é fenda.
+ * Cada placa é a região mais perto de um ponto sorteado, com a distância esticada na vertical.
+ */
+export function texturaDeCasca(lado = 512) {
+  const sorteio = gerador(37);
+  const [NX, NY] = [13, 4];
+  const pontos = Array.from({ length: NX * NY }, (_, i) => ({
+    x: ((i % NX) + 0.15 + sorteio() * 0.7) / NX, y: (Math.floor(i / NX) + ((i % NX) % 2) * 0.5 + 0.1 + sorteio() * 0.8) / NY, tom: sorteio(),
+  }));
+  const onda = [1, 2, 3, 5].map((f) => ({ f, a: sorteio() * 6.28, b: sorteio() * 6.28 }));
+  const fibras = Float32Array.from({ length: 128 * 32 }, sorteio);
+  const fibra = (u, v) => {
+    const [x, y] = [u * 128, v * 32];
+    const [x0, y0] = [Math.floor(x), Math.floor(y)];
+    const em = (i, j) => fibras[((y0 + j) % 32) * 128 + ((x0 + i) % 128)];
+    const [fx, fy] = [x - x0, y - y0];
+    return (em(0, 0) * (1 - fx) + em(1, 0) * fx) * (1 - fy) + (em(0, 1) * (1 - fx) + em(1, 1) * fx) * fy;
+  };
+  const perto = (d) => d - Math.round(d);
+  const dados = new Uint8Array(lado * lado * 4);
+  for (let j = 0; j < lado; j++) {
+    for (let i = 0; i < lado; i++) {
+      let [u, v] = [i / lado, j / lado];
+      const fio = fibra(u, v);
+      for (const { f, a, b } of onda) {
+        u += (0.018 / f) * Math.sin(6.2832 * f * 2 * (j / lado) + a);
+        v += (0.02 / f) * Math.sin(6.2832 * f * (i / lado) + b);
+      }
+      u += (fio - 0.5) * 0.02;
+      let [d1, d2, tom] = [9, 9, 0];
+      for (const p of pontos) {
+        const d = Math.hypot(perto(u - p.x) * NX, perto(v - p.y) * NY * 0.62);
+        if (d < d1) [d2, d1, tom] = [d1, d, p.tom];
+        else if (d < d2) d2 = d;
+      }
+      const dentro = Math.min(1, (d2 - d1) / 0.4); // 0 na fenda, 1 no meio da placa
+      const placa = dentro * dentro * (3 - 2 * dentro);
+      const n = (j * lado + i) * 4;
+      dados[n] = 255 * Math.min(1, placa * (0.68 + tom * 0.2) + fio * 0.14 * placa);
+      dados[n + 1] = 255 * tom;
+      dados[n + 2] = 255 * fio;
+      dados[n + 3] = 255 * (1 - placa);
+    }
+  }
+  return texturaDe(dados, lado, { repetir: true });
+}
+
 function folha(ctx, x, y, tamanho, angulo, cor, largura = 0.32) {
   ctx.save();
   ctx.translate(x, y);
@@ -122,34 +170,34 @@ export function texturaDeFolhas(lado = 1024) {
   return texturaDe(new Uint8Array(data.buffer), lado, { repetir: true, cor: true });
 }
 
-/** Um ramo cheio de folhas, para as copas e os arbustos. */
+/** Uma massa de folhas de contorno irregular: as de trás escuras, as da frente claras, sem centro à vista. */
 export function texturaDeRamo(lado = 512) {
   const sorteio = gerador(31);
   const ctx = telaDe(lado);
-  const meio = lado / 2;
-  for (let galho = 0; galho < 15; galho++) {
-    const angulo = (galho / 15) * Math.PI * 2 + sorteio() * 0.5;
-    const alcance = lado * (0.26 + sorteio() * 0.17);
-    ctx.strokeStyle = '#4a3c2c';
-    ctx.lineWidth = 3;
+  const tufos = Array.from({ length: 9 }, (_, i) => {
+    const a = i * 2.4 + sorteio();
+    const longe = lado * (i === 0 ? 0 : 0.12 + sorteio() * 0.16);
+    return { x: lado / 2 + Math.cos(a) * longe, y: lado / 2 + Math.sin(a) * longe * 0.85, r: lado * (0.09 + sorteio() * 0.085), cai: sorteio() * 6.28 };
+  });
+  ctx.strokeStyle = '#3a3022';
+  ctx.lineWidth = 2.5;
+  for (const [i, t] of tufos.entries()) {
+    const de = tufos[Math.floor(i / 2)];
     ctx.beginPath();
-    ctx.moveTo(meio, meio);
-    ctx.lineTo(meio + Math.cos(angulo) * alcance, meio + Math.sin(angulo) * alcance);
+    ctx.moveTo(de.x, de.y);
+    ctx.quadraticCurveTo((de.x + t.x) / 2 + (sorteio() - 0.5) * 50, (de.y + t.y) / 2 + (sorteio() - 0.5) * 50, t.x, t.y);
     ctx.stroke();
-    for (let f = 0; f < 17; f++) {
-      const t = 0.2 + (f / 17) * 0.85;
-      const lado2 = f % 2 ? 1 : -1;
-      const luz = 44 + sorteio() * 34;
-      folha(
-        ctx,
-        meio + Math.cos(angulo) * alcance * t,
-        meio + Math.sin(angulo) * alcance * t,
-        22 + sorteio() * 17,
-        angulo + lado2 * (0.5 + sorteio() * 0.8),
-        `hsl(${68 + sorteio() * 24} ${24 + sorteio() * 18}% ${luz}%)`,
-        0.27,
-      );
-    }
+  }
+  const FOLHAS = 620;
+  for (let n = 0; n < FOLHAS; n++) {
+    const frente = n / FOLHAS;
+    const t = tufos[Math.floor(sorteio() * tufos.length)];
+    const a = sorteio() * Math.PI * 2;
+    const r = t.r * Math.sqrt(sorteio()) * (1.25 - frente * 0.35);
+    const [x, y] = [t.x + Math.cos(a) * r, t.y + Math.sin(a) * r];
+    const luz = 24 + frente * 34 + sorteio() * 14 - ((y - lado / 2) / lado) * 16;
+    // Cada tufo tem o seu caimento; as folhas variam em volta dele.
+    folha(ctx, x, y, 17 + sorteio() * 15, t.cai + (sorteio() - 0.5) * 2.6, `hsl(${78 + sorteio() * 26} ${22 + sorteio() * 16}% ${luz}%)`, 0.3);
   }
   return recorte(ctx, lado);
 }

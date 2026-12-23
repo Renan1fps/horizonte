@@ -10,10 +10,10 @@ import { camadaEm } from '../shared/tempo.js';
 import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
 import { criarCeu } from './ceu.js';
 import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/atmosfera.js';
-import { CASCA, CHAO } from './shaders/chao.js';
+import { CASCA, CASCA_DO_GALHO, CHAO } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
 import {
-  texturaDeCapim, texturaDeFolhas, texturaDeRamo, texturaDeRuido, texturaDeSamambaia,
+  texturaDeCapim, texturaDeCasca, texturaDeFolhas, texturaDeRamo, texturaDeRuido, texturaDeSamambaia,
 } from './shaders/texturas.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -22,7 +22,7 @@ const { vale } = CONFIG;
 
 // `vista` é a distância em que a neblina cobre 95%.
 const AMBIENTES = {
-  Crista: { vista: 200, fechado: 0.12, raios: 0.35, polen: 1, claro: 1, serra: 1 },
+  Crista: { vista: 200, fechado: 0.12, raios: 0.35, polen: 0.6, claro: 1, serra: 1 },
   Mata: { vista: 90, fechado: 0.72, raios: 1, polen: 1, claro: 1, serra: 0 },
   Fundo: { vista: 100, fechado: 0.34, raios: 0.3, polen: 0.2, claro: 0.42, serra: 0 },
 };
@@ -112,7 +112,9 @@ function criarMalha() {
       const t = new Vector3();
       const b = new Vector3();
       let antes = null;
+      let longe = 0; // ao longo do tubo, para a casca
       centros.forEach((c, i) => {
+        if (i > 0) longe += c.distanceTo(centros[i - 1]);
         eixo.subVectors(centros[Math.min(i + 1, centros.length - 1)], centros[Math.max(i - 1, 0)]).normalize();
         t.set(0, 0, 1).cross(eixo);
         if (t.lengthSq() < 0.01) t.set(1, 0, 0);
@@ -122,7 +124,7 @@ function criarMalha() {
         for (let k = 0; k <= lados; k++) {
           const a = (k / lados) * Math.PI * 2;
           const normal = new Vector3().addScaledVector(t, Math.cos(a)).addScaledVector(b, Math.sin(a));
-          anel.push(this.ponto(c.clone().addScaledVector(normal, raios[i]), normal));
+          anel.push(this.ponto(c.clone().addScaledVector(normal, raios[i]), normal, k / lados, longe));
         }
         if (antes) for (let k = 0; k < lados; k++) this.quadro(antes[k], antes[k + 1], anel[k], anel[k + 1]);
         antes = anel;
@@ -142,9 +144,10 @@ function criarMalha() {
 /** Tronco de raio 1 na base e altura 1, com raízes que se abrem no chão. */
 function geometriaDoTronco() {
   const alturas = [-0.05, 0, 0.012, 0.03, 0.06, 0.12, 0.25, 0.45, 0.7, 1];
-  const lados = 11;
+  const lados = 14;
   const g = new BufferGeometry();
   const p = [];
+  const uv = [];
   const indices = [];
   for (const h of alturas) {
     const acima = Math.max(h, 0);
@@ -154,6 +157,7 @@ function geometriaDoTronco() {
       const r = (1 - 0.78 * acima ** 0.8) * (1 + 0.05 * Math.cos(a * 3 + h * 9)) + raiz;
       const torto = 0.35 * Math.sin(acima * 4) * acima;
       p.push(Math.cos(a) * r + torto, h, Math.sin(a) * r);
+      uv.push(k / lados, h);
     }
   }
   for (let i = 0; i + 1 < alturas.length; i++) {
@@ -163,8 +167,16 @@ function geometriaDoTronco() {
     }
   }
   g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   g.setIndex(indices);
   g.computeVertexNormals();
+  // A primeira e a última coluna são o mesmo lugar: a normal tem de ser a mesma, ou a emenda aparece.
+  const n = g.attributes.normal;
+  for (let i = 0; i < alturas.length; i++) {
+    const [a, b] = [i * (lados + 1), i * (lados + 1) + lados];
+    const soma = new Vector3().fromBufferAttribute(n, a).add(new Vector3().fromBufferAttribute(n, b)).normalize();
+    for (const k of [a, b]) n.setXYZ(k, soma.x, soma.y, soma.z);
+  }
   return g;
 }
 
@@ -186,7 +198,7 @@ function geometriasDaCopa(semente, morta = false) {
       Math.cos(a + 0.25) * alcance, h + 0.06 + sorteio() * 0.09, Math.sin(a + 0.25) * alcance,
     );
     const grosso = 0.011 * (1.25 - i / quantos);
-    galhos.tubo([inicio, meio, fim], [grosso, grosso * 0.65, grosso * 0.15], 4);
+    galhos.tubo([inicio, meio, fim], [grosso, grosso * 0.65, grosso * 0.15], 6);
     if (morta) {
       const desvio = new Vector3(Math.cos(a - 0.9), 0.5, Math.sin(a - 0.9)).multiplyScalar(alcance * 0.4);
       galhos.tubo([meio, meio.clone().add(desvio)], [grosso * 0.5, grosso * 0.1], 4);
@@ -307,8 +319,8 @@ function plantar() {
     }
     const outono = sorteio();
     const cores = camada === 'Crista' || outono > 0.86
-      ? [0.085 + sorteio() * 0.05, 0.5, 0.3 + sorteio() * 0.12]
-      : [0.17 + sorteio() * 0.07, 0.36, 0.25 + sorteio() * 0.1];
+      ? [0.095 + sorteio() * 0.06, 0.42, 0.25 + sorteio() * 0.1]
+      : [0.2 + sorteio() * 0.07, 0.3, 0.2 + sorteio() * 0.09];
     lista.copas[Math.floor(sorteio() * 3)].push(pecas(x, y, z, largo, alto, largo, cores));
   }
 
@@ -410,10 +422,10 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
   return malhas;
 }
 
-function folhagem(nome, map, { alphaTest, vento, atravessa, lado, volume }) {
+function folhagem(nome, map, { alphaTest, vento, atravessa, lado, volume, soNaBorda }) {
   return criarMaterial(
     { map, alphaTest, side: DoubleSide, alphaToCoverage: true },
-    { nome, vento, folhagem: atravessa, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
+    { nome, vento, folhagem: atravessa, soNaBorda, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
   );
 }
 
@@ -422,7 +434,9 @@ function montarFloresta(scene) {
   const lista = plantar();
   const malhas = [];
   const por = (...dados) => malhas.push(...espalharPecas(scene, ...dados));
-  const casca = criarMaterial({}, CASCA);
+  const uCasca = { value: texturaDeCasca() };
+  const casca = criarMaterial({}, { ...CASCA, uniforms: { uCasca } });
+  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, uniforms: { uCasca } });
   const pedra = criarMaterial({}, {
     ...CHAO, nome: 'pedra', uniforms: { uFolhas: { value: AR.uRuido.value } },
     // A pedra usa a rocha das paredes, com musgo por cima.
@@ -440,14 +454,14 @@ function montarFloresta(scene) {
   const samambaia = texturaDeSamambaia();
 
   por(lista.troncos, geometriaDoTronco(), casca);
-  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, atravessa: 1.5, lado: 512, volume: 0.28 });
+  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, atravessa: 1.5, lado: 512, volume: 0.28, soNaBorda: true });
   const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.4);
   lista.copas.forEach((pecas, i) => {
     const { galhos, folhas } = geometriasDaCopa(100 + i);
-    por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, casca);
+    por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, cascaDoGalho);
     por(pecas, folhas, verdes, { sombra: sombraDaCopa });
   });
-  por(lista.mortas, geometriasDaCopa(200, true).galhos, casca);
+  por(lista.mortas, geometriasDaCopa(200, true).galhos, cascaDoGalho);
   por(
     lista.samambaias, geometriaDaSamambaia(),
     folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, atravessa: 1.3, lado: 256, volume: 0.12 }),
@@ -558,6 +572,7 @@ export function criarCena({ renderer }) {
     AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro
     AR.uVento.value += dt * (0.7 + 0.3 * fator);
     uRaios.value = agora.raios;
+    AR.uMirante.value = agora.serra;
     ceu.mostrarSerra(agora.serra);
     polen.uniforms.uAndou.value += dt * fator * agora.polen * 0.6;
     renderer.getDrawingBufferSize(tamanho);

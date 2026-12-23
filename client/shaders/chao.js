@@ -82,49 +82,65 @@ export const CHAO = {
   `,
 };
 
-/** Troncos e galhos. A casca é o ruído esticado na vertical. */
-export const CASCA = {
-  nome: 'casca',
+/**
+ * Troncos e galhos. A casca é presa à própria peça: `vCasca` dá a volta em x e sobe em y, nas duas em número
+ * de repetições da textura. A volta é sempre inteira, para não haver emenda.
+ */
+const casca = (nome, vertice) => ({
+  nome,
+  atributos: 'varying vec2 vCasca;',
+  vertice,
   funcoes: /* glsl */ `
-    ${GLSL_RELEVO}
-    vec3 gVariacao; float gBrilho;
-    float cascaEm(vec2 uv) {
-      float fendas = 1. - abs(texture2D(uRuido, uv).g * 2. - 1.);
-      return saturate(1.02 - pow(fendas, 4.) * .75) * .05 + texture2D(uRuido, uv * vec2(1.9, 4.)).g * .02;
+    varying vec2 vCasca;
+    uniform sampler2D uCasca;
+    float gFundo, gMusgo;
+    float altoDaCasca(vec2 uv) { return texture2D(uCasca, uv).r + texture2D(uCasca, uv * vec2(3., 2.) + .37).r * .22; }
+    vec3 comPlacas(vec3 pos, vec3 n, float quanto) {
+      vec2 dx = dFdx(vCasca), dy = dFdy(vCasca);
+      float h = altoDaCasca(vCasca);
+      vec2 d = vec2(altoDaCasca(vCasca + dx) - h, altoDaCasca(vCasca + dy) - h) * quanto;
+      vec3 sx = dFdx(pos), sy = dFdy(pos);
+      vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+      float det = dot(sx, r1);
+      return normalize(abs(det) * n - sign(det) * (d.x * r1 + d.y * r2));
     }
   `,
   cor: /* glsl */ `
-    // vMapUv não existe sem mapa: a volta vem da normal, e a altura, do mundo.
     vec3 nm = normalize(vNormalMundo);
-    vec3 pesos = pow(abs(vec3(nm.x, 0., nm.z)) + 1e-3, vec3(3.));
-    pesos /= pesos.x + pesos.z;
-    vec2 a = vec2(vMundo.z * .8, vMundo.y * .055), b = vec2(vMundo.x * .8 + .3, vMundo.y * .055);
-    vec4 r = texture2D(uRuido, a) * pesos.x + texture2D(uRuido, b) * pesos.z;
-    vec4 rr = texture2D(uRuido, a * vec2(1.9, 4.)) * pesos.x + texture2D(uRuido, b * vec2(1.9, 4.)) * pesos.z;
-    float fendas = 1. - abs(r.g * 2. - 1.);
-    float casca = saturate(1.02 - pow(fendas, 4.) * .75) * (.45 + rr.g * .5 + rr.b * .45);
-    float crista = naCrista(vMundo.z), fundo = noFundo(vMundo.z);
+    vec4 k = texture2D(uCasca, vCasca), fina = texture2D(uCasca, vCasca * vec2(3., 2.) + .37);
+    float crista = naCrista(vMundo.z);
+    gFundo = noFundo(vMundo.z);
     float acima = vMundo.y - alturaDoVale(vMundo.z);
-    vec3 c = mix(vec3(.05, .036, .026), vec3(.21, .16, .115), casca);
-    c = mix(c, c * vec3(1.3, 1.12, .9), crista);
-    vec4 m = texture2D(uRuido, vMundo.xz * .11 + vMundo.y * .06);
-    float musgo = smoothstep(.5, .66, m.a + .22 * exp(-max(acima, 0.) * .5) - .04) * (1. - crista * .7);
-    c = mix(c, vec3(.06, .085, .022) * (.5 + rr.a), musgo * .8);
-    c = mix(c, vec3(.02, .019, .02) * (.4 + casca), fundo * .92);
+    float placa = k.r;
+    vec3 c = mix(vec3(.042, .031, .023), mix(vec3(.15, .115, .085), vec3(.23, .185, .14), k.g), placa);
+    c *= .72 + .3 * fina.r + .25 * (k.b - .5);
+    c = mix(c, c * vec3(1.25, 1.1, .9), crista);
+    vec4 m = texture2D(uRuido, vMundo.xz * .11 + vMundo.y * .06), mf = texture2D(uRuido, vMundo.xy * .7 + vMundo.z * .7);
+    // O musgo pega embaixo, no lado da sombra e por cima dos galhos.
+    float pega = m.a + .2 * exp(-max(acima, 0.) * .35) + .1 * nm.y + .06 * dot(nm, -uParaLuz) + (mf.g - .5) * .3 + (placa - .5) * .1;
+    gMusgo = smoothstep(.56, .68, pega) * (1. - crista * .75) * (1. - gFundo);
+    c = mix(c, mix(vec3(.03, .045, .012), vec3(.095, .125, .035), mf.b * .6 + mf.g * .5), gMusgo * .85);
+    // Líquen claro em manchas pequenas
+    c = mix(c, vec3(.27, .29, .23), smoothstep(.66, .74, mf.a + (m.g - .5) * .5) * .4 * placa * (1. - gFundo) * (1. - gMusgo));
+    c = mix(c, vec3(.02, .019, .02) * (.4 + placa), gFundo * .92);
     c *= mix(.45, 1., smoothstep(-.1, .7, acima)); // escurece no encontro com o chão
     diffuseColor.rgb = c;
-    float e = max(.01, distance(vMundo, cameraPosition) * .0012);
-    vec2 passo = vec2(e * .8, 0.);
-    gVariacao = vec3((cascaEm(b + passo) - cascaEm(b)) * pesos.z, 0., (cascaEm(a + passo) - cascaEm(a)) * pesos.x) / e;
-    gBrilho = fundo;
   `,
-  normal: 'normal = comRelevo(normal, gVariacao);',
+  normal: `normal = comPlacas(-vViewPosition, normal, ${nome === 'casca' ? '.03' : '.012'} * (1. - .5 * gMusgo));`,
   brilho: /* glsl */ `
     vec3 olhar = normalize(vMundo - cameraPosition);
-    vec3 n = inverseTransformDirection(normal, viewMatrix);
+    vec3 n = normalize(vNormalMundo); // a borda usa a forma, não as placas: senão ela serrilha
     float f = pow(1. - saturate(-dot(olhar, n)), 4.);
-    outgoingLight += corDoAr(reflect(olhar, n)) * f * mix(.05, .3, gBrilho);
+    outgoingLight += corDoAr(reflect(olhar, n)) * f * mix(.02, .3, gFundo);
     float contra = max(dot(olhar, uParaLuz), 0.);
-    outgoingLight += uLuzCor * f * (.004 + .035 * contra) * smoothstep(-.3, .6, dot(n, uParaLuz)) * (1. - gBrilho);
+    outgoingLight += uLuzCor * f * (.003 + .012 * contra) * smoothstep(-.3, .6, dot(n, uParaLuz)) * (1. - gFundo);
   `,
-};
+});
+/** No tronco, a volta e a altura dependem da escala de cada árvore. */
+export const CASCA = casca('casca', /* glsl */ `
+  {
+    float raioDoTronco = length(instanceMatrix[0].xyz), altoDoTronco = length(instanceMatrix[1].xyz);
+    vCasca = vec2(uv.x * max(1., floor(raioDoTronco * 2.6 + .5)), uv.y * altoDoTronco * .27 + instanceMatrix[3].x);
+  }`);
+/** No galho, a geometria já traz a volta e o comprimento. */
+export const CASCA_DO_GALHO = casca('galho', 'vCasca = vec2(uv.x, uv.y * length(instanceMatrix[1].xyz) * .5 + instanceMatrix[3].x);');

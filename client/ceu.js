@@ -38,13 +38,13 @@ export function direcaoDaLuz(planetaMin) {
 // Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré.
 const HORAS = [
   { min: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.4, 0.28, 0.14], espalha: [1.25, 0.72, 0.24], clarao: 0.25,
-    zenite: [0.11, 0.165, 0.27], disco: [1, 0.68, 0.32], ceu: [0.56, 0.58, 0.64], chao: [0.26, 0.18, 0.1], ambiente: 1.4 },
+    zenite: [0.11, 0.165, 0.27], frio: [0.15, 0.185, 0.25], disco: [1, 0.68, 0.32], ceu: [0.56, 0.58, 0.64], chao: [0.26, 0.18, 0.1], ambiente: 1.4 },
   { min: 30, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.36, 0.25, 0.155], espalha: [1.2, 0.58, 0.2], clarao: 0.12,
-    zenite: [0.13, 0.15, 0.23], disco: [1, 0.54, 0.2], ceu: [0.48, 0.46, 0.52], chao: [0.24, 0.15, 0.09], ambiente: 1.3 },
+    zenite: [0.13, 0.15, 0.23], frio: [0.15, 0.16, 0.21], disco: [1, 0.54, 0.2], ceu: [0.48, 0.46, 0.52], chao: [0.24, 0.15, 0.09], ambiente: 1.3 },
   { min: 50, luz: [1, 0.25, 0.08], forca: 4.6, neblina: [0.2, 0.08, 0.065], espalha: [1.1, 0.25, 0.07], clarao: 0,
-    zenite: [0.075, 0.036, 0.06], disco: [1, 0.33, 0.09], ceu: [0.36, 0.22, 0.25], chao: [0.2, 0.08, 0.05], ambiente: 1.5 },
+    zenite: [0.075, 0.036, 0.06], frio: [0.115, 0.052, 0.065], disco: [1, 0.33, 0.09], ceu: [0.36, 0.22, 0.25], chao: [0.2, 0.08, 0.05], ambiente: 1.5 },
   { min: 60, luz: [1, 0.15, 0.05], forca: 3.6, neblina: [0.12, 0.033, 0.03], espalha: [0.9, 0.12, 0.035], clarao: 0,
-    zenite: [0.04, 0.016, 0.028], disco: [1, 0.22, 0.05], ceu: [0.28, 0.13, 0.16], chao: [0.15, 0.045, 0.035], ambiente: 1.3 },
+    zenite: [0.04, 0.016, 0.028], frio: [0.075, 0.024, 0.032], disco: [1, 0.22, 0.05], ceu: [0.28, 0.13, 0.16], chao: [0.15, 0.045, 0.035], ambiente: 1.3 },
 ];
 
 function horaEm(planetaMin) {
@@ -124,9 +124,9 @@ export function criarCeu({ scene }) {
   ceu.frustumCulled = false;
   ceu.renderOrder = 10; // depois dos opacos: só pinta o que sobrou
 
-  const montanhas = new Mesh(geometriaDasMontanhas(PERTO), criarMaterial({}, MONTANHAS));
+  const montanhas = new Mesh(geometriaDasMontanhas(PERTO), criarMaterial({ transparent: true }, MONTANHAS));
   montanhas.frustumCulled = false;
-  montanhas.renderOrder = 9;
+  montanhas.renderOrder = 12; // na frente da serra
 
   const uSerra = { value: 1 };
   const serra = new Mesh(
@@ -162,6 +162,7 @@ export function criarCeu({ scene }) {
     AR.uNeblina.value.setRGB(...hora.neblina);
     AR.uEspalha.value.setRGB(...hora.espalha);
     AR.uZenite.value.setRGB(...hora.zenite);
+    AR.uFrio.value.setRGB(...hora.frio);
     AR.uClarao.value = hora.clarao;
     uniformes.uDisco.value.setRGB(...hora.disco);
     luz.color.setRGB(...hora.luz);
