@@ -177,16 +177,16 @@ const PINTURA = {
 };
 
 /** Pano, plástico ou chapa gastos. `detalhe` aperta as manchas, para peças pequenas; `brilho` e `funcoes`
- *  são GLSL somado ao da pintura; `relevo` é a altura das falhas da tinta, em metros,
+ *  são GLSL somado ao da pintura, e `corMais` vem depois da cor; `relevo` é a altura das falhas da tinta, em metros,
  *  e `corroi` espalha a ferrugem. */
 export function criarTinta(nome, {
-  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', brilho = '', uniforms, relevo = 0.004 / detalhe, corroi = 0, puxa,
+  metal = 0.4, ferrugem = 0, claro = 0, lados = false, neblina, detalhe = 1, funcoes = '', corMais = '', brilho = '', uniforms, relevo = 0.004 / detalhe, corroi = 0, puxa,
 } = {}) {
   return criarMaterial({ vertexColors: true, side: lados ? DoubleSide : 0 }, {
     nome: `tinta-${nome}`,
     funcoes: PINTURA.funcoes.replace('DETALHE', detalhe.toFixed(2)) + funcoes,
     cor: PINTURA.cor.replace('FERRUGEM', ferrugem.toFixed(2)).replace('DETALHE', detalhe.toFixed(2)).replace('CORROI', corroi.toFixed(3))
-      .replaceAll('METAL', metal.toFixed(2)),
+      .replaceAll('METAL', metal.toFixed(2)) + corMais,
     normal: relevo ? `if (gLuz <= 0.) normal = comSaliencia(-vViewPosition, normal, ${relevo.toFixed(5)});` : '',
     brilho: PINTURA.brilho.replace('CLARO', claro.toFixed(2)) + brilho,
     neblina,

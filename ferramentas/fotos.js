@@ -65,9 +65,26 @@ const CENAS = {
   'F1-solto': { z: 50, dx: 2, rotX: -0.13, m: bicho('atordoada', 64, 3, 0.1, 0), bichos: true, amigos: true, solto: 1, eu: { arma: 'matraca', municao: 50 } },
   'pedras-beira': { z: 55.3, x: 21.2, rotX: -0.75 },
   'pedras-beira-2': { z: 55.4, x: -9.1, rotX: -0.75 },
+  'cabana-frente': { z: 203.4, x: 0.4, rotX: -0.02, olhar: { x: 7, z: 205 } },
+  'cabana-lado': { z: 199.5, x: 2.2, rotX: 0.02, olhar: { x: 7, z: 205 } },
+  'cabana-dentro': { z: 205.2, x: 8, rotX: -0.02, olhar: { x: 0, z: 204 } },
+  'cabana-fundo': { z: 205, x: 4.6, rotX: 0.1, olhar: { x: 9, z: 205.6 } },
+  'cabana-longe': { z: 180, rotX: -0.02 },
+  'cabana-crista': { z: 36, x: 9, rotX: -0.02, olhar: { x: 18, z: 42 } },
+  'casco-frente': { z: 404, x: 4, rotX: -0.02, olhar: { x: -3, z: 406 } },
+  'casco-dentro': { z: 406, x: -4, rotX: -0.02, olhar: { x: 4, z: 404 } },
   F2: { z: 125, rotX: -0.03 },
   // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
   'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
+  // [à frente, para a direita, acima da câmera, rotY, estado, segundos depois de morto]
+  'batedor-perto': { semArma: true, z: 50, dx: 2, rotX: 0.12, batedores: [[3.1, 0.1, 0.6, 0.75, 'rondar']] },
+  'batedor-avisa': { semArma: true, z: 50, dx: 2, rotX: 0.2, batedores: [[3.4, 0, 1.2, 0.35, 'avisar']] },
+  'batedor-costas': { semArma: true, z: 50, dx: 2, rotX: 0.05, batedores: [[4, 0, 0.1, 2.5, 'rondar']] },
+  'batedor-longe': { z: 50, dx: 2, rotX: 0.05, batedores: [[42, 12, 14, 0.9, 'rondar'], [70, -20, 22, -1.2, 'rondar'], [30, -9, 9, 0.4, 'avisar']] },
+  'batedor-mata': { z: 220, rotX: 0.12, batedores: [[16, 1.5, 4.5, 0.5, 'avisar']] },
+  'batedor-familia': { semArma: true, z: 220, rotX: 0.04, m: bicho('vagar', 227.5, 2.6, 0.7), fila: [5], batedores: [[6, -0.3, 1.4, 0.5, 'rondar']] },
+  'batedor-cai': { semArma: true, z: 50, dx: 2, rotX: 0.05, batedores: [[8, 0.5, 6, 0.6, 'avisar']], morto: 0.75 },
+  'batedor-morto': { semArma: true, z: 220, rotX: -0.3, batedores: [[4, 0, 4, 0.8, 'avisar']], morto: 1.5 },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
   F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
@@ -129,7 +146,11 @@ const desenhar = () => {
   }
   desenharQuadro();
 };
-const desenharQuadro = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
+let semArma = false;
+const desenharQuadro = () => {
+  if (semArma) scene.getObjectByName('arma').visible = false;
+  return cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera);
+};
 
 const SIFOES_VIVOS = 14;
 let entidades = null;
@@ -154,6 +175,7 @@ const cairNele = (dt) => {
 window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const s = CENAS[nome];
   deOnde = null;
+  semArma = Boolean(s.semArma);
   camera.fov = 70;
   const z = s.z;
   const x = s.x ?? T(z, s.dx ?? 0);
@@ -186,6 +208,9 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const sifoes = s.bichos ? Array.from({ length: SIFOES_VIVOS }, (_, i) => (
     { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) }))
     : (s.fila ?? []).map((d, i) => ({ id: 's' + i, estado: 'vagar', x: x + (i % 2 ? 1 : -1) * d * 0.12 * (1 + i % 3), z: z + d, rotY: 0.6 + i }));
+  const voando = [...(s.batedores ?? []), ...(s.bichos ? [[26, 6, 9, 0.4, 'avisar'], [40, -12, 13, 2, 'rondar']] : [])]
+    .map(([frente, lado, acima, rumo, estado], i) => ({ id: 'v' + i, x: x - lado, y: camera.position.y + acima, z: z + frente, rotY: rumo, estado, quem: 'eu' }));
+  const morrem = s.morto === undefined ? [] : voando;
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
     naveSubiu: s.subiu ?? 0,
@@ -197,7 +222,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     },
     estado: {
       seq: 0, tSeg: 0, planetaMin: min, ritmo: s.ritmo ?? camada.ritmo, motorRestaSeg: s.motor ?? null, jogadores: [eu, ...outros], iscas: [],
-      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado, solto: s.solto, ergue: (s.solto ?? 0) * 2.5 }, sifoes,
+      maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado, solto: s.solto, ergue: (s.solto ?? 0) * 2.5 }, sifoes, batedores: voando,
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
     },
@@ -215,6 +240,11 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
       ? [{ nome: oQue, autor: 'eu', x: alvo.x, z: alvo.z, dados: { rotY, rotX: s.rotX, motivo: 'maquina' } }] : [];
     cena.atualizar(1 / 30, visao);
     entidades.atualizar(1 / 60, visao);
+    if (morrem.length && i === Math.round(s.morto * 60)) {
+      visao.estado.batedores = [];
+      visao.mundo.corpos = morrem.map((b) => ({ ...b, tipo: 'batedor', em: 0, caiDe: 8 }));
+      visao.eventos = morrem.map((b) => ({ nome: 'monstroMorreu', autor: 'eu', x: b.x, z: b.z, dados: { tipo: 'batedor', id: b.id } }));
+    }
   }
   document.querySelector('#hud').hidden = !s.hud;
   camera.zoom = s.arma ? 2.1 : 1;
