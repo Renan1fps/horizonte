@@ -194,6 +194,11 @@ export function criarTinta(nome, {
   });
 }
 
+/** Na queda, o corpo voa para longe de onde está: a posição dele não diz mais se aparece na tela. */
+function naoCortarNaQueda(malha) {
+  Object.defineProperty(malha, 'frustumCulled', { get: () => AR.uEngole.value === 0 });
+}
+
 /** Corpo de peças rígidas. Os ossos são todos soltos e ficam em coordenadas do mundo. */
 export function criarCorpo(geometria, material, quantosOssos, raio) {
   const ossos = Array.from({ length: quantosOssos }, () => new Bone());
@@ -201,6 +206,7 @@ export function criarCorpo(geometria, material, quantosOssos, raio) {
   malha.add(...ossos);
   malha.bind(new Skeleton(ossos, ossos.map(() => new Matrix4())), new Matrix4());
   malha.boundingSphere = new Sphere(new Vector3(), raio);
+  naoCortarNaQueda(malha);
   malha.userData.anda = true; // pos.js mede a velocidade dela na tela
   malha.castShadow = true;
   malha.receiveShadow = true;
@@ -280,6 +286,7 @@ export function criarContorno(corpo) {
   const malha = new SkinnedMesh(corpo.malha.geometry, material);
   malha.bind(corpo.malha.skeleton, new Matrix4());
   malha.boundingSphere = corpo.malha.boundingSphere;
+  naoCortarNaQueda(malha);
   return { malha, cor: uniforms.uCor.value };
 }
 

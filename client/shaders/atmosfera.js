@@ -76,12 +76,18 @@ export const GLSL_PUXAR = /* glsl */ `
       float forca = uDesfaz * uDesfaz + 1.5 * uEngole;
       vec3 rumo = normalize(uBuraco + vec3(0., .35, 0.));
       onde += rumo * cede * fio * forca;
+      if (uEngole > 0. && (tipo < 1.5 || tipo > 2.5)) {
+        // Quem estava em pé sai do chão antes da câmera, passa à frente dela e vai virando fio, de cabeça para o buraco.
+        float t = uEngole * 10.;
+        onde.y += 1.15 * t * t;
+        onde += uBuraco * (.7 * t * t + .5 * t * t * t + acima * mix(1., fio, .35) * 36. * uEngole * uEngole);
+      }
       onde += uAgito * cede * .3 * vec3(sin(uVento * 47. + p.y * 9.), sin(uVento * 39. + p.x * 11.), sin(uVento * 53. + p.z * 7.));
     }
     if (uEngole <= 0.) return vec4(onde, 0.);
     float frente = dot(base - cameraPosition, uBuraco);
     float sorte = mix(sorteDoPonto(floor(base * 2.)), sorteDoPonto(floor(p * 11.)), .4);
-    float quando = tipo < .5 ? .08 + .28 * (1. - clamp(frente / 260., 0., 1.)) : tipo > 1.5 && tipo < 2.5 ? .34 : .24;
+    float quando = tipo < .5 ? .08 + .28 * (1. - clamp(frente / 260., 0., 1.)) : tipo > 1.5 && tipo < 2.5 ? .34 : .36;
     quando += .12 * sorte;
     float a = clamp((uEngole - quando) / .28, 0., 1.);
     a *= a;

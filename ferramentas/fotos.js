@@ -60,6 +60,7 @@ const CENAS = {
   F1: { z: 50, dx: 2, rotX: -0.13 },
   // O pior caso dos bichos: todos os corpos que cabem na partida e três sifões vivos, perto e na vista.
   'F1-bichos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true },
+  'F1-todos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true, amigos: true, eu: { arma: 'matraca', municao: 50 } },
   F2: { z: 125, rotX: -0.03 },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
