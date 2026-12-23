@@ -51,6 +51,7 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | Ela aparece, mas não dá para fugir | `maquina.cacar` | de 6,5 para 6 |
 | A isca não ajuda | `isca.duracaoSeg` | de 8 para 11 |
 | Atirar não vale a pena | `arma.atordoarSeg` | de 4 para 6 |
+| A matraca é forte ou fraca demais | `armas.matraca.dano.maquina` | de 0,2 para 0,15, ou para 0,25 |
 | A máquina morre fácil demais | `maquina.vida`, o valor do tamanho do grupo | aumentar 2 |
 | Matar a máquina parece impossível | `maquina.vida`, o mesmo valor | diminuir 2 |
 | Os sifões enchem a paciência | `sifao.renasceSeg` | de 45 para 90 |
