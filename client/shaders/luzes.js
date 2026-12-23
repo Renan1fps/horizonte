@@ -54,11 +54,11 @@ export const POLEN = {
       vec3 dir = normalize(p);
       float d = length(p);
       float contra = max(dot(dir, uParaLuz), 0.);
-      vLuz = (.06 + .8 * pow(contra, 4.)) * smoothstep(.6, 2., d) * (1. - smoothstep(8., 13., d));
+      vLuz = (.015 + .7 * pow(contra, 4.)) * smoothstep(.6, 2., d) * (1. - smoothstep(8., 13., d));
       vLuz *= 1. - smoothstep(uFolga - .012, uFolga, dot(dir, uBuraco)); // nunca na frente do buraco negro
       vec4 v = viewMatrix * vec4(p + cameraPosition, 1.);
       gl_Position = projectionMatrix * v;
-      gl_PointSize = clamp(uEscala * (.010 + .012 * sorte) / max(-v.z, .1), 1., 6.);
+      gl_PointSize = clamp(uEscala * (.009 + .011 * sorte) / max(-v.z, .1), 1.5, 6.);
     }
   `,
   fragmentShader: /* glsl */ `
@@ -66,7 +66,7 @@ export const POLEN = {
     uniform vec3 uLuzCor;
     void main() {
       float r = length(gl_PointCoord - .5) * 2.;
-      float a = (1. - smoothstep(.2, 1., r)) * vLuz;
+      float a = (1. - smoothstep(0., 1., r)) * vLuz;
       if (a < .004) discard;
       gl_FragColor = vec4(uLuzCor * .55, a);
       #include <tonemapping_fragment>

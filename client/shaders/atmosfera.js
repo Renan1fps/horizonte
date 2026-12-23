@@ -61,7 +61,7 @@ vec3 luzDasLampadas(vec3 pos, vec3 n) {
     float some = 1. - d2 / 200.;
     soma += uLampadas[i].w * (.25 + .75 * max(dot(n, v) / sqrt(d2 + .01), 0.)) * some * some / (1.6 + d2 * .4);
   }
-  return vec3(1., .5, .17) * soma;
+  return vec3(1., .57, .27) * soma;
 }
 float alturaDoVale(float z) {
   float y = ${numero(CONFIG.vale.perfil[0][1])};
@@ -74,7 +74,8 @@ float noFundo(float z) { return smoothstep(340., 385., z); }
 vec3 corDoAr(vec3 dir) {
   float s = max(dot(dir, uParaLuz), 0.);
   float s2 = s * s, s8 = s2 * s2 * s2 * s2;
-  vec3 naMata = uNeblina + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8 + .75 * uClarao * s2 * s);
+  // Só do lado da luz a neblina é dourada; de costas para ela, o ar devolve o frio do céu.
+  vec3 naMata = mix(mix(uNeblina, uFrio * 1.4, .7), uNeblina, smoothstep(.15, .95, s)) + uEspalha * (.2 * s2 + .42 * s8 + .4 * s8 * s8 * s8 + .75 * uClarao * s2 * s);
   vec3 doAlto = mix(uFrio, uNeblina * .8, smoothstep(.55, 1., s)) + uEspalha * (.2 * s8 + .5 * s8 * s8 * s8);
   return mix(naMata, doAlto, uMirante);
 }
@@ -138,6 +139,7 @@ function trocar(codigo, de, para) {
 
 // O que o material descobre antes da luz: `cor` muda estes três.
 const SUPERFICIE = /* glsl */ `
+  uniform float uAtracao;
   float gRugoso = .9, gMetal = 0., gFresta = 1., gEspelho = 1.;
   uniform sampler2D uTelaAntes, uCorAntes;
   uniform mat4 uVistaAntes;
@@ -197,7 +199,10 @@ const LUZ_QUE_CHEGA = /* glsl */ `
     reflectedLight.indirectDiffuse *= computeMultiBounceOcclusion(ao, diffuseColor.rgb) * ceuAqui;
     reflectedLight.indirectSpecular *= gEspelho * computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ao, material.roughness);
     reflectedLight.directDiffuse *= tela.y;
+    reflectedLight.indirectDiffuse *= 1. + 1.8 * uAtracao; // no céu vermelho, o chão na sombra ainda mostra o caminho
     reflectedLight.directSpecular *= tela.y * gEspelho;
+    // O reflexo do buraco negro na lama molhada satura aos poucos, sem virar um recorte branco.
+    reflectedLight.directSpecular /= 1. + .2 * max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g);
   }
 `;
 

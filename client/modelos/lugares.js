@@ -353,7 +353,7 @@ export function criarGuincho({ scene }) {
     largura: 3.2, alto: 3.2,
     desenho: /* glsl */ `
       float r = length(p);
-      c = vec3(1., .55, .2) * (exp(-r * 16.) * 1.1 + exp(-r * 4.5) * .2) * exp(-vLonge * .02) * (1. - smoothstep(.6, 1., r));`,
+      c = vec3(1., .6, .28) * (exp(-r * 16.) * 1.1 + exp(-r * 4.5) * .2) * exp(-vLonge * .006) * (1. - smoothstep(.6, 1., r));`,
   }));
   scene.add(torres, cabo, cabine, ...halos);
   const lampadas = AR.uLampadas.value;

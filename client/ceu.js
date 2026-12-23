@@ -44,9 +44,9 @@ export function raioDoBuraco(planetaMin) {
 
 // Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré.
 const HORAS = [
-  { min: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.4, 0.28, 0.14], espalha: [1.25, 0.72, 0.24], clarao: 0.25,
+  { min: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.37, 0.285, 0.175], espalha: [1.2, 0.76, 0.33], clarao: 0.25,
     zenite: [0.11, 0.165, 0.27], frio: [0.15, 0.185, 0.25], disco: [1, 0.68, 0.32], chao: [0.26, 0.18, 0.1], ambiente: 1.4 },
-  { min: 30, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.36, 0.25, 0.155], espalha: [1.2, 0.58, 0.2], clarao: 0.12,
+  { min: 30, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.34, 0.25, 0.17], espalha: [1.18, 0.6, 0.24], clarao: 0.12,
     zenite: [0.13, 0.15, 0.23], frio: [0.15, 0.16, 0.21], disco: [1, 0.54, 0.2], chao: [0.24, 0.15, 0.09], ambiente: 1.3 },
   { min: 50, luz: [1, 0.25, 0.08], forca: 4.6, neblina: [0.2, 0.08, 0.065], espalha: [1.1, 0.25, 0.07], clarao: 0,
     zenite: [0.075, 0.036, 0.06], frio: [0.115, 0.052, 0.065], disco: [1, 0.33, 0.09], chao: [0.2, 0.08, 0.05], ambiente: 1.5 },

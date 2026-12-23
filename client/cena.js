@@ -630,7 +630,7 @@ export function criarCena({ renderer }) {
     ceu.mostrarSerra(agora.serra);
     polen.uniforms.uAndou.value += dt * fator * agora.polen * 0.6;
     renderer.getDrawingBufferSize(tamanho);
-    polen.uniforms.uEscala.value = tamanho.y;
+    polen.uniforms.uEscala.value = tamanho.y * pos.ligado.escala;
 
     esconderLonge();
   }
