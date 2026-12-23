@@ -210,21 +210,35 @@ export const isca = () => ({
   },
 });
 
-/** Ela ouviu: um gemido de metal que sobe e trava, audível de longe. */
+/** Ela ouviu algo e ainda não sabe quem foi: a mesma sirene, num toque curto que sobe e cai. */
 export const alerta = () => ({
-  dura: 1.6,
+  dura: 1.7,
   montar(voz, t) {
-    for (const [hz, pico] of [[138, 0.9], [207, 0.5], [419, 0.22]]) {
-      const o = voz.osc('sawtooth', hz);
-      o.frequency.setValueAtTime(hz, t);
-      o.frequency.exponentialRampToValueAtTime(hz * 1.9, t + 0.45);
-      o.frequency.exponentialRampToValueAtTime(hz * 1.25, t + 1.3);
-      const g = voz.ganho(0);
-      golpe(g.gain, t, pico, 0.12, 1.2);
-      voz.ligar(o, voz.filtro('lowpass', 1500), g);
+    const { tons, sai, treme } = corneta(voz, t, 250);
+    for (const [frequencia, hz] of tons) {
+      frequencia.setValueAtTime(hz * 0.5, t);
+      frequencia.exponentialRampToValueAtTime(hz * 1.15, t + 0.4);
+      frequencia.setValueAtTime(hz * 1.15, t + 0.65);
+      frequencia.exponentialRampToValueAtTime(hz * 0.4, t + 1.6);
     }
-    estalo(voz, t, { hz: 1900, q: 4, pico: 0.8, queda: 0.12 });
-    estalo(voz, t + 0.16, { hz: 2500, q: 4, pico: 0.7, queda: 0.12 });
+    const g = voz.ganho(0);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.9, t + 0.15);
+    g.gain.setValueAtTime(0.9, t + 0.65);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+    voz.ligar(sai, voz.filtro('lowpass', 1900, 0.6), treme, g);
+  },
+});
+
+/** Um punhado de balas que vai para o bolso. */
+export const balas = () => ({
+  dura: 0.6,
+  montar(voz, t) {
+    estalo(voz, t, { hz: 700, q: 1.2, pico: 0.5, queda: 0.09 });
+    for (const [em, hz] of [[0.05, 2900], [0.11, 3500], [0.16, 2600], [0.24, 3200]]) {
+      batida(voz, t + em, { de: hz * 1.01, para: hz, pico: 0.1, queda: 0.13, tipo: 'triangle' });
+      estalo(voz, t + em, { hz, q: 5, pico: 0.35, ataque: 0.001, queda: 0.03 });
+    }
   },
 });
 
@@ -476,22 +490,79 @@ export function chiado(voz, t) {
   voz.ligar(voz.osc('sine', 1830), voz.ganho(0.06), g);
 }
 
-export function cacada(voz, t) {
-  const f = voz.filtro('lowpass', 500, 4);
-  const g = voz.ganho(0);
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(0.33, t + 0.25);
-  const tons = [voz.osc('sawtooth', 110), voz.osc('sawtooth', 116.5), voz.osc('square', 55)];
-  for (const o of tons) o.connect(f);
-  voz.ligar(f, g);
-  voz.partes = { tons: tons.map((o, i) => [o.frequency, [110, 116.5, 55][i]]), brilho: f.frequency };
+/** Uma corneta de sirene: duas serras e um grave pela mesma boca de metal, tremendo como rotor. */
+function corneta(voz, t, hz) {
+  const boca = voz.filtro('bandpass', 950, 0.55);
+  const treme = voz.ganho(0.84);
+  voz.osc('sine', 21).connect(voz.ganho(0.16)).connect(treme.gain);
+  const tons = [['sawtooth', 1, 0.5], ['sawtooth', 1.007, 0.4], ['square', 0.5, 0.35], ['triangle', 1.5, 0.22]].map(([tipo, vezes, quanto]) => {
+    const o = voz.osc(tipo, hz * vezes);
+    o.connect(voz.ganho(quanto)).connect(boca);
+    return [o.frequency, hz * vezes];
+  });
+  return { tons, sai: boca, treme };
 }
 
-export function guincho(voz) {
-  const g = voz.ganho(0.5);
-  voz.osc('square', 8.5).connect(voz.ganho(0.35)).connect(g.gain);
-  voz.ligar(voz.osc('sawtooth', 73), voz.filtro('lowpass', 420, 2), g);
-  voz.ligar(voz.ruido(0.6), voz.filtro('bandpass', 900, 3), voz.ganho(0.5), g);
+/** Ela viu alguém: a sirene sobe e fica, indo e voltando devagar, até ela perder a pessoa. */
+export function sirene(voz, t) {
+  const TOM = 330;
+  const { tons, sai, treme } = corneta(voz, t, TOM);
+  const onda = voz.osc('sine', 0.42);
+  for (const [frequencia, hz] of tons) {
+    onda.connect(voz.ganho(hz * 0.2)).connect(frequencia);
+    frequencia.setValueAtTime(hz * 0.35, t); // começa parada; quem toca a leva até o tom
+  }
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.85, t + 0.35);
+  voz.ligar(sai, voz.filtro('lowpass', 2600, 0.6), treme, g);
+  voz.partes = {
+    tons,
+    solta: 1.6,
+    parar: (agora) => tons.forEach(([frequencia, hz]) => frequencia.setTargetAtTime(hz * 0.3, agora, 0.45)),
+  };
+}
+
+/** Um motor elétrico pesado: o zumbido da corrente, a engrenagem que canta, o tambor que gira e o cabo que geme. */
+export function guincho(voz, t) {
+  const sai = voz.ganho(0);
+  sai.gain.setValueAtTime(0, t);
+  sai.gain.linearRampToValueAtTime(0.9, t + 0.5);
+  const tons = [];
+  const carga = voz.osc('sine', 0.31); // o peso balança, e o motor cede e retoma
+  const girar = (tipo, hz, quanto, filtro) => {
+    const o = voz.osc(tipo, hz);
+    o.frequency.setValueAtTime(hz * 0.3, t);
+    o.frequency.setTargetAtTime(hz, t, 0.45);
+    carga.connect(voz.ganho(hz * 0.018)).connect(o.frequency);
+    o.connect(voz.ganho(quanto)).connect(filtro);
+    tons.push([o.frequency, hz]);
+  };
+  const corpo = voz.filtro('lowpass', 640, 0.8);
+  girar('sine', 50, 0.35, corpo);
+  girar('triangle', 100, 0.55, corpo);
+  girar('sawtooth', 100.6, 0.5, corpo);
+  voz.ligar(corpo, sai);
+  const dentes = voz.filtro('lowpass', 1500, 0.5);
+  girar('triangle', 437, 0.24, dentes);
+  girar('sine', 874, 0.07, dentes);
+  voz.ligar(dentes, sai);
+
+  // O tambor: um rolar abafado, mais forte uma vez por volta.
+  const volta = voz.ganho(0.3);
+  voz.osc('sine', 1.7).connect(voz.ganho(0.16)).connect(volta.gain);
+  voz.ligar(voz.ruido(0.5), voz.filtro('lowpass', 240, 0.6), volta, sai);
+
+  // O cabo sob tensão: um gemido estreito que cresce e some, sem ritmo certo.
+  const cabo = voz.filtro('bandpass', 310, 14);
+  voz.osc('sine', 0.17).connect(voz.ganho(70)).connect(cabo.frequency);
+  const aperta = voz.ganho(1.3);
+  voz.osc('sine', 0.23).connect(voz.ganho(1.3)).connect(aperta.gain);
+  voz.ligar(voz.ruido(0.8), cabo, aperta, sai);
+  voz.partes = {
+    solta: 1.1,
+    parar: (agora) => tons.forEach(([frequencia, hz]) => frequencia.setTargetAtTime(hz * 0.25, agora, 0.35)),
+  };
 }
 
 export function motor(voz) {

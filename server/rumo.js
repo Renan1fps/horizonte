@@ -1,6 +1,6 @@
 // Como um bicho contorna as árvores: olha à frente e escolhe o desvio mais curto em que o corpo passa.
 import { CONFIG } from '../shared/config.js';
-import { OBSTACULOS } from '../shared/terreno.js';
+import { obstaculosPerto } from '../shared/terreno.js';
 
 const PASSO_RAD = 0.13;
 const TEIMA = 4;
@@ -32,7 +32,7 @@ function livreAte(x, z, rumo, longe, folga, perto) {
  * @returns {{rumo:number, lado:number}}
  */
 export function desviar({ x, z, rumo, longe, folga, lado }) {
-  const perto = OBSTACULOS.filter((t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga);
+  const perto = obstaculosPerto(z).filter((t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga);
   if (perto.length === 0) return { rumo, lado };
   let melhor = { rumo, lado };
   let maior = -1;

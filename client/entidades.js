@@ -8,6 +8,7 @@ import { criarArremesso } from './modelos/arremesso.js';
 import { criarEfeitos } from './modelos/efeitos.js';
 import { criarGuincho, criarNave, criarNucleo } from './modelos/lugares.js';
 import { criarMaquinaVisivel, geometriaDaMaquina } from './modelos/maquina.js';
+import { criarMunicoes } from './modelos/municao.js';
 import { criarObjetos } from './modelos/objetos.js';
 import { geometriaDoSifao, criarSifaoVisivel, presaDe } from './modelos/sifao.js';
 
@@ -31,6 +32,7 @@ export function criarEntidades({ scene }) {
   const sifoes = new Map(); // id -> modelo, vivo
   const corpos = new Map(); // id -> { modelo, corpo }
   const objetos = criarObjetos({ scene });
+  const municoes = criarMunicoes({ scene });
   const nave = criarNave({ scene });
   const guincho = criarGuincho({ scene });
   const nucleo = criarNucleo({ scene });
@@ -172,6 +174,7 @@ export function criarEntidades({ scene }) {
       mostrarMaquina(dt, visao);
       mostrarSifoes(dt, visao);
       objetos.atualizar(visao);
+      municoes.atualizar(visao);
       guincho.atualizar(estado.guincho.pos, relogio);
       nucleo.atualizar(visao, relogio);
       for (const e of eventos) reagir[e.nome]?.(e, visao);
@@ -180,7 +183,7 @@ export function criarEntidades({ scene }) {
     },
     /** Extra: tira tudo da cena e libera a memória, para começar outra expedição. */
     destruir() {
-      for (const parte of [amigos, maquina, objetos, nave, guincho, nucleo, efeitos, arma, arremesso,
+      for (const parte of [amigos, maquina, objetos, municoes, nave, guincho, nucleo, efeitos, arma, arremesso,
         ...sifoes.values(), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
       for (const g of [...Object.values(daMaquina), ...Object.values(doSifao)]) g.dispose();
     },

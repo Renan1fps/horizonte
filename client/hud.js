@@ -132,7 +132,7 @@ export function lerQueda(dados, meuId, jogadores) {
 // Onde o aviso de ação aparece
 
 const ABERTURA = 70; // graus, a da câmera em cena.js; mirando ela fecha
-const TOPO_DO_ITEM = { sucata: 0.35, cristal: 1.2, capsula: 0.72 };
+const TOPO_DO_ITEM = { sucata: 0.35, cristal: 1.2, capsula: 0.72, municao: 0.42 };
 const FAIXA = { x: 0.62, cima: 0.55, baixo: -0.6 }; // longe dos cantos, onde ficam ar, amigos e mochila
 
 /**
@@ -172,9 +172,9 @@ export function lerMotor(eu, estado) {
 }
 
 function lugarDoAlvo({ alvo }, mundo) {
-  const itens = { coletar: mundo.itens, capsula: mundo.capsulas }[alvo.tipo];
+  const itens = { coletar: mundo.itens, capsula: mundo.capsulas, municao: mundo.municoes }[alvo.tipo];
   const item = itens?.find(({ id }) => id === alvo.id);
-  return item && { x: item.x, y: altura(item.z) + TOPO_DO_ITEM[item.tipo ?? 'capsula'], z: item.z };
+  return item && { x: item.x, y: altura(item.z) + TOPO_DO_ITEM[item.tipo ?? alvo.tipo], z: item.z };
 }
 
 // Montagem

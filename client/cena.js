@@ -7,7 +7,8 @@ import {
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
-import { PLANTIO, TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
+import { criarForma, naSuperficie } from '../shared/pedras.js';
+import { PEDRAS, PLANTIO, TRONCOS, altura, centroDaTrilha, gerador, livreDeTudo } from '../shared/terreno.js';
 import { criarAmbiente } from './ambiente.js';
 import { criarCeu, raioDoBuraco } from './ceu.js';
 import { NIVEIS } from './graficos.js';
@@ -362,13 +363,7 @@ function geometriaDoTufo() {
 
 /** Um bloco de rocha: uma bola cortada por planos, com as quinas gastas. */
 function geometriaDaPedra(detalhe) {
-  const sorteio = gerador(131);
-  const cortes = Array.from({ length: 13 }, () => {
-    const y = sorteio() * 2 - 1;
-    const a = sorteio() * Math.PI * 2;
-    const r = Math.sqrt(1 - y * y);
-    return { n: new Vector3(Math.cos(a) * r, y, Math.sin(a) * r), d: 0.62 + sorteio() * 0.3 };
-  });
+  const forma = criarForma(gerador);
   const solta = new IcosahedronGeometry(1, detalhe);
   solta.deleteAttribute('uv');
   solta.deleteAttribute('normal');
@@ -377,11 +372,7 @@ function geometriaDaPedra(detalhe) {
   const v = new Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
-    // Mínimo suave das distâncias até os planos.
-    let soma = Math.exp(-16);
-    for (const { n, d } of cortes) if (n.dot(v) > 0.05) soma += Math.exp((-16 * d) / n.dot(v));
-    const r = 1.12 * (-Math.log(soma) / 16) + 0.05 * Math.sin(v.x * 3.1 + v.y * 2.3) + 0.025 * Math.sin(v.x * 9 + v.z * 7 + v.y * 5);
-    p.setXYZ(i, v.x * r * 1.2, v.y * r * 0.75, v.z * r);
+    p.setXYZ(i, ...naSuperficie(forma, v.x, v.y, v.z));
   }
   g.computeVertexNormals();
   return g;
@@ -441,11 +432,7 @@ function plantar() {
     arvore(x, z, 0.32 + sorteio() ** 2 * 0.8, 13 + sorteio() * 13);
   }
 
-  const livre = (x, z, folga) =>
-    Math.abs(x - centroDaTrilha(limitar(z, 0, 560))) > folga + 1.3 &&
-    [CONFIG.nave, CONFIG.nucleo].every((l) => Math.hypot(x - l.x, z - l.z) > 6) &&
-    [CONFIG.guincho.zCima, CONFIG.guincho.zBaixo].every((gz) => Math.hypot(x - CONFIG.guincho.x, z - gz) > 3.5) &&
-    !PLANTIO.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
+  const livre = livreDeTudo;
   const mancha = (x, z) => 0.5 + 0.5 * ondula(x * 2.2 + 40, z * 2.2);
 
   for (let n = 0; n < 11000; n++) {
@@ -480,27 +467,14 @@ function plantar() {
     lista.pedras.push(pecas(px, alturaVisual(px, z) + s * 0.1, z, s, s * (0.7 + sorteio() * 0.5), s, null, 0.8));
   }
 
-  // A borda do mirante: lajes que saem do barranco e param pouco acima do chão da Crista.
-  const beira = gerador(83);
+  // A borda do mirante. Estas são sólidas: quem as sorteia é shared/pedras.js.
   const BORDA = vale.perfil[1][0];
-  const topo = vale.perfil[1][1];
   const naBeira = ({ matriz: { elements: e } }) => e[14] > BORDA - 3 && e[14] < BORDA + 5 && Math.abs(e[12]) < 31;
   lista.capim = lista.capim.filter((p) => !naBeira(p) || p.matriz.elements[5] < 0.32);
-  for (let n = 0; n < 100; n++) {
-    const x = -33 + beira() * 66;
-    const s = 0.4 + beira() ** 1.7 * 1.5;
-    const z = BORDA + 0.3 + s * 0.8 + beira() ** 2 * 4;
-    if (!livre(x, z, 0.5 + s * 0.9)) continue;
-    const alto = s * (0.55 + beira() * 0.4);
-    const sobra = beira() ** 2 * 0.6 - 0.45;
-    lista.pedras.push(pecas(x, Math.min(topo + sobra, altura(z) + alto * 0.85) - alto * 0.8, z, s * 1.35, alto, s, null, 0.16));
-  }
-  for (let n = 0; n < 60; n++) {
-    const x = -30 + beira() * 60;
-    const z = BORDA - 2.5 + beira() * 2.8;
-    if (!livre(x, z, 0.4)) continue;
-    const s = 0.08 + beira() ** 2 * 0.3;
-    lista.pedras.push(pecas(x, altura(z) - s * 0.45, z, s * 1.3, s, s, null, 0.3));
+  for (const { x, y, z, sx, sy, sz, giro: quanto, inclina } of PEDRAS) {
+    giro.setFromAxisAngle(Y, quanto).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), inclina));
+    matriz.compose(new Vector3(x, y, z), giro, new Vector3(sx, sy, sz));
+    lista.pedras.push({ z, matriz: matriz.clone(), cor: null });
   }
   return lista;
 }

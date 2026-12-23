@@ -12,7 +12,7 @@ const PRESO = { seg: 0.8, andou: 0.25, desvioSeg: 0.9 };
 const LONGE_DA_NAVE = NAVE.raio + S.recuoDaNave;
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const arredondar = (n) => Math.round(n * 1000) / 1000;
+const arredondar = (n) => Math.round(n * 100) / 100; // são até 14, 20 vezes por segundo
 const normalizar = (angulo) => Math.atan2(Math.sin(angulo), Math.cos(angulo));
 
 /** Até onde ele sente a respiração de alguém. Agachado se respira baixo; correndo, alto. */
@@ -54,7 +54,8 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   function rondar() {
     if (aleatorio() < S.mudaDeNinho) {
       sortearPonto({ x, z }, S.territorio, S.territorio * 2.5);
-      ninho = { x: alvo.x, z: Math.min(S.zMax, Math.max(S.zMin, alvo.z)) };
+      // Não vai longe de onde nasceu: o vale inteiro continua com os seus.
+      ninho = { x: alvo.x, z: Math.min(S.zMax, inicioZ + S.territorio * 1.5, Math.max(S.zMin, inicioZ - S.territorio * 1.5, alvo.z)) };
     }
     sortearPonto(ninho, 5, S.territorio);
   }

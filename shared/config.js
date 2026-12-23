@@ -60,15 +60,17 @@ export const CONFIG = {
   // automatica: segurar o botão continua atirando, depois de `seguraSeg`, para um clique ser sempre um tiro só. ruidoCadaSeg: no fogo contínuo, um barulho a cada tanto.
   // vista: graus de abertura ao mirar.
   armas: {
-    lancadora: { nome: 'Lançadora', pente: 4, municao: 8, porColdre: 2, porExtra: 1, recarregarSeg: 2, cadenciaSeg: 0.6, ruido: 240, alcance: 40, vista: 42,
+    lancadora: { nome: 'Lançadora', pente: 4, municao: 8, porColdre: 2, porExtra: 1, porPonto: 3, recarregarSeg: 2, cadenciaSeg: 0.6, ruido: 240, alcance: 40, vista: 42,
                  dano: { maquina: 1, sifao: 1 }, dispersao: { cintura: 0.035, mirando: 0 }, coice: 0 },
-    matraca:   { nome: 'Matraca', pente: 10, municao: 50, porColdre: 10, porExtra: 5, recarregarSeg: 1.8,
-                 automatica: true, seguraSeg: 0.2, cadenciaSeg: 0.1, ruido: 300, ruidoCadaSeg: 0.75,
+    matraca:   { nome: 'Matraca', pente: 10, municao: 50, porColdre: 10, porExtra: 5, porPonto: 20, recarregarSeg: 1.8,
+                 automatica: true, seguraSeg: 0.2, cadenciaSeg: 0.1, ruido: 250, ruidoCadaSeg: 0.75,
                  alcance: 40, vista: 42,
                  dano: { maquina: 0.2, sifao: 0.4 }, dispersao: { cintura: 0.06, mirando: 0.012 }, coice: 0.011 },
-    agulha:    { nome: 'Agulha', pente: 2, municao: 4, porColdre: 1, porExtra: 1, recarregarSeg: 2.8, cadenciaSeg: 2, ruido: 400, alcance: 150, vista: 13, luneta: true,
+    agulha:    { nome: 'Agulha', pente: 2, municao: 4, porColdre: 1, porExtra: 1, porPonto: 1, recarregarSeg: 2.8, cadenciaSeg: 2, ruido: 400, alcance: 150, vista: 13, luneta: true,
                  tirosNaMaquina: 2, dano: { sifao: 2 }, dispersao: { cintura: 0.12, mirando: 0 }, coice: 0.05 },
   },
+  // Balas pelo chão, com 1 a 4 jogadores. Vão direto para a reserva; quantas, está em porPonto de cada arma.
+  municoes: { pontos: [8, 11, 14, 17], zMin: 75, zMax: 530 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   maquina: {
@@ -76,7 +78,7 @@ export const CONFIG = {
     // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
     ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
     // Acertos para morrer, com 1, 2, 3 e 4 jogadores. Morta, fica no chão, e outra chega longe.
-    vida: [6, 8, 10, 12], renasceSeg: 60, nasceLonge: 90,
+    vida: [6, 6, 8, 11], renasceSeg: 60, nasceLonge: 90,
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
@@ -90,12 +92,12 @@ export const CONFIG = {
   // Pequeno, surdo e atraído por quem respira: suga o ar de perto, até se fartar. Não derruba ninguém.
   sifao: {
     // Sorteados a cada partida, de tanto a tanto, com 1 a 4 jogadores. O total limita os corpos.
-    vivos: [[2, 3], [3, 5], [4, 7], [5, 9]], total: [[6, 9], [9, 13], [12, 17], [14, 21]],
-    vida: 2, renasceSeg: [20, 70], emBando: 0.4, bandoA: 7, mudaDeNinho: 0.25, nasceLonge: 70, zMin: 125, zMax: 530, territorio: 28,
+    vivos: [[5, 7], [6, 8], [9, 12], [11, 14]], total: [[14, 18], [18, 24], [24, 30], [28, 36]],
+    vida: 2, renasceSeg: [20, 70], emBando: 0.2, bandoA: 7, mudaDeNinho: 0.25, nasceLonge: 70, zMin: 115, zMax: 530, territorio: 28,
     faro: { agachado: 6, pe: 15, correndo: 24 }, esqueceSeg: 4,
     // Mais lento que quem anda e mais rápido que quem leva o Núcleo.
     vagar: 1.1, seguir: 2.8, fugir: 3.6,
-    sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 15, saciadoSeg: 25, feridoSeg: 0.7,
+    sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 12, saciadoSeg: 25, feridoSeg: 0.7,
     raioCorpo: 0.55, folga: 0.75, olha: 4, centro: 0.75, recuoDaNave: 9,
   },
   corposMax: 14,

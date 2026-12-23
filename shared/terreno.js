@@ -1,5 +1,6 @@
 // A forma do vale: altura, trilha, troncos e colisão. Igual no servidor e no cliente.
 import { CONFIG } from './config.js';
+import { medirPedras, sortearPedras } from './pedras.js';
 
 /** @typedef {import('./contratos.js').Tronco} Tronco */
 
@@ -143,15 +144,50 @@ const noTrajetoDoGuincho = ({ x, z, raio }) =>
 /** Os que existem: ninguém fica no caminho da cabine. @type {readonly Tronco[]} */
 export const TRONCOS = Object.freeze(PLANTIO.filter((t) => !noTrajetoDoGuincho(t)));
 
+/** Longe da trilha, da nave, do Núcleo, do guincho e dos troncos: onde se pode pôr o que enfeita. */
+export const livreDeTudo = (x, z, folga) =>
+  Math.abs(x - centroDaTrilha(limitar(z, 0, vale.zMax))) > folga + 1.3 &&
+  [nave, nucleo].every((l) => Math.hypot(x - l.x, z - l.z) > 6) &&
+  [guincho.zCima, guincho.zBaixo].every((gz) => Math.hypot(x - guincho.x, z - gz) > 3.5) &&
+  !PLANTIO.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
+
+/** As pedras da descida da Crista, para desenhar. */
+export const PEDRAS = Object.freeze(sortearPedras({ gerador, altura, livre: livreDeTudo }));
+
 /** O casco da nave caída, atrás do Núcleo. Não é tronco: quem desenha árvores não o vê. */
 export const CASCO = Object.freeze([-2.8, 0.7, 4.2].map((x) => Object.freeze({ x, z: 554, raio: 2.8 })));
 
-/** Tudo o que barra gente, bicho, tiro e isca. @type {readonly {x:number, z:number, raio:number}[]} */
-export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO]);
+/** Tudo o que barra gente, bicho, tiro e isca. Com `topo`, tiro e isca passam por cima dessa altura.
+ * @type {readonly {x:number, z:number, raio:number, topo?:number}[]} */
+export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO, ...medirPedras(PEDRAS, { gerador, altura })]);
+
+const FAIXA = 6; // m
+const ALCANCE = 12; // maior raio daqui, mais o do maior bicho, mais até onde ele olha
+const POR_FAIXA = Array.from({ length: Math.floor(vale.zMax / FAIXA) + 1 }, (_, i) =>
+  OBSTACULOS.filter((t) => t.z > i * FAIXA - ALCANCE && t.z < (i + 1) * FAIXA + ALCANCE));
+
+/** Os que podem importar a quem está nesse z. Olhar todos a cada passo de cada bicho pesa no servidor. */
+export const obstaculosPerto = (z) => POR_FAIXA[limitar(Math.floor(z / FAIXA), 0, POR_FAIXA.length - 1)] ?? OBSTACULOS;
+
+const VOLTAS = 24;
+
+/** Entre pedras coladas, um empurrão devolve para a outra: procura em volta o primeiro lugar em que cabe. */
+function maisPertoLivre(x, z, raio) {
+  const xMax = vale.meiaLargura - raio;
+  for (let longe = 0.05; longe < vale.zMax; longe += 0.05 + longe * 0.05) {
+    for (let i = 0; i < 24; i++) {
+      const px = x + Math.sin((i / 24) * Math.PI * 2) * longe;
+      const pz = z + Math.cos((i / 24) * Math.PI * 2) * longe;
+      if (Math.abs(px) > xMax || pz < 0 || pz > vale.zMax) continue;
+      if (obstaculosPerto(pz).every((t) => Math.hypot(px - t.x, pz - t.z) >= t.raio + raio)) return { x: px, z: pz };
+    }
+  }
+  return { x, z };
+}
 
 /**
  * Tira um círculo de dentro dos troncos e do casco e o mantém no vale. O centro pode ir de z 0 a z 560.
- * Até 1,3 m de raio, a folga entre troncos garante que só um empurra por vez; entre as partes do casco, as voltas resolvem.
+ * Até 1,3 m de raio, a folga entre troncos garante que só um empurra por vez; entre as partes do casco, as voltas resolvem, ou maisPertoLivre.
  * @returns {{x:number, z:number}}
  */
 export function resolverColisao(x, z, raio) {
@@ -159,9 +195,10 @@ export function resolverColisao(x, z, raio) {
   let px = limitar(x, -xMax, xMax);
   let pz = limitar(z, 0, vale.zMax);
 
-  for (let volta = 0; volta < 24; volta++) {
+  for (let volta = 0; ; volta++) {
+    if (volta === VOLTAS) return maisPertoLivre(px, pz, raio);
     let empurrou = false;
-    for (const t of OBSTACULOS) {
+    for (const t of obstaculosPerto(pz)) {
       const minimo = t.raio + raio;
       const dx = px - t.x;
       const dz = pz - t.z;
@@ -191,7 +228,7 @@ export function espalhar(semente, quantidade, zMin, zMax) {
     const x = (aleatorio() * 2 - 1) * (vale.meiaLargura - FOLGA_DO_PONTO);
     const z = zMin + (zMax - zMin) * aleatorio();
     const cabe =
-      PLANTIO.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + FOLGA_DO_PONTO) &&
+      [PLANTIO, OBSTACULOS].every((lista) => lista.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + FOLGA_DO_PONTO)) &&
       pontos.every((p) => Math.hypot(x - p.x, z - p.z) >= DISTANCIA_ENTRE_PONTOS);
     if (cabe) pontos.push({ x, z });
   }

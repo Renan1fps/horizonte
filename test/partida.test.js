@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { criarPartida } from '../server/partida.js';
 import { CONFIG } from '../shared/config.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
-import { TRONCOS, altura, centroDaTrilha } from '../shared/terreno.js';
+import { OBSTACULOS, TRONCOS, altura, centroDaTrilha, resolverColisao } from '../shared/terreno.js';
 
 const DT = 1 / CONFIG.tickHz;
 const { nave, nucleo, guincho } = CONFIG;
@@ -1175,4 +1175,43 @@ test('no último minuto os bichos perdem o chão: param de caçar, sobem e são 
   assert.ok(!p.drenarEventos().some((e) => e.nome === 'caiu'));
   p.passo(DT);
   assert.deepEqual(p.estado().maquina, noFim.maquina, 'no colapso, ficam os últimos valores');
+});
+
+test('balas no chão: espalhadas, mudam de lugar, vão para a reserva e somem', () => {
+  const onde = (semente, quantos = 1) => montar(quantos, { semente }).p.mundo().municoes;
+  assert.notDeepEqual(onde(1), onde(2));
+  assert.equal(onde(1, 4).length, CONFIG.municoes.pontos[3]);
+  const zs = onde(3).map(({ z }) => z).sort((a, b) => a - b);
+  zs.slice(1).forEach((z, i) => assert.ok(z - zs[i] < 120, 'nenhum trecho longo sem balas'));
+
+  const t = montar(1, { arma: 'matraca' });
+  t.passar(DT);
+  const antes = t.j('a').reserva;
+  const [ponto] = t.p.mundo().municoes;
+  t.levar('a', ponto);
+  t.passar(DT);
+  assert.equal(t.j('a').alvo?.tipo, 'municao');
+  t.p.interagir('a', true);
+  t.passar(DT);
+  assert.equal(t.j('a').reserva, antes + CONFIG.armas.matraca.porPonto);
+  assert.deepEqual(t.j('a').mochila, []);
+  assert.ok(!t.p.mundo().municoes.some(({ id }) => id === ponto.id));
+  assert.ok(t.eventos.some(({ nome }) => nome === 'municao'));
+});
+
+test('sifões começam espalhados do começo ao fim do vale', () => {
+  for (let semente = 1; semente <= 10; semente++) {
+    const p = criarPartida({ partidaId: 'p', semente, jogadores: [{ id: 'a', nome: 'A', cor: 0,
+      equipamento: { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } } }] });
+    p.passo(DT);
+    const zs = p.estado().sifoes.map(({ z }) => z);
+    assert.ok(Math.min(...zs) < 330 && Math.max(...zs) > 330, zs.join());
+  }
+});
+
+test('uma pedra barra o tiro na altura dela e deixa passar por cima', () => {
+  const pedra = OBSTACULOS.filter((o) => o.topo && o.raio > 0.9 && o.z < 57).sort((a, b) => b.topo - a.topo)[0];
+  assert.ok(pedra.topo < altura(pedra.z - pedra.raio) + 1.7, 'não passa da cabeça de quem está ao lado');
+  const p = resolverColisao(pedra.x, pedra.z, 0.4);
+  assert.ok(Math.hypot(p.x - pedra.x, p.z - pedra.z) >= pedra.raio + 0.39);
 });

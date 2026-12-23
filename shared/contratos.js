@@ -69,6 +69,7 @@
  *  @property {number} versao
  *  @property {{id:string,tipo:TipoItem,x:number,z:number,de?:string}[]} itens   de: quem largou
  *  @property {{id:string,x:number,z:number,de?:string}[]} capsulas
+ *  @property {{id:string,x:number,z:number}[]} municoes
  *  @property {{id:string,tipo:'maquina'|'sifao',x:number,z:number,rotY:number,em:number}[]} corpos   em: tSeg
  *    da morte; ficam até o fim
  *  @property {number} recargasDaNave */

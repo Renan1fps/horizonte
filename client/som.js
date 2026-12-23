@@ -17,6 +17,7 @@ const INSETOS_VOLTAM_SEG = 4;
 const AR_BAIXO = 20;
 const RONCO_COMECA = 0.05; // de atração: perto da metade do tempo
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
+const ALCANCE_DA_SIRENE = 160; // quem é caçado sabe de onde ela vem, e os amigos também
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
@@ -141,7 +142,9 @@ export function criarSom({
   function manter(nome, ligado, montar, opcoes) {
     if (ligado && !continuos[nome]) continuos[nome] = vozes.tocar(montar, { prioridade: 9, ...opcoes?.() });
     else if (!ligado && continuos[nome]) {
-      continuos[nome].soltar(0.4);
+      const { partes } = continuos[nome];
+      partes?.parar?.(ctx.currentTime);
+      continuos[nome].soltar(partes?.solta ?? 0.4);
       delete continuos[nome];
     }
     return continuos[nome];
@@ -195,13 +198,12 @@ export function criarSom({
 
     const lugar = () => ({ lugar: noChao(m, 1.7), alcance: ALCANCE_DA_MAQUINA });
     manter('chiado', m.estado === 'escutar', timbres.chiado, lugar)?.mover(noChao(m, 2.5));
-    const caca = manter('cacada', m.estado === 'cacar', timbres.cacada, lugar);
+    const caca = manter('sirene', m.estado === 'cacar', timbres.sirene, () => ({ lugar: noChao(m, 1.7), alcance: ALCANCE_DA_SIRENE, volume: 0.7 }));
     cacandoSeg = caca ? cacandoSeg + dt : 0;
     if (caca) {
       caca.mover(noChao(m, 1.7));
-      const sobe = 1 + Math.min(1, cacandoSeg / MAQUINA.cacarSeg) * 1.2;
-      for (const [hz, tom] of caca.partes.tons) levar(hz, tom * sobe);
-      levar(caca.partes.brilho, 420 * sobe * sobe);
+      const sobe = 1 + Math.min(1, cacandoSeg / MAQUINA.cacarSeg) * 0.18; // quanto mais perto do fim, mais aguda
+      for (const [hz, tom] of caca.partes.tons) levar(hz, tom * sobe, 0.3);
     }
   }
 
@@ -220,7 +222,7 @@ export function criarSom({
     const { pos } = estado.guincho;
     const cabine = { x: GUINCHO.x, z: GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * pos };
     manter('guincho', pos > 0 && pos < 1, timbres.guincho,
-      () => ({ lugar: noChao(cabine, 3), alcance: RUIDO.guincho, volume: 0.6 }))?.mover(noChao(cabine, 3));
+      () => ({ lugar: noChao(cabine, 3), alcance: RUIDO.guincho, volume: 1.3 }))?.mover(noChao(cabine, 3));
 
     const motor = manter('motor', estado.motorRestaSeg !== null, timbres.motor,
       () => ({ lugar: noChao(NAVE, 3), alcance: RUIDO.motor }));
@@ -374,6 +376,7 @@ export function criarSom({
     acerto: (e, { camera }) => tocarEm(e, ALCANCE_DO_COMBATE, timbres.acerto(), camera, { prioridade: 3 }),
     largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
+    municao: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.balas(), camera, { prioridade: 2, volume: 2.5 }),
     maquinaOuviu: (e, { camera }) => tocarEm(e, ALCANCE_DO_ALERTA, timbres.alerta(), camera, { prioridade: 8 }),
     atordoada: (e, { camera }) =>
       tocarEm(e, ALCANCE_DA_MAQUINA, timbres.quedaDaMaquina(), camera, { prioridade: 7 }),
