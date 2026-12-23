@@ -39,7 +39,7 @@ test('com a tecla B o voo não gira nem treme, e a tela fica preta do mesmo jeit
   }
   assert.ok(voar(DE, RUMO, 1, true).z < voar(DE, RUMO, 1, false).z);
   assert.equal(quantoEscureceu(0.5), 0);
-  assert.equal(quantoEscureceu(0.95), 1);
+  assert.equal(quantoEscureceu(quantoEngoliu({ colapsoRestaSeg: 0.35 })), 1);
 });
 
 test('na queda o buraco negro só cresce, até passar da tela, e o céu corre cada vez mais', () => {

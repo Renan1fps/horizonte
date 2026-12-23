@@ -13,8 +13,8 @@ export function quantoEngoliu({ colapsoRestaSeg }) {
   return Math.min(1, Math.max(0, 1 - colapsoRestaSeg / CONFIG.colapsoSeg));
 }
 
-/** Pura. Quanto a tela já escureceu: inteira antes do resumo entrar. */
-export const quantoEscureceu = (engoliu) => suave(0.8, 0.93, engoliu);
+/** Pura. Quanto a tela já escureceu: inteira faltando 0,35 s, junto com o silêncio (VOO.calaSeg em som.js). */
+export const quantoEscureceu = (engoliu) => suave(0.82, 0.965, engoliu);
 
 /**
  * Pura. Onde a câmera está depois de uma parte do voo.

@@ -692,7 +692,7 @@ export function criarCena({ renderer, imagens }) {
   function esconderLonge() {
     const vista = Math.sqrt(3) / agora.densidade;
     for (const { malha, alcance, raio, voa, meio, inteira, simples } of malhas) {
-      const simplesHoje = AR.uEngole.value > 0.12 ? -Infinity : simplesA; // em fios, ninguém conta folhas
+      const simplesHoje = AR.uEngole.value > 0 ? -Infinity : simplesA; // em fios, ninguém conta folhas
       malha.geometry = Math.abs(meio - camera.position.z) - PASTILHA / 2 > simplesHoje ? simples : inteira;
       const { center } = malha.boundingSphere;
       if (voa) malha.boundingSphere.radius = raio + 45 * AR.uDesfaz.value + 60 * AR.uEngole.value; // o que se soltou voa para longe do lugar
@@ -761,6 +761,7 @@ export function criarCena({ renderer, imagens }) {
       const engoliu = quantoEngoliu(visao.estado);
       AR.uDesfaz.value = desfez;
       AR.uEngole.value = engoliu;
+      renderer.shadowMap.autoUpdate = engoliu < 0.12; // na queda, a sombra de antes basta e poupa meio milhão de triângulos
       AR.uAgito.value = (desfez ** 2 + engoliu) * (tremeu.ligado ? 1 : 0.15);
       ceu.atualizar(dt, visao);
       ambiente.atualizar(dt, visao.estado.planetaMin, ceu.luzDoChao);

@@ -35,7 +35,8 @@ export function trocarPorDistancia(malha, { perto, longe }, lugar, camera) {
   if (!camera || !longe) return;
   const d = Math.hypot(lugar.x - camera.x, lugar.z - camera.z);
   // Com folga, para não trocar a cada quadro em cima da linha.
-  if (malha.geometry === perto ? d > LEVE_A.metros + 2 : d < LEVE_A.metros - 2) malha.geometry = malha.geometry === perto ? longe : perto;
+  const metros = AR.uEngole.value > 0 ? 0 : LEVE_A.metros; // na queda todos aparecem juntos, borrados
+  if (malha.geometry === perto ? d > metros + 2 : d < metros - 2) malha.geometry = malha.geometry === perto ? longe : perto;
 }
 
 /** Leva uma geometria em pé sobre a origem (+Y) para a reta que sai de `de` e vai a `para`. */
