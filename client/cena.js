@@ -4,6 +4,7 @@ import {
   IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh,
   PCFShadowMap, PerspectiveCamera, Points, Quaternion, Scene, ShaderMaterial, Vector2, Vector3,
 } from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
@@ -261,13 +262,16 @@ function geometriaDoTufo() {
 }
 
 function geometriaDaPedra() {
-  const g = new IcosahedronGeometry(1, 2);
+  const solta = new IcosahedronGeometry(1, 2);
+  solta.deleteAttribute('uv');
+  solta.deleteAttribute('normal');
+  const g = mergeVertices(solta); // sem emendas, a luz corre lisa pela pedra
   const p = g.attributes.position;
   const v = new Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
     const r = 0.8 + 0.22 * Math.sin(v.x * 3.1 + v.y * 2.3) + 0.16 * Math.sin(v.z * 5.3 - v.y * 4.1 + 1)
-      + 0.05 * Math.sin(v.x * 13 + v.z * 11);
+      + 0.07 * Math.sin(v.x * 9 + v.z * 7 + v.y * 5);
     p.setXYZ(i, v.x * r * 1.2, v.y * r * 0.75, v.z * r);
   }
   g.computeVertexNormals();
@@ -361,17 +365,27 @@ function plantar() {
     lista.pedras.push(pecas(px, alturaVisual(px, z) + s * 0.1, z, s, s * (0.7 + sorteio() * 0.5), s, null, 0.8));
   }
 
-  // Pedras baixas e capim quebram a linha reta da beira do mirante.
+  // A borda do mirante: lajes que saem do barranco e param pouco acima do chão da Crista.
   const beira = gerador(83);
-  const naBeira = ({ matriz: { elements: e } }) => e[14] > 54 && e[14] < 64 && Math.abs(e[12] - 7) < 9;
-  lista.capim = lista.capim.filter((p) => !naBeira(p) || p.matriz.elements[5] < 0.3);
-  for (let n = 0; n < 190; n++) {
-    const x = -22 + beira() * 50;
-    const z = 57.5 + beira() * 4;
+  const BORDA = vale.perfil[1][0];
+  const topo = vale.perfil[1][1];
+  const naBeira = ({ matriz: { elements: e } }) => e[14] > BORDA - 3 && e[14] < BORDA + 5 && Math.abs(e[12]) < 31;
+  lista.capim = lista.capim.filter((p) => !naBeira(p) || p.matriz.elements[5] < 0.32);
+  for (let n = 0; n < 100; n++) {
+    const x = -33 + beira() * 66;
+    const s = 0.4 + beira() ** 1.7 * 1.5;
+    const z = BORDA + 0.3 + s * 0.8 + beira() ** 2 * 4;
+    if (!livre(x, z, 0.5 + s * 0.9)) continue;
+    const alto = s * (0.55 + beira() * 0.4);
+    const sobra = beira() ** 2 * 0.6 - 0.45;
+    lista.pedras.push(pecas(x, Math.min(topo + sobra, altura(z) + alto * 0.85) - alto * 0.8, z, s * 1.35, alto, s, null, 0.16));
+  }
+  for (let n = 0; n < 60; n++) {
+    const x = -30 + beira() * 60;
+    const z = BORDA - 2.5 + beira() * 2.8;
     if (!livre(x, z, 0.4)) continue;
-    const s = (0.12 + beira() ** 2 * 0.42) * (Math.abs(x - 7) > 9 ? 1.5 : 0.8);
-    if (n % 3 === 0) lista.pedras.push(pecas(x, altura(z), z, s * 1.3, s, s, null, 0.8));
-    else lista.capim.push(pecas(x, altura(z) - 0.03, z, 0.5, 0.12 + s * 0.5, 0.5, [0.1 + beira() * 0.04, 0.3, 0.3], 0.25));
+    const s = 0.08 + beira() ** 2 * 0.3;
+    lista.pedras.push(pecas(x, altura(z) - s * 0.45, z, s * 1.3, s, s, null, 0.3));
   }
   return lista;
 }
@@ -413,7 +427,12 @@ function montarFloresta(scene) {
     ...CHAO, nome: 'pedra', uniforms: { uFolhas: { value: AR.uRuido.value } },
     // A pedra usa a rocha das paredes, com musgo por cima.
     cor: CHAO.cor.replace('float parede = 1. - smoothstep(.62, .84,', 'float parede = 1. - smoothstep(.8, 1.3,')
-      .replace('float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);', 'float trilha = 0.;'),
+      .replace('float trilha = vColor.r * smoothstep(.25, .6, r2.a + vColor.r * .35);', 'float trilha = 0.;') + /* glsl */ `
+      vec4 q1 = texture2D(uRuido, vMundo.xz * .31 + vMundo.y * .23);
+      vec4 q2 = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .47);
+      float fenda = smoothstep(-.03, .12, abs(q2.g - .47));
+      diffuseColor.rgb *= mix(.6, 1., fenda) * (.3 + q2.a * .9 + q1.b * .5);
+      gVariacao += (vec3(q1.r, q2.r, q1.b) + vec3(q2.b, q1.a, q2.g) - 1.) * .75;`,
   });
   const ventoDaCopa = { forca: 0.0035, altura: 'max(position.y - .3, 0.) * 2.' };
   const ventoBaixo = { forca: 0.045, altura: 'position.y * position.y' };

@@ -21,8 +21,8 @@ const LIVRES = [
 const limitar = (valor, min, max) => Math.min(Math.max(valor, min), max);
 
 // O mirante: do alto da Crista se vê o vale inteiro. Os troncos que caem na abertura vão para os lados.
-const MIRANTE = { x: 7, zMin: 44, zMax: 119, meiaLargura: 13, abrePorMetro: 0.16, semente: 19 };
-const COPAS_BAIXAS = { zMax: 185, olho: 106.65, zDoOlho: 50, desce: 0.055, alturaMin: 14 };
+const MIRANTE = { x: 7, zMin: 40, zMax: 112, meiaLargura: 13, abrePorMetro: 0.12, semente: 19 };
+const COPAS_BAIXAS = { zMax: 185, olho: 106.65, zDoOlho: 50, desce: 0.26, alturaMin: 14 };
 
 function noMirante(x, z) {
   const { x: centro, zMin, zMax, meiaLargura, abrePorMetro } = MIRANTE;

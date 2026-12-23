@@ -105,7 +105,7 @@ export const MONTANHAS = {
     normal = normalize(normal + (viewMatrix * vec4(g.g - 1., 0., g.b - 1., 0.)).xyz * .9);
   `,
   neblina: /* glsl */ `mix(gl_FragColor.rgb, mix(corDoAr(normalize(vMundo - cameraPosition)), uZenite * 1.5,
-      (.5 - .35 * uFechado) * (1. - pow(max(dot(normalize(vMundo - cameraPosition), uParaLuz), 0.), 12.))),
+      (.5 - .35 * uFechado) * smoothstep(-.05, 0., normalize(vMundo - cameraPosition).y) * (1. - pow(max(dot(normalize(vMundo - cameraPosition), uParaLuz), 0.), 12.))),
     clamp(mix(.42, .93, uFechado) + .5 * exp(-max(vMundo.y - 60., 0.) * .011)
       + .12 * smoothstep(700., 2600., distance(vMundo, cameraPosition)), 0., 1.))`,
 };

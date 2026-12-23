@@ -22,13 +22,14 @@ test('altura bate em cada ponto do perfil, no meio e fora do vale', () => {
     const [z1, y1] = vale.perfil[i];
     assert.ok(Math.abs(altura((z0 + z1) / 2) - (y0 + y1) / 2) <= 1e-9);
   }
+  for (let z = nave.z - 2 * nave.raio; z <= nave.z + 2 * nave.raio; z++) assert.equal(altura(z), 105, 'a nave fica no plano');
   assert.equal(altura(-10), 105);
   assert.equal(altura(900), 5);
 });
 
 test('camada correta em cada ponto do perfil e em cada fronteira', () => {
   assert.deepEqual(vale.perfil.map(([z]) => camadaEm(z)),
-    ['Crista', 'Crista', 'Mata', 'Mata', 'Fundo', 'Fundo']);
+    ['Crista', 'Crista', 'Crista', 'Crista', 'Mata', 'Mata', 'Fundo', 'Fundo']);
   CONFIG.camadas.forEach(({ nome, zMin }, i) => {
     assert.equal(camadaEm(zMin), nome);
     if (i > 0) assert.equal(camadaEm(zMin - 0.001), CONFIG.camadas[i - 1].nome);

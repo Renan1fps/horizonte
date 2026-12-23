@@ -10,7 +10,7 @@ export const CONFIG = {
 
   vale: {
     meiaLargura: 30, zMax: 560,
-    perfil: [[0, 105], [60, 105], [110, 90], [290, 50], [440, 5], [560, 5]],
+    perfil: [[0, 105], [53, 105], [56, 103.8], [84, 73], [110, 67], [290, 50], [440, 5], [560, 5]],
     trilhaLivre: 2.5,
     troncos: { quantidade: 220, raioMin: 0.5, raioMax: 1.6, semente: 7 },
   },
