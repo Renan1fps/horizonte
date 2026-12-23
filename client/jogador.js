@@ -474,15 +474,17 @@ export function criarJogador({ camera, elemento, enviar }) {
         else posicionarCamera(dt, m.x, m.z, 'pe', 0);
       }
       const { position: p, rotation: r } = camera;
-      voo = { de: { x: p.x, y: p.y, z: p.z, rotX: r.x, rotY: r.y, fov: camera.fov }, engoliu: 0 };
+      voo = { de: { x: p.x, y: p.y, z: p.z, rotX: r.x, rotY: r.y, fov: ABERTURA.normal }, engoliu: 0, vista: camera.fov - ABERTURA.normal };
     }
     // O relógio é o do servidor, mas nunca volta nem para se um estado atrasar.
+    if (mirando) mirar(false); // atrás da luneta não se veria o próprio corpo esticar
     voo.engoliu = Math.min(1, Math.max(voo.engoliu + dt / CONFIG.colapsoSeg, quantoEngoliu(visao.estado)));
     const v = voar(voo.de, AR.uBuraco.value, voo.engoliu, !balancoLigado);
     camera.position.set(v.x, v.y, v.z);
     AR.uVoo.value.set(v.x - voo.de.x, v.y - voo.de.y, v.z - voo.de.z);
     camera.rotation.set(v.rotX, v.rotY, v.rotZ);
-    camera.fov = v.fov;
+    voo.vista *= Math.exp(-dt * ABERTURA.porSeg); // quem mirava volta à vista aberta
+    camera.fov = v.fov + voo.vista;
     camera.updateProjectionMatrix?.();
   }
 

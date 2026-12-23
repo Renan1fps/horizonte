@@ -4,7 +4,9 @@ import { Quaternion, Scene, Vector3, Vector4 } from 'three';
 import { criarMaquinaVisivel } from '../client/modelos/maquina.js';
 import { cederNaMao, esticarCorpo } from '../client/modelos/estica.js';
 import { AR } from '../client/shaders/atmosfera.js';
-import { altura } from '../shared/terreno.js';
+import { geometriaDosDestrocos } from '../client/modelos/destrocos.js';
+import { CONFIG } from '../shared/config.js';
+import { altura, centroDaTrilha } from '../shared/terreno.js';
 
 const comUniformes = (desfaz, engole, acao) => {
   AR.uDesfaz.value = desfaz;
@@ -48,5 +50,16 @@ test('a máquina sem chão tira os pés dele, no servidor ou na queda', () => {
       assert.ok(m.ergue ? noChao.length === 0 : maquina.pes.some(({ tornozelo }) => tornozelo.y > altura(tornozelo.z) + 0.2));
       maquina.destruir();
     });
+  }
+});
+
+test('os destroços deixam livres os 6 m em volta do Núcleo e a trilha até ele', () => {
+  const { nucleo } = CONFIG;
+  const p = geometriaDosDestrocos().attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    if (y < 0.35 || y > 2.2) continue; // cabos no chão, e o que passa por cima da cabeça
+    assert.ok(Math.hypot(x, z) > 6, `a ${Math.hypot(x, z).toFixed(1)} m do Núcleo`);
+    if (z < 0) assert.ok(Math.abs(nucleo.x + x - centroDaTrilha(nucleo.z + z)) > CONFIG.vale.trilhaLivre, `na trilha, z ${z.toFixed(1)}`);
   }
 });

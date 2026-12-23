@@ -3,9 +3,11 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, InstancedMesh, Matrix4,
   Mesh, PlaneGeometry, ShaderMaterial, Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { AR, GLSL_AR } from '../shaders/atmosfera.js';
+import { geometriaDosDestrocos } from './destrocos.js';
 import { PANO, anel, caixa, cilindro, criarTinta, esfera, haste, juntar, malhaFixa, peca } from './pecas.js';
 
 const { nave: NAVE, guincho: GUINCHO, nucleo: NUCLEO } = CONFIG;
@@ -426,6 +428,8 @@ function criarBolha() {
   return malha;
 }
 
+const VE_OS_DESTROCOS = 260; // m: além disso a neblina já os cobriu
+
 export function criarNucleo({ scene }) {
   const p = [];
   const por = (g, c, em, resto) => p.push(peca(g, c, { em, ...resto }));
@@ -444,7 +448,9 @@ export function criarNucleo({ scene }) {
     suporte(caixa(0.12, 1.5, 0.2, 0.03), i % 2 ? CASCO : REMENDO,
       [Math.sin(a) * 0.62, 0.95, Math.cos(a) * 0.62], { gira: [Math.cos(a) * 0.25, a, -Math.sin(a) * 0.25] });
   }
-  const pedestal = malhaFixa(juntar(s), tinta);
+  // O suporte e a nave de onde ele saiu são uma malha só.
+  const sucata = criarTinta('destrocos', { metal: 0.6, ferrugem: 1 });
+  const pedestal = malhaFixa(mergeGeometries([juntar(s), geometriaDosDestrocos()]), sucata);
   pedestal.position.set(NUCLEO.x, altura(NUCLEO.z), NUCLEO.z);
 
   const halo = criarLuz({
@@ -466,6 +472,7 @@ export function criarNucleo({ scene }) {
     atualizar(visao, relogio) {
       const { estado: { nucleo, jogadores }, meuId, camera } = visao;
       const chao = altura(nucleo.z);
+      pedestal.visible = Math.hypot(camera.x - NUCLEO.x, camera.z - NUCLEO.z) < VE_OS_DESTROCOS;
       const portador = jogadores.find(({ id }) => id === nucleo.portador);
       bola.position.set(nucleo.x, chao + (nucleo.ativo ? 0.45 : 1.25) + Math.sin(relogio * 1.3) * 0.04, nucleo.z);
       if (portador) {

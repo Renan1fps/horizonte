@@ -433,7 +433,7 @@ export function criarArmaNaMao({ scene }) {
       AR.uFirme.value = mira;
       mira = aproximar(mira, mirando && naMao ? 1 : 0, 14, passo);
       const solta = 1 - mira * 0.85; // mirando, quase não balança
-      const ocupada = eu.progresso > 0 && eu.alvo;
+      const ocupada = !caindo && eu.progresso > 0 && eu.alvo;
       baixa = aproximar(baixa, naMao ? (ocupada ? 0.6 : 0) : 1.2, naMao ? 9 : 14, passo);
       grupo.visible = baixa < 1.1;
 
