@@ -176,7 +176,7 @@ test('mensagens inválidas não chegam à partida', () => {
     { tipo: 'mover', x: 1, z: '2', rotY: 0, rotX: 0, postura: 'pe' },
     { tipo: 'mover', x: 1, z: 2, rotY: 0, rotX: 0, postura: 'voando' },
     { tipo: 'interagir', segurando: 1 }, { tipo: 'atirar', rotY: Infinity, rotX: 0 },
-    { tipo: 'lancarIsca' }, { tipo: 'ping', t: {} }, { tipo: 'pronto' }, { tipo: 'entrar' },
+    { tipo: 'lancarIsca' }, { tipo: 'largarItem' }, { tipo: 'largarItem', item: 3 }, { tipo: 'guardarArma', guardada: 'sim' }, { tipo: 'ping', t: {} }, { tipo: 'pronto' }, { tipo: 'entrar' },
   ];
   const antes = a.recebidas.length;
   for (const ruim of ruins) a.receber(ruim);

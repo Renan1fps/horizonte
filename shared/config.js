@@ -24,6 +24,8 @@ export const CONFIG = {
   caido: { limiteSeg: 60, socorroSeg: 4, arMinimoAoLevantar: 15 },
 
   velocidade: { andar: 3.2, correr: 5.5, agachar: 1.5, nucleo: 2.4, semAr: 1.5 },
+  // No último minuto a gravidade cai 55%: o pulo passa de 0,6 m para 1,3 m e dura o dobro.
+  pulo: { impulso: 3.4, gravidade: 9.8, alivioNoFim: 0.55 },
   folegoSeg: 8, folegoRecuperaSeg: 12,
 
   ruido: { agachado: 2, correndo: 25,
@@ -35,6 +37,7 @@ export const CONFIG = {
   itens: {
     sucata:  { valor: 1, quantidade: 24, zMin: 70,  zMax: 360 },
     cristal: { valor: 3, quantidade: 8,  zMin: 400, zMax: 550 },
+    capsula: { valor: 0 }, // ocupa um espaço, mas não rende pontos
     coletarSeg: 1,
   },
 
@@ -43,7 +46,9 @@ export const CONFIG = {
              viagemDeDentroSeg: 22, raioDaCabine: 1.4 },
   nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
-  arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4 },
+  arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
+          // Guardada, anda e corre mais rápido; ainda abaixo da velocidade da máquina caçando.
+          guardadaMult: 1.15, sacarSeg: 0.5 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1 },
 
   maquina: {

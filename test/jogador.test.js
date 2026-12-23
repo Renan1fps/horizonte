@@ -26,6 +26,8 @@ test('velocidades do CONFIG em qualquer taxa de quadros, e a diagonal não é ma
     perto(velocidade({ frente: 1 }, dt), v.andar, 0.06);
     perto(velocidade({ frente: 1, lado: 1 }, dt), v.andar, 0.06);
     perto(velocidade({ frente: 1, lado: -1, correr: true }, dt), v.correr, 0.1);
+    perto(velocidade({ frente: 1, armaGuardada: true }, dt), v.andar * CONFIG.arma.guardadaMult, 0.07);
+    perto(velocidade({ frente: 1, correr: true, nucleo: true, armaGuardada: true }, dt), v.nucleo, 0.05);
     perto(velocidade({ lado: 1, agachar: true }, dt), v.agachar, 0.04);
     perto(velocidade({ frente: 1, correr: true, nucleo: true }, dt), v.nucleo, 0.05);
     perto(velocidade({ frente: 1, correr: true, semAr: true }, dt), v.semAr, 0.04);
@@ -336,4 +338,56 @@ test('destruir tira todos os ouvintes', (t) => {
   j.jogador.destruir();
   j.tecla('KeyQ');
   assert.equal(j.tirar('acenar').length, 0);
+});
+
+test('Espaço pula na hora, uma vez por aperto, e avisa o servidor', (t) => {
+  const j = montar(t);
+  j.passar(0.5);
+  const chao = j.camera.position.y;
+  j.tecla('Space');
+  j.passar(0.35);
+  assert.ok(j.camera.position.y - chao > 0.5);
+  j.tecla('Space');
+  j.passar(1.5);
+  perto(j.camera.position.y, chao, 0.02);
+  assert.equal(j.tirar('pular').length, 1);
+  j.eu.nucleo = true;
+  j.tecla('Space');
+  assert.equal(j.tirar('pular').length, 1);
+});
+
+test('F guarda e saca; clicar com ela guardada só saca', (t) => {
+  const j = montar(t);
+  j.passar(1);
+  j.clicar(0); // captura o mouse
+  j.tecla('KeyF');
+  j.clicar(0);
+  assert.deepEqual(j.tirar('guardarArma'), [{ guardada: true }, { guardada: false }]);
+  assert.equal(j.tirar('atirar').length, 0);
+  j.passar(CONFIG.arma.sacarSeg + 0.05);
+  j.clicar(0);
+  assert.equal(j.tirar('atirar').length, 1);
+});
+
+test('I abre a mochila sem parar de andar; clicar no jogo fecha', (t) => {
+  const j = montar(t);
+  document.exitPointerLock = () => {
+    document.pointerLockElement = null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  };
+  j.passar(0.1);
+  j.clicar(0);
+  j.tecla('KeyW');
+  j.tecla('KeyI');
+  assert.equal(j.jogador.inventarioAberto(), true);
+  const { z } = j.jogador.posicao();
+  j.passar(1);
+  assert.ok(j.jogador.posicao().z > z + 2);
+  j.clicar(0);
+  assert.equal(j.jogador.inventarioAberto(), false);
+  assert.equal(j.tirar('atirar').length, 0);
+  j.tecla('KeyI');
+  j.eu.estado = 'caido';
+  j.passar(0.1);
+  assert.equal(j.jogador.inventarioAberto(), false);
 });

@@ -1,6 +1,7 @@
 // Câmera, movimento, teclado e mouse da própria pessoa. O movimento é imediato; o servidor só corrige.
 // rotY 0 olha para -Z (a nave) e π para +Z (o Fundo), como a câmera do Three.js.
 import { CONFIG } from '../shared/config.js';
+import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
 import { OLHO_NA_NAVE } from './modelos/lugares.js';
 
@@ -18,6 +19,7 @@ const INCLINACAO_CAIDO = 0.5;
 const SUAVIDADE_DOS_OLHOS = 10; // por segundo
 const BALANCO = { pe: 0.03, correndo: 0.055, agachado: 0.015 };
 const METROS_POR_PASSADA = 1.6;
+const DOBRA_AO_CAIR = 0.14; // os joelhos cedem ao tocar o chão
 
 const ENVIO_SEG = 1 / CONFIG.tickHz;
 const CORRECAO_SEG = 0.1;
@@ -41,7 +43,7 @@ const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
  *   postura:'pe'|'agachado'|'correndo'}} Movimento
  * @param {Movimento} m
  * @param {{frente:number, lado:number, correr:boolean, agachar:boolean, rotY:number,
- *   semAr:boolean, nucleo:boolean}} entrada  frente e lado de -1 a 1
+ *   semAr:boolean, nucleo:boolean, armaGuardada?:boolean}} entrada  frente e lado de -1 a 1
  * @param {number} dt
  * @returns {Movimento}
  */
@@ -52,7 +54,8 @@ export function mover(m, entrada, dt) {
 
   const correndo = entrada.correr && !parado && !semAr && !nucleo && !m.cansado;
   const postura = correndo ? 'correndo' : entrada.agachar ? 'agachado' : 'pe';
-  let velocidade = { pe: VELOCIDADE.andar, correndo: VELOCIDADE.correr, agachado: VELOCIDADE.agachar }[postura];
+  const leve = entrada.armaGuardada ? CONFIG.arma.guardadaMult : 1;
+  let velocidade = { pe: VELOCIDADE.andar * leve, correndo: VELOCIDADE.correr * leve, agachado: VELOCIDADE.agachar }[postura];
   if (nucleo) velocidade = Math.min(velocidade, VELOCIDADE.nucleo);
   if (semAr) velocidade = VELOCIDADE.semAr;
 
@@ -125,6 +128,9 @@ export function criarJogador({ camera, elemento, enviar }) {
   let forcaDoBalanco = 0;
   let ultimoTiro = -Infinity;
   let relogio = 0;
+  let salto = noChao();
+  let armaGuardada = false;
+  let inventario = false;
   let naCabine = false;
   let aBordo = false;
   let queda = null; // { t, deY, paraY, deX }
@@ -163,7 +169,40 @@ export function criarJogador({ camera, elemento, enviar }) {
     assistindo = vivos[(i + passo + vivos.length) % vivos.length];
   }
 
+  function pular() {
+    if (!m || queda || noAr(salto) || !podePular(eu)) return;
+    salto = saltar();
+    agachado = false;
+    enviar('pular');
+  }
+
+  function guardarArma(guardada) {
+    if (eu.estado !== 'ativo' || eu.nucleo || eu.naNave || guardada === armaGuardada) return;
+    armaGuardada = guardada;
+    if (!guardada) ultimoTiro = Math.max(ultimoTiro, relogio + CONFIG.arma.sacarSeg - CONFIG.arma.cadenciaSeg);
+    enviar('guardarArma', { guardada });
+  }
+
+  /** Aberto, o mouse fica livre para clicar, e as teclas de andar continuam valendo. */
+  function mostrarInventario(aberto) {
+    if (aberto === inventario || (aberto && eu.estado !== 'ativo')) return;
+    inventario = aberto;
+    if (aberto) {
+      interagir(false);
+      if (capturado()) document.exitPointerLock();
+    } else capturar();
+  }
+
+  function capturar() {
+    // Logo depois de um Esc, o navegador pode recusar a captura.
+    Promise.resolve(elemento.requestPointerLock()).catch(() => {});
+  }
+
   const aoApertar = {
+    Space: pular,
+    KeyF: () => guardarArma(!armaGuardada),
+    KeyR: () => enviar('usarCapsula'),
+    KeyI: () => mostrarInventario(!inventario),
     KeyC: () => { agachado = !agachado; },
     KeyE: () => interagir(true),
     KeyG: () => enviar('largar'),
@@ -175,6 +214,7 @@ export function criarJogador({ camera, elemento, enviar }) {
 
   function aoTeclar(e) {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target?.matches?.('input, textarea')) return;
+    if (e.code === 'Space') e.preventDefault(); // senão rola a página ou aperta um botão
     teclas.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') agachado = false;
     if (eu) aoApertar[e.code]?.();
@@ -187,8 +227,8 @@ export function criarJogador({ camera, elemento, enviar }) {
 
   function aoClicar(e) {
     if (!capturado()) {
-      // Logo depois de um Esc, o navegador pode recusar a captura.
-      Promise.resolve(elemento.requestPointerLock()).catch(() => {});
+      inventario = false;
+      capturar();
       return;
     }
     if (!eu) return;
@@ -198,6 +238,10 @@ export function criarJogador({ camera, elemento, enviar }) {
       return;
     }
     if (eu.estado !== 'ativo' || eu.nucleo || eu.naNave) return;
+    if (e.button === 0 && armaGuardada) {
+      guardarArma(false);
+      return;
+    }
     if (e.button === 0 && eu.municao > 0 && relogio - ultimoTiro >= CONFIG.arma.cadenciaSeg) {
       ultimoTiro = relogio;
       enviar('atirar', { rotY, rotX });
@@ -214,7 +258,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function aoMudarCaptura() {
-    if (!capturado()) soltarTudo();
+    if (!capturado() && !inventario) soltarTudo();
   }
 
   const semMenu = (e) => e.preventDefault();
@@ -239,6 +283,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       rotY,
       semAr: eu.ar <= 0,
       nucleo: eu.nucleo,
+      armaGuardada,
     };
   }
 
@@ -256,7 +301,7 @@ export function criarJogador({ camera, elemento, enviar }) {
 
     camera.position.set(
       x + Math.cos(rotY) * lado,
-      altura(z) + olhos + sobe,
+      altura(z) + salto.y + olhos + sobe,
       z - Math.sin(rotY) * lado,
     );
     camera.rotation.set(rotX, rotY, inclinacao);
@@ -343,7 +388,13 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (!m) {
         m = movimentoEm(noServidor.x, noServidor.z);
         rotY = noServidor.rotY;
+        armaGuardada = noServidor.armaGuardada ?? false;
       }
+      if (eu.estado !== 'ativo' || eu.naNave) inventario = false;
+      const noArAntes = noAr(salto);
+      salto = eu.estado === 'ativo' && !eu.noGuincho && !eu.naNave && !queda
+        ? passoDoSalto(salto, visao.estado.planetaMin ?? 0, passo) : noChao();
+      if (noArAntes && !noAr(salto)) olhos -= DOBRA_AO_CAIR;
       const golpe = visao.eventos?.find((e) => e.nome === 'caiu' && e.autor === visao.meuId && e.dados?.motivo === 'maquina');
       if (golpe) comecarQueda(visao.estado.maquina);
       if (queda) {
@@ -383,7 +434,7 @@ export function criarJogador({ camera, elemento, enviar }) {
 
       desvio.resta = Math.max(0, desvio.resta - passo);
       const esconder = desvio.resta / CORRECAO_SEG;
-      const andou = eu.noGuincho ? 0 : Math.hypot(m.x - antes.x, m.z - antes.z);
+      const andou = eu.noGuincho || noAr(salto) ? 0 : Math.hypot(m.x - antes.x, m.z - antes.z);
       posicionarCamera(passo, m.x + desvio.x * esconder, m.z + desvio.z * esconder, postura, andou);
 
       envioSeg += dt;
@@ -407,6 +458,9 @@ export function criarJogador({ camera, elemento, enviar }) {
     posicao() {
       return m ? { x: m.x, z: m.z } : { x: 0, z: 0 };
     },
+
+    /** Tecla `I`. */
+    inventarioAberto: () => inventario,
 
     /** Teclas `-` e `=`. Sem argumento, só lê. 1 é o padrão. */
     sensibilidade(valor) {

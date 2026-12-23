@@ -116,6 +116,17 @@
 .hud .espaco:not(.vazio)::after { content: ''; position: absolute; inset: 0.2em; }
 .hud .espaco.sucata::after { background: #cf8a55; clip-path: polygon(0 35%, 45% 35%, 45% 0, 100% 0, 100% 60%, 70% 60%, 70% 100%, 0 100%); }
 .hud .espaco.cristal::after { background: #9df0f2; clip-path: polygon(50% 0, 85% 35%, 65% 100%, 35% 100%, 15% 35%); }
+.hud .espaco.capsula::after { background: #7ed3ee; border-radius: 0.3em 0.3em 0.1em 0.1em; inset: 0.15em 0.38em; }
+.hud .inventario { width: 23em; padding: 0.9em 1.1em; background: rgb(14 10 7 / 0.88); border-radius: 4px; box-shadow: 0 0 0 1px rgb(247 236 220 / 0.25); }
+.hud .inventario h2 { font-size: 1.25em; font-weight: 600; }
+.hud .inventario ul { display: grid; gap: 0.5em; margin: 0.6em 0; }
+.hud .inventario li { display: flex; align-items: center; gap: 0.6em; }
+.hud .inventario .espaco { flex: none; }
+.hud .inventario .nome { flex: 1; }
+.hud .inventario .nome .nota { display: block; min-height: 0; font-size: 0.88em; }
+.hud .inventario button { pointer-events: auto; cursor: pointer; font: inherit; font-weight: 600; padding: 0.3em 0.8em; color: #1c1005; background: var(--texto); border: 0; border-radius: 3px; }
+.hud .inventario button:hover { background: var(--ambar); }
+.hud .inventario button:active { translate: 0 1px; }
 .hud .mochila strong { font-size: 1.35em; line-height: 1; }
 .hud .mochila strong[data-acabou='sim'] { color: var(--perigo); }
 .hud .mochila .icone { width: 0.95em; height: 0.95em; background: currentcolor; }

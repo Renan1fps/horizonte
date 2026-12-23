@@ -164,6 +164,10 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       return true;
     }
     if (j.ar > 68) return false;
+    if (j.mochila.includes('capsula')) {
+      partida.usarCapsula(m.id);
+      return false;
+    }
     const c = maisPerto(m, mundo.capsulas, j.ar < 30 ? 30 : VE.capsula);
     if (!c) return false;
     usar(m, j, c, 'capsula');

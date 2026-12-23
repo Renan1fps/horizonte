@@ -3,6 +3,7 @@
 // Direção do olhar, igual à câmera do Three.js: com rotY 0 olha para -Z (a nave), e com rotY π
 // olha para +Z (o Fundo). rotX positivo olha para cima.
 import { CONFIG } from '../shared/config.js';
+import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
 import {
   TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
@@ -22,6 +23,7 @@ const FOLGA_DA_POSICAO = 0.01; // diferença aceita entre a posição enviada e 
 const SALDO_DE_MOVIMENTO_SEG = 1; // quanto movimento atrasado pode chegar de uma vez
 const FOLGA_DO_FOLEGO = 1.2;
 const FOLEGO_PARA_VOLTAR_A_CORRER_SEG = 1; // depois de esgotar
+const PEDIDO_DE_PULO_SEG = 0.2; // quem aperta um instante antes de tocar o chão pula ao tocar
 const PULSO_SEG = 1; // guincho e motor
 const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
@@ -60,7 +62,7 @@ function sortearMundo(semente) {
   const [crista, mata, fundo] = CONFIG.camadas;
 
   const itens = Object.entries(CONFIG.itens)
-    .filter(([, dados]) => typeof dados === 'object')
+    .filter(([, dados]) => dados.quantidade > 0)
     .flatMap(([tipo, { quantidade, zMin, zMax }]) =>
       espalhar(novaSemente(), quantidade, zMin, zMax).map((p) => ({ tipo, ...p })));
 
@@ -145,6 +147,9 @@ export function criarPartida(
     espacos: PERFIL.mochila + PERFIL.mochilaPorNivel * niveis.mochila,
     municao: PERFIL.municao + PERFIL.coldrePorNivel * niveis.coldre + extras.municao,
     iscas: PERFIL.iscas + extras.iscas,
+    salto: noChao(),
+    pediuPuloEm: -Infinity,
+    armaGuardada: false,
     noGuincho: false,
     naNave: false,
     segurando: false,
@@ -189,8 +194,9 @@ export function criarPartida(
 
   function velocidadeDe(j) {
     if (j.ar <= 0) return VELOCIDADE.semAr;
+    const leve = j.armaGuardada ? ARMA.guardadaMult : 1;
     const daPostura = {
-      pe: VELOCIDADE.andar, correndo: VELOCIDADE.correr, agachado: VELOCIDADE.agachar,
+      pe: VELOCIDADE.andar * leve, correndo: VELOCIDADE.correr * leve, agachado: VELOCIDADE.agachar,
     }[j.postura];
     return leva(j) ? Math.min(daPostura, VELOCIDADE.nucleo) : daPostura;
   }
@@ -217,7 +223,7 @@ export function criarPartida(
 
     j.saldoSeg -= custoSeg;
     // Medir pela distância não depende de quantas mensagens chegam em cada passo do servidor.
-    j.passoSeg += andou / velocidade;
+    if (!noAr(j.salto)) j.passoSeg += andou / velocidade;
     if (j.postura === 'correndo') j.correuSeg += andou / velocidade;
     j.x = livre.x;
     j.z = livre.z;
@@ -254,6 +260,13 @@ export function criarPartida(
     avisar('caiu', j, j.id, dados);
   }
 
+  function porNoChao(tipo, lugar, de) {
+    const coisa = { id: `s${proximoId++}`, ...lugar, ...(de && { de }) };
+    if (tipo === 'capsula') capsulas.push(coisa);
+    else itens.push({ ...coisa, tipo });
+    versao++;
+  }
+
   function morrer(j) {
     j.estado = 'morto';
     j.restaSeg = 0;
@@ -261,16 +274,51 @@ export function criarPartida(
     if (j.mochila.length > 0) {
       j.mochila.forEach(({ tipo }, i) => {
         const angulo = (i / j.mochila.length) * Math.PI * 2;
-        const lugar = resolverColisao(j.x + Math.cos(angulo), j.z + Math.sin(angulo), RAIO_DO_JOGADOR);
-        itens.push({ id: `s${proximoId++}`, tipo, ...lugar });
+        porNoChao(tipo, resolverColisao(j.x + Math.cos(angulo), j.z + Math.sin(angulo), RAIO_DO_JOGADOR));
       });
       j.mochila = [];
-      versao++;
     }
     avisar('morreu', j, j.id);
   }
 
   // Interações. A ordem é a prioridade.
+
+  const temEspaco = (j) => j.mochila.length < j.espacos;
+  // O que a própria pessoa largou vem por último, para não atrapalhar as outras ações.
+  const coletar = (deVolta) => ({
+    tipo: 'coletar',
+    duracao: ITENS.coletarSeg,
+    alvos: (j) => (temEspaco(j) ? itens.filter((i) => (i.de === j.id) === deVolta) : []),
+    texto: (item) => `Coletar ${item.tipo}`,
+    concluir(j, item) {
+      itens = itens.filter((i) => i !== item);
+      versao++;
+      j.mochila.push({ tipo: item.tipo, coletadoSeg: arredondar(tSeg) });
+      fazerSom('coletar', item, RUIDO.coletar, j.id);
+      avisar('coleta', item, j.id, { tipo: item.tipo });
+    },
+  });
+  const pegarCapsula = (deVolta) => ({
+    tipo: 'capsula',
+    duracao: 0,
+    alvos: (j) => (temEspaco(j) || j.ar < 100 ? capsulas.filter((c) => (c.de === j.id) === deVolta) : []),
+    texto: (_, j) => (temEspaco(j) ? 'Guardar cápsula de ar' : 'Mochila cheia: usar a cápsula agora'),
+    concluir(j, capsula) {
+      const guarda = temEspaco(j);
+      capsulas = capsulas.filter((c) => c !== capsula);
+      versao++;
+      if (guarda) {
+        j.mochila.push({ tipo: 'capsula', coletadoSeg: arredondar(tSeg) });
+        avisar('coleta', capsula, j.id, { tipo: 'capsula' });
+      } else respirarCapsula(j);
+    },
+  });
+
+  function respirarCapsula(j) {
+    j.ar = Math.min(100, j.ar + AR.capsula);
+    contagem.capsulas++;
+    avisar('capsula', j, j.id);
+  }
 
   const ACOES = [
     {
@@ -326,32 +374,8 @@ export function criarPartida(
         seguirPortador(j);
       },
     },
-    {
-      tipo: 'coletar',
-      duracao: ITENS.coletarSeg,
-      alvos: (j) => (j.mochila.length < j.espacos ? itens : []),
-      texto: (item) => `Coletar ${item.tipo}`,
-      concluir(j, item) {
-        itens = itens.filter((i) => i !== item);
-        versao++;
-        j.mochila.push({ tipo: item.tipo, coletadoSeg: arredondar(tSeg) });
-        fazerSom('coletar', item, RUIDO.coletar, j.id);
-        avisar('coleta', item, j.id, { tipo: item.tipo });
-      },
-    },
-    {
-      tipo: 'capsula',
-      duracao: 0,
-      alvos: (j) => (j.ar < 100 ? capsulas : []),
-      texto: () => 'Usar cápsula de ar',
-      concluir(j, capsula) {
-        capsulas = capsulas.filter((c) => c !== capsula);
-        versao++;
-        j.ar = Math.min(100, j.ar + AR.capsula);
-        contagem.capsulas++;
-        avisar('capsula', capsula, j.id);
-      },
-    },
+    coletar(false),
+    pegarCapsula(false),
     {
       // Um toque: leva quem está na cabine, ou chama a cabine que está na outra ponta.
       tipo: 'cabine',
@@ -408,6 +432,8 @@ export function criarPartida(
       texto: () => 'Ligar o motor',
       concluir: (j) => ligarMotor(j.id),
     },
+    coletar(true),
+    pegarCapsula(true),
   ];
 
   function ligarMotor(autor) {
@@ -456,9 +482,10 @@ export function criarPartida(
       }
       const { acao, alvo } = escolha;
       if (j.alvo?.tipo !== acao.tipo || j.alvo.id !== alvo.id) {
-        j.alvo = { tipo: acao.tipo, id: alvo.id, texto: acao.texto(alvo) };
+        j.alvo = { tipo: acao.tipo, id: alvo.id, texto: '' };
         j.progresso = 0;
       }
+      j.alvo.texto = acao.texto(alvo, j);
       if (!j.segurando) {
         j.progresso = 0;
       } else if (acao.tipo === 'guincho') {
@@ -474,6 +501,26 @@ export function criarPartida(
       }
     }
     guincho.operador = operador;
+  }
+
+  function passoDosSaltos(dt) {
+    for (const j of jogadores) {
+      if (j.estado !== 'ativo' || j.noGuincho || j.naNave) {
+        j.salto = noChao();
+        continue;
+      }
+      const noArAntes = noAr(j.salto);
+      if (!noArAntes) {
+        if (tSeg - j.pediuPuloEm > PEDIDO_DE_PULO_SEG || !podePular({ ...j, nucleo: leva(j) })) continue;
+        j.pediuPuloEm = -Infinity;
+        j.salto = saltar();
+      }
+      j.salto = passoDoSalto(j.salto, planetaMin, dt);
+      if (noAr(j.salto)) continue;
+      // A batida no chão soa como um passo de corrida: pular não é um jeito de andar calado.
+      fazerSom('passo', j, RUIDO.correndo, j.id);
+      avisar('passo', j, j.id, { postura: 'correndo' });
+    }
   }
 
   // Guincho
@@ -783,11 +830,47 @@ export function criarPartida(
       }
     },
 
+    /** Põe no chão, 1 m à frente, um item desse tipo; quem passar pode pegar. */
+    largarItem(id, tipo) {
+      const j = jogando(id);
+      if (!j || j.noGuincho || j.naNave) return;
+      const i = j.mochila.findLastIndex((item) => item.tipo === tipo);
+      if (i < 0) return;
+      j.mochila.splice(i, 1);
+      // Um leque à frente, para as coisas não caírem umas dentro das outras.
+      const { x, z } = direcao(j.rotY + ((proximoId % 5) - 2) * 0.3);
+      const lugar = resolverColisao(j.x + x, j.z + z, RAIO_DO_JOGADOR);
+      porNoChao(tipo, lugar, id);
+      avisar('largouItem', lugar, id, { tipo });
+    },
+
+    /** R: respira uma cápsula guardada na mochila. */
+    usarCapsula(id) {
+      const j = jogando(id);
+      const i = j ? j.mochila.findIndex(({ tipo }) => tipo === 'capsula') : -1;
+      if (i < 0 || j.ar >= 100) return;
+      j.mochila.splice(i, 1);
+      respirarCapsula(j);
+    },
+
+    /** F: guardar é na hora; para atirar depois de sacar, espera um instante. */
+    guardarArma(id, guardada) {
+      const j = jogando(id);
+      if (!j || j.armaGuardada === guardada) return;
+      j.armaGuardada = guardada;
+      if (!guardada) j.atirouEm = Math.max(j.atirouEm, tSeg + ARMA.sacarSeg - ARMA.cadenciaSeg);
+    },
+
+    pular(id) {
+      const j = jogando(id);
+      if (j) j.pediuPuloEm = tSeg;
+    },
+
     atirar(id, { rotY, rotX }) {
       const j = jogando(id);
       // Um passo de folga, porque a mensagem pode chegar adiantada em relação à anterior.
       const pronta = j && tSeg - j.atirouEm >= ARMA.cadenciaSeg - 1 / CONFIG.tickHz - 1e-9;
-      if (!pronta || leva(j) || j.naNave || j.municao <= 0) return;
+      if (!pronta || leva(j) || j.naNave || j.armaGuardada || j.municao <= 0) return;
       j.municao--;
       j.atirouEm = tSeg;
       fazerSom('tiro', j, RUIDO.tiro, id);
@@ -799,7 +882,7 @@ export function criarPartida(
       const dir = { x: plano.x * reto, y: Math.sin(rotX), z: plano.z * reto };
       const ate = {
         x: alvo.x - j.x,
-        y: altura(alvo.z) + CENTRO_DA_MAQUINA - altura(j.z) - OLHOS[j.postura],
+        y: altura(alvo.z) + CENTRO_DA_MAQUINA - altura(j.z) - j.salto.y - OLHOS[j.postura],
         z: alvo.z - j.z,
       };
       const ao = ate.x * dir.x + ate.y * dir.y + ate.z * dir.z; // até o ponto mais perto dela
@@ -817,7 +900,7 @@ export function criarPartida(
       if (!j || leva(j) || j.naNave || j.iscas <= 0) return;
       j.iscas--;
       const frente = direcao(rotY);
-      const olhos = altura(j.z) + OLHOS[j.postura];
+      const olhos = altura(j.z) + j.salto.y + OLHOS[j.postura];
       let longe = 0;
       while (longe < ISCA.alcance) {
         longe = Math.min(ISCA.alcance, longe + 0.5);
@@ -855,6 +938,7 @@ export function criarPartida(
       tSeg += dt;
       passoDoTempo(dt);
       passoDasInteracoes(dt);
+      passoDosSaltos(dt);
       passoDoGuincho(dt);
       passoDosSons(dt);
       const derrubados = passoDaMaquina(dt);
@@ -879,6 +963,7 @@ export function criarPartida(
           rotY: arredondar(j.rotY),
           rotX: arredondar(j.rotX),
           postura: j.postura,
+          salto: arredondar(j.salto.y),
           camada: j.camada,
           ritmo: j.ritmo,
           fator: j.fator,
@@ -889,6 +974,7 @@ export function criarPartida(
           espacos: j.espacos,
           municao: j.municao,
           iscas: j.iscas,
+          armaGuardada: j.armaGuardada,
           nucleo: leva(j),
           noGuincho: j.noGuincho,
           naNave: j.naNave,

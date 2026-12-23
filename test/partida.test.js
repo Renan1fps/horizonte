@@ -157,7 +157,7 @@ test('mochila cheia não coleta', () => {
   assert.equal(cheia.j('a').espacos, 12);
 });
 
-test('cápsula: imediata, +30% e some', () => {
+test('cápsula: E guarda num espaço, R respira +30%, e com a mochila cheia E usa na hora', () => {
   const t = montarComAlvo('capsula');
   camada(t, 'a', 'Crista');
   t.passar(60 * 8); // 40%
@@ -166,10 +166,110 @@ test('cápsula: imediata, +30% e some', () => {
   // levar() enche o ar; gasta de novo no lugar.
   t.passar(60 * 8);
   const antes = j('a').ar;
-  assert.equal(j('a').alvo?.tipo, 'capsula');
+  assert.equal(j('a').alvo?.texto, 'Guardar cápsula de ar');
   t.segurar('a', DT);
-  perto(j('a').ar, antes + 30, 0.01);
+  assert.deepEqual(j('a').mochila, ['capsula']);
   assert.equal(p.mundo().capsulas.length, 7);
+  perto(j('a').ar, antes, 0.01);
+  p.usarCapsula('a');
+  perto(j('a').ar, antes + 30, 0.01);
+  assert.deepEqual(j('a').mochila, []);
+  p.usarCapsula('a');
+  perto(j('a').ar, antes + 30, 0.01);
+});
+
+test('largar um item: cai à frente, outro pega, e não rouba a tecla E de quem largou', () => {
+  const t = montarComAlvo('capsula');
+  t.passar(60);
+  t.levar('a', { x: centroDaTrilha(t.alvo.z), z: t.alvo.z });
+  t.segurar('a', DT);
+  t.p.interagir('a', false);
+  const antes = t.p.mundo();
+  t.p.largarItem('a', 'sucata'); // não tem
+  assert.equal(t.p.mundo().versao, antes.versao);
+  t.p.largarItem('a', 'capsula');
+  assert.deepEqual(t.j('a').mochila, []);
+  const { capsulas, versao } = t.p.mundo();
+  assert.equal(capsulas.length, 8);
+  assert.ok(versao > antes.versao);
+  assert.ok(Math.hypot(capsulas.at(-1).x - t.j('a').x, capsulas.at(-1).z - t.j('a').z) < 2);
+  t.passar(DT);
+  assert.equal(t.j('a').alvo?.tipo, 'capsula', 'sem mais nada por perto, dá para pegar de volta');
+});
+
+test('perto da nave, o que a pessoa largou não esconde a alavanca; um amigo pega', () => {
+  const t = montar(2);
+  const item = t.p.mundo().itens.find((i) => i.tipo === 'sucata' && Math.abs(i.x - centroDaTrilha(i.z)) < 2.3);
+  t.levar('a', { x: centroDaTrilha(item.z), z: item.z });
+  t.segurar('a', CONFIG.itens.coletarSeg + DT);
+  t.p.interagir('a', false);
+  assert.deepEqual(t.j('a').mochila, ['sucata']);
+  t.andar('a', { x: nave.x, z: nave.z + 1.5 }, { trilha: true });
+  t.andar('b', { x: nave.x + 0.6, z: nave.z + 2 });
+  t.p.depurar('ar', { id: 'a' });
+  t.p.largarItem('a', 'sucata');
+  t.passar(DT);
+  assert.equal(t.j('a').alvo.tipo, 'alavanca');
+  assert.equal(t.j('b').alvo.tipo, 'coletar');
+  t.segurar('b', CONFIG.itens.coletarSeg + DT);
+  assert.deepEqual(t.j('b').mochila, ['sucata']);
+});
+
+test('pulo: sobe, desce, faz barulho ao cair, e é mais alto e lento perto da Maré', () => {
+  const pular = (minutoDoPlaneta) => {
+    const t = montar(1);
+    camada(t, 'a', minutoDoPlaneta > 1 ? 'Fundo' : 'Crista');
+    while (t.p.estado().planetaMin < minutoDoPlaneta) {
+      t.passar(5);
+      t.p.depurar('ar', { id: 'a' });
+    }
+    t.maquina.ouvidos.length = 0;
+    t.p.pular('a');
+    let alto = 0;
+    let passos = 0;
+    do {
+      t.passar(DT);
+      passos++;
+      alto = Math.max(alto, t.j('a').salto);
+      t.p.pular('a'); // no ar, não pula de novo
+      if (alto > t.j('a').salto) break;
+    } while (passos < 100);
+    while (t.j('a').salto > 0 && passos < 100) { t.passar(DT); passos++; }
+    assert.ok(t.maquina.ouvidos.some((s) => s.tipo === 'passo' && s.alcance === CONFIG.ruido.correndo));
+    return { alto, seg: passos * DT };
+  };
+  const cedo = pular(0);
+  const tarde = pular(58);
+  perto(cedo.alto, 0.59, 0.05);
+  perto(cedo.seg, 0.7, 0.08);
+  assert.ok(tarde.alto > cedo.alto * 1.7, `${tarde.alto}`);
+  assert.ok(tarde.seg > cedo.seg * 1.6, `${tarde.seg}`);
+});
+
+test('sem ar, caído ou com o Núcleo, não pula', () => {
+  const t = montar(2);
+  t.maquina.derrubar = ['a'];
+  t.passar(DT);
+  t.p.pular('a');
+  t.passar(DT * 2);
+  assert.equal(t.j('a').salto, 0);
+});
+
+test('arma guardada: não atira, anda mais rápido, e sacar leva meio segundo', () => {
+  const t = montar(1);
+  t.passar(1);
+  const { municao } = t.j('a');
+  t.p.guardarArma('a', true);
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  assert.deepEqual([t.j('a').municao, t.j('a').armaGuardada], [municao, true]);
+  t.p.guardarArma('a', false);
+  t.passar(CONFIG.arma.sacarSeg - 0.2);
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  assert.equal(t.j('a').municao, municao);
+  t.passar(0.2);
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  assert.equal(t.j('a').municao, municao - 1);
+  assert.ok(CONFIG.velocidade.correr * CONFIG.arma.guardadaMult < CONFIG.maquina.cacar, 'ela ainda alcança');
 });
 
 test('socorrer: 4 s, volta com pelo menos 15%, e o caído conta no ritmo sem gastar ar', () => {

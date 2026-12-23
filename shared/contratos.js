@@ -1,7 +1,7 @@
 /** @typedef {'Crista'|'Mata'|'Fundo'} Camada */
 /** @typedef {'ativo'|'caido'|'morto'|'ausente'|'extraido'|'perdido'} EstadoJogador */
 /** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'} EstadoMaquina */
-/** @typedef {'sucata'|'cristal'} TipoItem */
+/** @typedef {'sucata'|'cristal'|'capsula'} TipoItem */
 /** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
 /** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
 
@@ -23,6 +23,7 @@
  *  @property {number} x @property {number} z
  *  @property {number} rotY @property {number} rotX
  *  @property {'pe'|'agachado'|'correndo'} postura
+ *  @property {number} salto               altura dos pés acima do chão, em metros
  *  @property {Camada} camada
  *  @property {number} ritmo @property {number} fator
  *  @property {number} ar                  0 a 100
@@ -30,6 +31,7 @@
  *  @property {number} restaSeg            queda, falta de ar ou ausência
  *  @property {TipoItem[]} mochila @property {number} espacos
  *  @property {number} municao @property {number} iscas
+ *  @property {boolean} armaGuardada       anda mais rápido e não atira
  *  @property {boolean} nucleo             está carregando
  *  @property {boolean} noGuincho
  *  @property {boolean} naNave             entrou na nave e não anda; G desce
@@ -50,8 +52,8 @@
 
 /** @typedef {Object} Mundo  enviado ao entrar e quando muda
  *  @property {number} versao
- *  @property {{id:string,tipo:TipoItem,x:number,z:number}[]} itens
- *  @property {{id:string,x:number,z:number}[]} capsulas
+ *  @property {{id:string,tipo:TipoItem,x:number,z:number,de?:string}[]} itens   de: quem largou
+ *  @property {{id:string,x:number,z:number,de?:string}[]} capsulas
  *  @property {number} recargasDaNave */
 
 /** @typedef {Object} Resultado
@@ -62,7 +64,7 @@
  *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
  *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
 
-/** Nomes de evento: 'passo' 'coleta' 'capsula' 'recarga' 'tiro' 'acerto' 'isca'
+/** Nomes de evento: 'passo' 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' 'isca'
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
  *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'
@@ -77,6 +79,7 @@
  *  @property {JogadorEstado} eu
  *  @property {{x:number,y:number,z:number,rotY:number,rotX:number}} camera
  *  @property {number} distMaquina
+ *  @property {boolean} [inventario]       a mochila está aberta
  *  @property {number} [naveSubiu]         metros acima do chão, depois do evento 'decolou' */
 
 // Só para o arquivo ser um módulo, e os tipos poderem ser usados com import().

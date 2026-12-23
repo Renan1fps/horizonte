@@ -57,6 +57,26 @@ export function valorCarregado(eu) {
   return itens + (eu.nucleo ? CONFIG.nucleo.valor : 0);
 }
 
+const ITENS_DA_MOCHILA = { sucata: 'Sucata', cristal: 'Cristal', capsula: 'Cápsula de ar' };
+
+/** As teclas que servem agora, ao lado da mochila. */
+export function lerTeclas(eu) {
+  const teclas = ['I abre a mochila'];
+  if (!eu.nucleo) teclas.push(eu.armaGuardada ? 'F saca a arma' : 'F guarda a arma');
+  if (eu.mochila.includes('capsula') && eu.ar < 100) teclas.push('R usa a cápsula');
+  return teclas.join(' · ');
+}
+
+/** O que cada linha da mochila aberta diz. */
+export function lerItens(eu) {
+  return Object.entries(ITENS_DA_MOCHILA).map(([tipo, nome]) => {
+    const quantos = eu.mochila.filter((t) => t === tipo).length;
+    const { valor } = CONFIG.itens[tipo];
+    const rende = valor === 0 ? `+${CONFIG.ar.capsula}% de ar` : `${valor} ${valor === 1 ? 'ponto' : 'pontos'} cada`;
+    return { tipo, nome, quantos, rende };
+  });
+}
+
 const SONS = {
   passo: ['Seus passos atraíram', 'Os passos de NOME atraíram'],
   coletar: ['O barulho da sua coleta atraiu', 'O barulho da coleta de NOME atraiu'],
@@ -156,8 +176,8 @@ function el(tag, classe, ...filhos) {
   return e;
 }
 
-/** @param {{raiz: HTMLElement}} opcoes */
-export function criarHud({ raiz }) {
+/** @param {{raiz: HTMLElement, aoAgir?: (tipo:string, dados?:object) => void}} opcoes */
+export function criarHud({ raiz, aoAgir = () => {} }) {
   const mostrado = new Map(); // elemento -> { campo: valor }
 
   /** O único lugar que muda a página, e só quando o valor é outro. */
@@ -196,12 +216,33 @@ export function criarHud({ raiz }) {
   const iscas = el('strong');
   const valor = el('strong');
   const nucleo = el('p', 'com-nucleo', 'Você leva o Núcleo. G larga.');
-  const mochila = el('section', 'mochila', nucleo,
+  const teclasDaMochila = el('p', 'nota');
+  function botao(texto, aoClicar) {
+    const b = el('button', '', texto);
+    b.type = 'button';
+    b.onmousedown = (e) => e.preventDefault(); // o foco no botão tiraria as teclas do jogo
+    b.onclick = aoClicar;
+    return b;
+  }
+  const linhasDoInventario = new Map(Object.entries(ITENS_DA_MOCHILA).map(([tipo, nome]) => {
+    const quantos = el('strong');
+    const rende = el('span', 'nota');
+    const largar = botao('Largar', () => aoAgir('largarItem', { item: tipo }));
+    const botoes = tipo === 'capsula' ? [botao('Usar', () => aoAgir('usarCapsula')), largar] : [largar];
+    const linha = el('li', '', el('i', `espaco ${tipo}`), el('span', 'nome', `${nome} `, quantos, rende), ...botoes);
+    return [tipo, { linha, quantos, rende }];
+  }));
+  const vazia = el('p', 'nota', 'Nada na mochila ainda.');
+  const inventarioTitulo = el('h2');
+  const inventario = el('div', 'inventario', inventarioTitulo, vazia,
+    el('ul', '', ...[...linhasDoInventario.values()].map(({ linha }) => linha)),
+    el('p', 'nota', 'O jogo não para. I fecha.'));
+  const mochila = el('section', 'mochila', inventario, nucleo,
     el('div', 'linha', carga, espacos),
     el('div', 'linha',
       el('span', '', el('i', 'icone tiro'), municao, ' tiros'),
       el('span', '', el('i', 'icone isca'), iscas, ' iscas'),
-      el('span', '', el('i', 'icone valor'), valor, ' pontos')));
+      el('span', '', el('i', 'icone valor'), valor, ' pontos')), teclasDaMochila);
 
   const acaoTexto = el('span');
   const acao = el('div', 'acao', el('div', 'anel', el('kbd', '', 'E')), acaoTexto, el('i', 'seta'));
@@ -316,7 +357,21 @@ export function criarHud({ raiz }) {
     }
   }
 
+  function mostrarInventario(eu, aberto) {
+    por(inventario, 'visivel', aberto);
+    if (!aberto) return;
+    por(inventarioTitulo, 'texto', `Mochila, ${eu.mochila.length} de ${eu.espacos}`);
+    por(vazia, 'visivel', eu.mochila.length === 0);
+    for (const { tipo, quantos, rende } of lerItens(eu)) {
+      const partes = linhasDoInventario.get(tipo);
+      por(partes.linha, 'visivel', quantos > 0);
+      por(partes.quantos, 'texto', `×${quantos}`);
+      por(partes.rende, 'texto', rende);
+    }
+  }
+
   function mostrarMochila(eu) {
+    por(teclasDaMochila, 'texto', lerTeclas(eu));
     // Os espaços só são refeitos quando a mochila muda.
     const chave = `${eu.mochila.join()}/${eu.espacos}`;
     if (mostrado.get(espacos)?.chave !== chave) {
@@ -361,12 +416,12 @@ export function criarHud({ raiz }) {
   }
 
   /** O aviso fica logo acima do que se vai pegar, para nunca cobri-lo. O resto continua no centro. */
-  function mostrarAcao({ eu, mundo, camera }) {
+  function mostrarAcao({ eu, mundo, camera, inventario: aberto }) {
     por(acao, 'visivel', Boolean(eu.alvo) && eu.estado === 'ativo');
     por(acao, '--progresso', (Math.round(eu.progresso * 100) / 100).toFixed(2));
     if (!eu.alvo) return;
     por(acaoTexto, 'texto', eu.alvo.texto);
-    const lugar = lugarDoAlvo(eu, mundo);
+    const lugar = !aberto && lugarDoAlvo(eu, mundo); // com a mochila aberta, longe do painel
     if (!lugar) {
       por(acao, 'preso', 'nao');
       return;
@@ -422,6 +477,7 @@ export function criarHud({ raiz }) {
 
       mostrarAmigos(visao);
       mostrarMochila(eu);
+      mostrarInventario(eu, visao.inventario === true);
 
       mostrarAcao(visao);
 

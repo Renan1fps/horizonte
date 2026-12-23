@@ -40,6 +40,7 @@ function misturarEstados(a, b, t) {
         ...misturarPosicao(anterior, j, t),
         rotY: misturarAngulo(anterior.rotY, j.rotY, t),
         rotX: misturarAngulo(anterior.rotX, j.rotX, t),
+        salto: misturar(anterior.salto ?? 0, j.salto ?? 0, t),
       };
     }),
     maquina: {

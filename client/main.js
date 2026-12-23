@@ -68,7 +68,9 @@ else jogar();
 
 function jogar() {
   const elemento = renderer.domElement;
-  const hud = criarHud({ raiz: document.querySelector('#hud') });
+  const hud = criarHud({
+    raiz: document.querySelector('#hud'), aoAgir: (tipo, dados) => rede.enviar(tipo, dados),
+  });
   const raizDaBase = document.querySelector('#base');
   const base = criarBase({ raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair });
   const som = criarSom();
@@ -331,6 +333,7 @@ function jogar() {
     // A câmera anda primeiro: todo o resto é desenhado e ouvido a partir dela.
     jogador.atualizar(dt, visao);
     visao.camera = verDaCamera();
+    visao.inventario = jogador.inventarioAberto();
     if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
       visao.eu = { ...noServidor, ...jogador.posicao() };
     } else if (noServidor.estado === 'extraido') {

@@ -164,7 +164,15 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
         if (finitos(rotY, rotX)) partida[msg.tipo](id, { rotY, rotX });
         return;
       }
+      case 'largarItem':
+        if (typeof msg.item === 'string') partida.largarItem(id, msg.item);
+        return;
+      case 'guardarArma':
+        if (typeof msg.guardada === 'boolean') partida.guardarArma(id, msg.guardada);
+        return;
       case 'largar':
+      case 'pular':
+      case 'usarCapsula':
       case 'acenar':
         partida[msg.tipo](id);
         return;

@@ -223,6 +223,7 @@ export function criarSom({
       else tocarEm(e, ALCANCE_DA_MAQUINA, timbres.golpeDaMaquina(), camera, { prioridade: 7 });
     },
     acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
+    largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     maquinaOuviu: (e, { camera }) => tocarEm(e, ALCANCE_DO_ALERTA, timbres.alerta(), camera, { prioridade: 8 }),
     atordoada: (e, { camera }) =>

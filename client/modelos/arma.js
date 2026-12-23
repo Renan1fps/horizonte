@@ -310,7 +310,7 @@ export function criarArmaNaMao({ scene }) {
     /** @param {import('../../shared/contratos.js').Visao} visao */
     atualizar(dt, { eu, camera }) {
       const passo = Math.min(dt, 0.05);
-      const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave;
+      const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada;
       const ocupada = eu.progresso > 0 && eu.alvo;
       baixa = aproximar(baixa, naMao ? (ocupada ? 0.6 : 0) : 1.2, naMao ? 9 : 14, passo);
       grupo.visible = baixa < 1.1;

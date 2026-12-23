@@ -220,7 +220,8 @@ export function criarAmigos({ scene }) {
     a.fase = (a.fase + andou / (2 * a.passada)) % 1;
 
     const sentado = j.piso !== undefined;
-    const chao = j.piso ?? altura(j.z);
+    const solo = j.piso ?? altura(j.z);
+    const chao = solo + (j.salto ?? 0);
     const mexe = Math.min(1, rapidez / 1.2) * (1 - a.tomba);
     giro.setFromAxisAngle(EIXO_Y, j.rotY);
     deitado.setFromAxisAngle(EIXO_X, a.tomba * 1.45);
@@ -256,7 +257,7 @@ export function criarAmigos({ scene }) {
       const pe = local(s * 0.14, 0.07 + a.tomba * 0.06, sentado ? -0.44 : s * 0.05 * (1 - mexe) - a.tomba * 0.12 * (s + 1), v[5]);
       pe.x += ux * vai;
       pe.z += uz * vai;
-      if (a.tomba < 0.5 && !sentado) pe.y += altura(pe.z) - chao;
+      if (a.tomba < 0.5 && !sentado) pe.y += altura(pe.z) - solo;
       pe.y += ergue;
       const frente = rumo(0, a.tomba * 0.4, -1, v[6]);
       const meio = joelho(junta, pe, COXA, CANELA, frente, v[7]);
@@ -264,7 +265,7 @@ export function criarAmigos({ scene }) {
       apontar(ossos[canela], meio, pe, frente);
     });
 
-    const armado = !caiu && !comNucleo && !sentado && j.estado === 'ativo';
+    const armado = !j.armaGuardada && !caiu && !comNucleo && !sentado && j.estado === 'ativo';
     const aponta = armado && rapidez < 4.2 && a.aceno === 0; // correndo ou acenando, a arma vai baixa
     const coice = a.coice * a.coice;
     [[BRACO_E, ANTE_E, -1, 0.5], [BRACO_D, ANTE_D, 1, 0]].forEach(([braco, ante, s, defasa]) => {
@@ -330,7 +331,7 @@ export function criarAmigos({ scene }) {
         const tamanho = 0.7 + longe * 0.13;
         a.tag.sprite.scale.set(tamanho, tamanho / 4, 1);
         const acima = j.estado === 'caido' ? 0.75 : ['agachado', 'sentado'].includes(j.postura) ? 1.55 : 2.15;
-        a.tag.sprite.position.set(j.x, (j.piso ?? altura(j.z)) + acima + tamanho * 0.12, j.z);
+        a.tag.sprite.position.set(j.x, (j.piso ?? altura(j.z)) + (j.salto ?? 0) + acima + tamanho * 0.12, j.z);
       }
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
     },

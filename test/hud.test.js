@@ -35,7 +35,7 @@ class Elemento {
 }
 globalThis.document = { createElement: (tag) => new Elemento(tag) };
 
-const { criarHud, lerAmigo, lerAr, lerMare, lerCabine, lerOuviu, lerQueda, valorCarregado } = await import('../client/hud.js');
+const { criarHud, lerAmigo, lerAr, lerMare, lerCabine, lerItens, lerOuviu, lerQueda, lerTeclas, valorCarregado } = await import('../client/hud.js');
 
 const jogador = (id, extra = {}) => ({
   id, nome: id.toUpperCase(), cor: 0, x: 0, z: 200, rotY: 0, rotX: 0, postura: 'pe', camada: 'Mata',
@@ -173,4 +173,26 @@ test('o que a máquina ouviu e o que a cabine faz viram texto', () => {
   assert.equal(lerOuviu(evento('motor'), 'a', eu, grupo), '');
   assert.match(lerCabine({ destino: 1 }), /Descendo/);
   assert.match(lerCabine({ destino: null }), /parou/);
+});
+
+test('mochila aberta: quantos de cada, quanto valem e as teclas que servem agora', () => {
+  const eu = jogador('a', { mochila: ['sucata', 'capsula', 'sucata'], ar: 60 });
+  assert.deepEqual(lerItens(eu).map(({ tipo, quantos }) => [tipo, quantos]), [['sucata', 2], ['cristal', 0], ['capsula', 1]]);
+  assert.equal(valorCarregado(eu), 2);
+  assert.match(lerTeclas(eu), /I abre.*F guarda.*R usa/);
+  assert.match(lerTeclas({ ...eu, armaGuardada: true, mochila: [] }), /F saca a arma$/);
+
+  const pedidos = [];
+  const raiz = new Elemento('div');
+  const hud = criarHud({ raiz, aoAgir: (...p) => pedidos.push(p) });
+  hud.atualizar(0.016, { ...visao({ mochila: eu.mochila }), inventario: false });
+  const painel = raiz.achar('inventario');
+  assert.equal(painel.escondido, true);
+  hud.atualizar(0.016, { ...visao({ mochila: eu.mochila }), inventario: true });
+  assert.equal(painel.escondido, false);
+  const botoes = painel.filhos.find((f) => f.tag === 'ul').filhos.flatMap((li) => li.filhos).filter((f) => f.tag === 'button');
+  for (const b of botoes) b.onclick();
+  assert.deepEqual(pedidos, [
+    ['largarItem', { item: 'sucata' }], ['largarItem', { item: 'cristal' }], ['usarCapsula'], ['largarItem', { item: 'capsula' }],
+  ]);
 });
