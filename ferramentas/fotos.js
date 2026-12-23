@@ -83,6 +83,7 @@ const CENAS = {
   'batedor-longe': { z: 50, dx: 2, rotX: 0.05, batedores: [[42, 12, 14, 0.9, 'rondar'], [70, -20, 22, -1.2, 'rondar'], [30, -9, 9, 0.4, 'avisar']] },
   'batedor-mata': { z: 220, rotX: 0.12, batedores: [[16, 1.5, 4.5, 0.5, 'avisar']] },
   'batedor-familia': { semArma: true, z: 220, rotX: 0.04, m: bicho('vagar', 227.5, 2.6, 0.7), fila: [5], batedores: [[6, -0.3, 1.4, 0.5, 'rondar']] },
+  'batedor-encara': { semArma: true, z: 50, dx: 2, rotX: 0.2, batedores: [[3.4, 0, 1.2, 0.35, 'rondar', true]] },
   'batedor-cai': { semArma: true, z: 50, dx: 2, rotX: 0.05, batedores: [[8, 0.5, 6, 0.6, 'avisar']], morto: 0.75 },
   'batedor-morto': { semArma: true, z: 220, rotX: -0.3, batedores: [[4, 0, 4, 0.8, 'avisar']], morto: 1.5 },
   F3: { z: 220, rotX: 0.02 },
@@ -209,7 +210,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) }))
     : (s.fila ?? []).map((d, i) => ({ id: 's' + i, estado: 'vagar', x: x + (i % 2 ? 1 : -1) * d * 0.12 * (1 + i % 3), z: z + d, rotY: 0.6 + i }));
   const voando = [...(s.batedores ?? []), ...(s.bichos ? [[26, 6, 9, 0.4, 'avisar'], [40, -12, 13, 2, 'rondar']] : [])]
-    .map(([frente, lado, acima, rumo, estado], i) => ({ id: 'v' + i, x: x - lado, y: camera.position.y + acima, z: z + frente, rotY: rumo, estado, quem: 'eu' }));
+    .map(([frente, lado, acima, rumo, estado, parado], i) => ({ parado, id: 'v' + i, x: x - lado, y: camera.position.y + acima, z: z + frente, rotY: rumo, estado, quem: 'eu' }));
   const morrem = s.morto === undefined ? [] : voando;
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
@@ -234,6 +235,9 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     const volta = (m.v * i) / 60;
     visao.estado.maquina.x = m.x + Math.sin(m.rotY) * volta;
     visao.estado.maquina.z = m.z + Math.cos(m.rotY) * volta;
+    // Quem ronda chega voando: parado no ar, estaria encarando alguém.
+    visao.estado.batedores = visao.estado.batedores.map((b, k) => (b.estado === 'rondar' && !b.parado
+      ? { ...b, x: voando[k].x + Math.sin(b.rotY) * 0.06 * i, z: voando[k].z + Math.cos(b.rotY) * 0.06 * i } : b));
     const [oQue, haSeg] = s.evento ?? [];
     const alvo = oQue === 'tiro' || oQue === 'caiu' ? { x, z } : visao.estado.maquina;
     visao.eventos = oQue && i === Math.round(haSeg * 60)

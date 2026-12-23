@@ -50,3 +50,17 @@ test('quem chega depois já o encontra no chão', () => {
   assert.ok(b.onde.y - altura(60) < 0.3);
   b.destruir();
 });
+
+test('rondando ele não encara; parou no ar, a corneta já desce', () => {
+  const b = criarBatedor({ scene: new Scene() });
+  const passar = (quadros, anda, de) => {
+    for (let i = 1; i <= quadros; i++) b.atualizar(1 / 60, { x: 0, y: altura(60) + 11, z: de - (i * anda) / 60, rotY: 0, estado: 'rondar' }, null);
+    return de - (quadros * anda) / 60;
+  };
+  const luz = () => b.malha.parent.children.find((o) => o !== b.malha && o.material?.uniforms?.uForca).material.uniforms.uForca.value;
+  let z = passar(180, 0.55, 60); // o mais devagar que o servidor o faz voar
+  const rondando = luz();
+  z = passar(50, 0, z);
+  assert.ok(luz() > rondando * 1.3, `${rondando} -> ${luz()}`);
+  b.destruir();
+});

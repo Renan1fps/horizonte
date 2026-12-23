@@ -42,14 +42,18 @@ const RECORTE = 0.24; // quanto a barra entra entre duas varas
 
 const POSES = {
   rondar: { bate: 3.4, abre: 0.32, plana: 0.62, inclina: 0.06, corneta: -0.18, treme: 0 },
+  // Parou no ar e olha: desconfiou de alguém, e ainda dá para se esconder.
+  encarar: { bate: 8, abre: 0.5, plana: 0, inclina: 0.42, corneta: -0.5, treme: 0 },
   avisar: { bate: 9.5, abre: 0.62, plana: 0, inclina: 0.62, corneta: -0.75, treme: 1 },
   morto: { bate: 0, abre: 0, plana: 0, inclina: -0.04, corneta: 0.08, treme: 0 },
 };
 const LUZES = {
   rondar: { cor: [1, 0.5, 0.17], forca: 0.5, raio: 0.2, pisca: 0.2 },
+  encarar: { cor: [1, 0.4, 0.1], forca: 1.05, raio: 0.3, pisca: 0.9 },
   avisar: { cor: [1, 0.07, 0.025], forca: 1.5, raio: 0.45, pisca: 1.6 },
   morto: { cor: [1, 0.07, 0.025], forca: 0, raio: 0.2, pisca: 0 },
 };
+const PAROU = 0.3; // m/s: rondando, nem na curva mais fechada ele vai tão devagar
 const QUEDA = { g: 13, maxima: 17, gira: 4.2, barriga: 0.27, tomba: 0.3, assentaSeg: 2.5 }; // m/s², m/s, rad/s, m do chão ao eixo, rad, s
 
 /** Um pedaço de corneta, aberto nas duas pontas: de dentro se vê o fundo. */
@@ -233,6 +237,7 @@ export function criarBatedor({ scene, geometrias }) {
   let relogio = Math.random() * 20;
   let fase = relogio;
   let antes = null;
+  let rapidez = 3.6; // m/s
   let deLado = 0; // inclina para dentro da curva
   let dor = 0; // 1 quando leva um tiro, e cai a 0
   let queda = null; // { y, vy, giro, noChaoSeg }
@@ -309,12 +314,14 @@ export function criarBatedor({ scene, geometrias }) {
       const rotY = b.rotY + (queda?.giro ?? 0);
       trocar(b, camera);
       malha.userData.anda = malha.geometry !== minhas.vulto && (!morto || queda.noChaoSeg < QUEDA.assentaSeg); // corpo parado não precisa medir velocidade em pos.js
-      const alvo = POSES[b.estado];
+      if (antes && dt > 0) rapidez = aproximar(rapidez, Math.hypot(b.x - antes.x, b.z - antes.z) / dt, 14, passo);
+      const jeito = b.estado === 'rondar' && rapidez < PAROU ? 'encarar' : b.estado;
+      const alvo = POSES[jeito];
       for (const k of Object.keys(pose)) pose[k] = aproximar(pose[k], alvo[k], 4, passo);
       const virou = antes && dt > 0 && !morto ? Math.atan2(Math.sin(b.rotY - antes.rotY), Math.cos(b.rotY - antes.rotY)) / dt : 0;
       deLado = aproximar(deLado, morto ? QUEDA.tomba + caindo * 0.9 : Math.max(-0.7, Math.min(0.7, virou * 0.8)), morto ? 7 : 3, passo);
       const novo = !antes;
-      antes = { rotY: b.rotY };
+      antes = { x: b.x, z: b.z, rotY: b.rotY };
 
       // Rondando, bate algumas vezes e plana; avisando, bate sem parar para ficar no lugar.
       const planando = pose.plana * (0.5 + 0.5 * Math.sin(relogio * 0.9));
@@ -369,7 +376,7 @@ export function criarBatedor({ scene, geometrias }) {
       });
       malha.boundingSphere.center.copy(onde);
 
-      const quer = LUZES[b.estado];
+      const quer = LUZES[jeito];
       for (const k of ['forca', 'raio', 'pisca']) luz[k] = aproximar(luz[k], quer[k], 6, passo);
       luz.cor.forEach((c, i) => { luz.cor[i] = aproximar(c, quer.cor[i], 6, passo); });
       const pulso = b.estado === 'avisar' ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(relogio * luz.pisca * Math.PI * 2)) : 0.9 + 0.1 * Math.sin(relogio * 1.3);
