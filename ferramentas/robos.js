@@ -415,6 +415,9 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       }
       return;
     }
+    // Arma na cintura para andar mais rápido, e na mão quando a máquina se aproxima.
+    const temPerigo = distancia(e.maquina, m) < CONFIG.maquina.raioSilencio;
+    if (j.armaGuardada === temPerigo) partida.guardarArma(m.id, !temPerigo);
     if (agora < m.hesitaAte) {
       parar(m);
       return;
@@ -465,6 +468,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       [dx, dz] = [dx * c - dz * s, dx * s + dz * c];
     }
     let v = { pe: VEL.andar, correndo: VEL.correr, agachado: VEL.agachar }[m.postura];
+    if (j.armaGuardada && m.postura !== 'agachado') v *= CONFIG.arma.guardadaMult;
     if (j.nucleo) v = Math.min(v, VEL.nucleo);
     if (j.ar <= 0) v = VEL.semAr;
     const passo = Math.min(v * DT, falta);
