@@ -20,9 +20,10 @@ const TECLAS = [
   ['G', 'largar o Núcleo, sair do guincho ou da nave'],
   ['Q', 'acenar'],
   ['I', 'abrir a mochila e largar itens'],
-  ['R', 'respirar uma cápsula de ar da mochila'],
+  ['R', 'recarregar a arma'],
+  ['V', 'respirar uma cápsula de ar da mochila'],
   ['F', 'guardar ou sacar a arma: sem ela, anda mais rápido'],
-  ['Botão esquerdo', 'atirar; com a matraca, segurar repete a rajada'],
+  ['Botão esquerdo', 'atirar; com a Matraca, segurar atira sem parar'],
   ['Botão direito', 'segurar para mirar: mais certeiro, mais lento'],
   ['T', 'pôr a isca na mão; o botão esquerdo lança, T guarda'],
   ['B', 'ligar ou desligar o tremor e o balanço da câmera'],
@@ -43,13 +44,14 @@ const MELHORIAS = [
   {
     nome: 'coldre',
     titulo: 'Coldre',
-    efeito: (n, { municao, carga }) => `${municao + carga * REGRAS.coldrePorNivel * n} tiros`,
+    efeito: (n, { municao, porColdre }) => `${municao + porColdre * n} tiros`,
   },
 ];
 
 const ARMAS = [
-  { nome: 'lancadora', resumo: '8 tiros pesados, um por clique. Três acertos seguidos derrubam a máquina por um tempo.' },
-  { nome: 'matraca', resumo: 'Automática: 50 balas, em rajadas de 5. Segure o botão para repetir. Cada bala fere menos, sacode mais e se ouve de mais longe.' },
+  { nome: 'lancadora', resumo: '8 tiros pesados, pente de 4. Três acertos seguidos derrubam a máquina por um tempo.' },
+  { nome: 'matraca', resumo: 'Automática: 50 balas, pente de 10. Um clique é um tiro, e segurar atira sem parar. Cada bala fere menos.' },
+  { nome: 'agulha', resumo: 'De precisão, com luneta: 4 balas, pente de 2. Duas matam a máquina e uma mata o sifão. Lenta, e se ouve de muito longe.' },
 ];
 
 const EXTRAS = [
@@ -283,7 +285,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
       falta > 0 ? el('small', {}, `faltam ${falta}`) : null));
   }
 
-  /** As duas estão sempre liberadas. A escolha fica guardada neste computador. */
+  /** Todas estão sempre liberadas. A escolha fica guardada neste computador. */
   function linhaDaArma({ nome, resumo }) {
     return el('label', { class: 'arma' },
       el('input', {
@@ -307,7 +309,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
     };
     const temMais = extras[nome] < REGRAS.extraMax && custoExtras(extras) + REGRAS.compraExtra <= perfil.pontos;
     return el('li', { class: 'extra' },
-      el('div', {}, el('h3', {}, titulo), el('small', {}, `${nome === 'municao' && CONFIG.armas[arma].carga > 1 ? `vale ${CONFIG.armas[arma].carga} balas, ` : ''}${pontos(REGRAS.compraExtra)}, até ${REGRAS.extraMax}`)),
+      el('div', {}, el('h3', {}, titulo), el('small', {}, `${nome === 'municao' && CONFIG.armas[arma].porExtra > 1 ? `vale ${CONFIG.armas[arma].porExtra} balas, ` : ''}${pontos(REGRAS.compraExtra)}, até ${REGRAS.extraMax}`)),
       el('div', { class: 'contador' },
         el('button', {
           id: `b-menos-${nome}`, 'aria-label': `Menos ${um}`,

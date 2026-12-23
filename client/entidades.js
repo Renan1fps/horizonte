@@ -1,5 +1,6 @@
 // Tudo o que se mexe ou se pega. Lê só a Visao; os modelos ficam em modelos/.
 import { CONFIG } from '../shared/config.js';
+import { validarArma } from '../shared/economia.js';
 import { altura } from '../shared/terreno.js';
 import { criarAmigos } from './modelos/amigo.js';
 import { criarArmaNaMao } from './modelos/arma.js';
@@ -17,6 +18,7 @@ const MEIO_DA_MAQUINA = 1.75;
 const AINDA_E_ELA = 8; // m entre a máquina que se via e o corpo: é a mesma, que cai ali
 const FUMEGA_SEG = 25; // depois de morta
 const VIDA_BAIXA = 0.5;
+const LUNETA_APARECE_SEG = 0.16;
 const DE_LONGE = 0.45; // dos lados de cada peça
 
 /** @param {{scene: import('three').Scene}} opcoes */
@@ -39,21 +41,23 @@ export function criarEntidades({ scene }) {
   let fumacaSeg = 0;
   let sucoSeg = 0;
   let relogio = 0;
+  let lunetaSeg = 0;
 
   const noChao = (e, acima) => ({ x: e.x, y: altura(e.z) + acima, z: e.z });
-  const leve = (e) => (CONFIG.armas[e.dados?.arma]?.rajada ?? 1) > 1; // uma de várias balas
+  const leve = (e) => CONFIG.armas[e.dados?.arma]?.automatica === true; // uma de várias balas
+  const alcanceDo = (e) => CONFIG.armas[validarArma(e.dados?.arma)].alcance;
   const reagir = {
     tiro(e, { meuId, camera }) {
       if (e.autor !== meuId) {
         amigos.atirar(e.autor);
-        efeitos.tiro({ ...noChao(e, ALTURA_DO_TIRO), ...e.dados, leve: leve(e) }, CONFIG.arma.alcance);
+        efeitos.tiro({ ...noChao(e, ALTURA_DO_TIRO), ...e.dados, leve: leve(e) }, alcanceDo(e));
         return;
       }
       // O meu sai do cano que estou vendo e vai até onde o olhar aponta.
       arma.atirar(leve(e));
       const boca = arma.boca();
       const { rotY, rotX } = e.dados;
-      const longe = CONFIG.arma.alcance;
+      const longe = alcanceDo(e);
       const dx = camera.x - Math.sin(rotY) * Math.cos(rotX) * longe - boca.x;
       const dy = camera.y + Math.sin(rotX) * longe - boca.y;
       const dz = camera.z - Math.cos(rotY) * Math.cos(rotX) * longe - boca.z;
@@ -63,7 +67,7 @@ export function criarEntidades({ scene }) {
       const sifao = e.dados?.tipo === 'sifao';
       if (sifao) sifoes.get(e.dados.id)?.acertar();
       else maquina.acertar();
-      efeitos.acerto({ ...noChao(e, sifao ? CONFIG.sifao.centro : MEIO_DA_MAQUINA), leve: leve(e) });
+      efeitos.acerto({ ...noChao(e, (sifao ? CONFIG.sifao.centro : MEIO_DA_MAQUINA) + (e.dados?.ergue ?? 0)), leve: leve(e) });
     },
     caiu(e) {
       if (e.dados?.motivo === 'maquina') maquina.atacar(e);
@@ -148,12 +152,20 @@ export function criarEntidades({ scene }) {
     }
   }
 
+  /** Trocando o pente, ela desce como quando as mãos estão ocupadas. Atrás da luneta, some. */
+  function mostrarArma(dt, visao) {
+    const { eu, mirando } = visao;
+    arma.atualizar(dt, eu.recarregaSeg == null ? visao : { ...visao, eu: { ...eu, alvo: eu.alvo ?? {}, progresso: 1 } });
+    lunetaSeg = mirando && CONFIG.armas[validarArma(eu.arma)].luneta ? lunetaSeg + dt : 0;
+    if (lunetaSeg > LUNETA_APARECE_SEG) arma.grupo.visible = false;
+  }
+
   return {
     /** @param {number} dt @param {Visao} visao */
     atualizar(dt, visao) {
       relogio += dt;
       const { estado, eventos, camera } = visao;
-      arma.atualizar(dt, visao);
+      mostrarArma(dt, visao);
       arremesso.atualizar(dt, visao);
       amigos.atualizar(dt, visao, camera);
       mostrarCorpos(dt, visao);

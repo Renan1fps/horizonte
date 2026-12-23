@@ -365,3 +365,20 @@ test('do começo da partida, um tiro na Crista já é ouvido', () => {
     assert.equal(t.estado(), 'investigar', `semente ${semente}, máquina em z ${t.m.estado().z}`);
   }
 });
+
+test('andando, nem a cabeça da máquina nem o sifão entram num tronco, e ela contorna sem parar', () => {
+  const { cabeca } = CONFIG.maquina;
+  let menor = Infinity;
+  for (let semente = 1; semente <= 10; semente++) {
+    const s = montar({ semente, em: null });
+    const sorteio = gerador(semente * 31);
+    for (let seg = 0; seg < 300; seg += DT) {
+      if (sorteio() < DT / 8) s.som({ x: sorteio() * 60 - 30, z: sorteio() * 560 }, 1000);
+      s.passar(DT);
+      const { x, z, rotY } = s.m.estado();
+      const ponta = { x: x - Math.sin(rotY) * cabeca.aFrente, z: z - Math.cos(rotY) * cabeca.aFrente };
+      for (const k of TRONCOS) menor = Math.min(menor, distancia(ponta, k) - k.raio);
+    }
+  }
+  assert.ok(menor > 0, `a cabeça chegou a ${menor.toFixed(2)} m da casca`);
+});

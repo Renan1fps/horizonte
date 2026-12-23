@@ -21,6 +21,9 @@ export const SITUACOES = {
   'Amigo correndo': { fica: (v, d, s) => passada(s, 'correndo') && evento(v, 'passo', 'b', { postura: 'correndo' }) },
   Tiro: { uma: (v) => evento(v, 'tiro', 'b') },
   'Meu tiro': { uma: (v) => evento(v, 'tiro', 'a') },
+  'Minha agulha': { uma: (v) => evento(v, 'tiro', 'a', { arma: 'agulha' }) },
+  'Agulha do amigo': { uma: (v) => evento(v, 'tiro', 'b', { arma: 'agulha' }) },
+  Recarregar: { uma: (v) => evento(v, 'recarregou', 'a', { arma: 'matraca' }) },
   'Minha matraca': { fica: (v, d, s) => rajada(s) && evento(v, 'tiro', 'a', { arma: 'matraca' }) },
   'Matraca do amigo': { fica: (v, d, s) => rajada(s) && evento(v, 'tiro', 'b', { arma: 'matraca' }) },
   Acerto: { uma: (v) => evento(v, 'acerto', 'b') },
@@ -55,9 +58,10 @@ function virou(chave, qual) {
 const RAPIDEZ = { agachado: CONFIG.velocidade.agachar, pe: CONFIG.velocidade.andar, correndo: CONFIG.velocidade.correr };
 const passada = (s, postura) => virou('pe', Math.floor((s * RAPIDEZ[postura]) / CONFIG.passadaM[postura]));
 const rajada = (s) => {
-  const { cadenciaSeg, intervaloSeg, rajada: balas } = CONFIG.armas.matraca;
-  const bala = Math.floor((s % cadenciaSeg) / intervaloSeg);
-  return virou('bala', `${Math.floor(s / cadenciaSeg)} ${bala}`) && bala < balas;
+  const { cadenciaSeg, recarregarSeg, pente } = CONFIG.armas.matraca;
+  const volta = pente * cadenciaSeg + recarregarSeg;
+  const bala = Math.floor((s % volta) / cadenciaSeg);
+  return virou('bala', `${Math.floor(s / volta)} ${bala}`) && bala < pente;
 };
 
 function andar(v, camada, s, postura = 'pe') {

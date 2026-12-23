@@ -146,6 +146,15 @@
 .hud .mira i:nth-child(4) { --vira: 90deg; --foge: 0 calc(var(--abre) * -1); }
 .hud .mira { --abre: 2.7vh; opacity: 0.6; }
 .hud .mira[data-mirando='sim'] { --abre: 11px; opacity: 1; }
+.hud .reserva { opacity: 0.75; }
+.hud .recarga { position: absolute; top: 2.6em; left: 0; transform: translateX(-50%); width: 7.5em; text-align: center; font-weight: 600; }
+.hud .recarga i { display: block; height: 4px; margin-top: 0.3em; background: linear-gradient(90deg, var(--ambar) calc(var(--parte, 0) * 100%), rgb(247 236 220 / 0.3) 0); }
+.hud .recarga.sem { color: var(--perigo); }
+/* A vista pela luneta: um círculo nítido, o resto preto, e dois fios finos que se cruzam no ponto. */
+.hud .luneta { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0 41vh, rgb(0 0 0 / 0.75) 43vh, #000 44.5vh); }
+.hud .luneta i { position: absolute; background: rgb(8 8 8 / 0.85); }
+.hud .luneta i:nth-child(1) { left: calc(50% - 43vh); right: calc(50% - 43vh); top: calc(50% - 0.5px); height: 1px; }
+.hud .luneta i:nth-child(2) { top: 7vh; bottom: 7vh; left: calc(50% - 0.5px); width: 1px; }
 .hud .marca i { width: 11px; background: #fff; transition: none; }
 .hud .marca[data-tipo='morte'] i { background: var(--perigo); width: 16px; left: -8px; }
 .hud .marca i:nth-child(1) { --vira: 45deg; --foge: 11px 11px; }

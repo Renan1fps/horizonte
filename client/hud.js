@@ -1,5 +1,6 @@
 // Interface da expedição: ar, Maré, amigos, mochila, ação, avisos e conexão. Só lê a Visao.
 import { CONFIG } from '../shared/config.js';
+import { validarArma } from '../shared/economia.js';
 import { AVISOS_DA_MARE_MIN } from '../shared/tempo.js';
 import { altura } from '../shared/terreno.js';
 import './hud.css';
@@ -62,6 +63,7 @@ export function valorCarregado(eu) {
   return itens + (eu.nucleo ? CONFIG.nucleo.valor : 0);
 }
 
+const LUNETA_APARECE_SEG = 0.16; // o mesmo de entidades.js: quando a arma some da tela
 const ITENS_DA_MOCHILA = { sucata: 'Sucata', cristal: 'Cristal', capsula: 'Cápsula de ar' };
 
 /** As teclas que servem agora, ao lado da mochila. */
@@ -69,8 +71,9 @@ export function lerTeclas(eu, iscaNaMao = false) {
   if (iscaNaMao) return 'Clique lança a isca · T guarda';
   const teclas = ['I abre a mochila'];
   if (!eu.nucleo) teclas.push(eu.armaGuardada ? 'F saca a arma' : 'F guarda a arma');
+  if (!eu.nucleo && !eu.armaGuardada && eu.reserva > 0 && eu.municao < CONFIG.armas[validarArma(eu.arma)].pente) teclas.push('R recarrega');
   if (eu.iscas > 0 && !eu.nucleo) teclas.push('T pega a isca');
-  if (eu.mochila.includes('capsula') && eu.ar < 100) teclas.push('R usa a cápsula');
+  if (eu.mochila.includes('capsula') && eu.ar < 100) teclas.push('V usa a cápsula');
   return teclas.join(' · ');
 }
 
@@ -220,6 +223,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const espacos = el('div', 'espacos');
   const carga = el('span');
   const municao = el('strong');
+  const reserva = el('span', 'reserva');
   const iscas = el('strong');
   const valor = el('strong');
   const nucleo = el('p', 'com-nucleo', 'Você leva o Núcleo. G larga.');
@@ -247,7 +251,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const mochila = el('section', 'mochila', inventario, nucleo,
     el('div', 'linha', carga, espacos),
     el('div', 'linha',
-      el('span', '', el('i', 'icone tiro'), municao, ' tiros'),
+      el('span', '', el('i', 'icone tiro'), municao, reserva),
       el('span', '', el('i', 'icone isca'), iscas, ' iscas'),
       el('span', '', el('i', 'icone valor'), valor, ' pontos')), teclasDaMochila);
 
@@ -255,7 +259,10 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const acao = el('div', 'acao', el('div', 'anel', el('kbd', '', 'E')), acaoTexto, el('i', 'seta'));
   const mira = el('div', 'mira', el('i'), el('i'), el('i'), el('i'));
   const marca = el('div', 'marca', el('i'), el('i'), el('i'), el('i')); // o tiro acertou
-  const centro = el('div', 'centro', mira, marca, el('i', 'ponto'), acao);
+  const recarga = el('div', 'recarga', el('span', '', 'Recarregando'), el('i'));
+  const semBala = el('div', 'recarga sem', 'Sem balas');
+  const luneta = el('div', 'luneta', el('i'), el('i'));
+  const centro = el('div', 'centro', recarga, semBala, mira, marca, el('i', 'ponto'), acao);
 
   const motorConta = el('strong');
   const motorSituacao = el('span');
@@ -277,7 +284,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const debug = el('pre', 'debug');
   const comDebug = new URLSearchParams(globalThis.location?.search ?? '').get('debug') === '1';
 
-  const hud = el('div', 'hud', bordas, golpe, ar, mare, amigos, mochila, centro, tela, topo, debug);
+  const hud = el('div', 'hud', luneta, bordas, golpe, ar, mare, amigos, mochila, centro, tela, topo, debug);
   raiz.append(hud);
 
   // Avisos: um por vez
@@ -288,6 +295,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   let motivoDaQueda = '';
   let quedaHaSeg = Infinity;
   let marcaSeg = 0;
+  let lunetaSeg = 0;
   let conexao = { status: 'conectado', atrasoMs: 0 };
   let fps = 60;
   let relogioDoDebug = 0;
@@ -399,6 +407,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
     por(carga, 'texto', `Mochila ${eu.mochila.length} de ${eu.espacos}`);
     por(municao, 'texto', String(eu.municao));
     por(municao, 'acabou', eu.municao === 0 ? 'sim' : 'nao');
+    por(reserva, 'texto', `/ ${eu.reserva}`);
     por(iscas, 'texto', String(eu.iscas));
     por(iscas, 'acabou', eu.iscas === 0 ? 'sim' : 'nao');
     por(valor, 'texto', String(valorCarregado(eu)));
@@ -497,7 +506,15 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       mostrarMochila(eu, visao.iscaNaMao);
       marcaSeg = Math.max(0, marcaSeg - dt);
       por(marca, 'visivel', marcaSeg > 0);
-      por(mira, 'visivel', eu.estado === 'ativo' && !eu.nucleo && !eu.armaGuardada && !visao.iscaNaMao);
+      const { luneta: temLuneta = false, recarregarSeg } = CONFIG.armas[validarArma(eu.arma)];
+      const comArma = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !visao.iscaNaMao;
+      lunetaSeg = comArma && temLuneta && visao.mirando ? lunetaSeg + dt : 0;
+      const naLuneta = lunetaSeg > LUNETA_APARECE_SEG;
+      por(luneta, 'visivel', naLuneta);
+      por(mira, 'visivel', comArma && !naLuneta);
+      por(recarga, 'visivel', comArma && eu.recarregaSeg != null);
+      if (eu.recarregaSeg != null) por(recarga, '--parte', (1 - eu.recarregaSeg / recarregarSeg).toFixed(2));
+      por(semBala, 'visivel', comArma && eu.municao + eu.reserva === 0);
       por(mira, 'mirando', visao.mirando ? 'sim' : 'nao');
       mostrarInventario(eu, visao.inventario === true);
 

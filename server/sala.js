@@ -167,6 +167,9 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
       case 'mirar':
         if (typeof msg.mirando === 'boolean') partida.mirar(id, msg.mirando);
         return;
+      case 'gatilho':
+        if (typeof msg.apertado === 'boolean') partida.gatilho(id, msg.apertado);
+        return;
       case 'largarItem':
         if (typeof msg.item === 'string') partida.largarItem(id, msg.item);
         return;
@@ -176,6 +179,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
       case 'largar':
       case 'pular':
       case 'usarCapsula':
+      case 'recarregar':
       case 'acenar':
         partida[msg.tipo](id);
         return;

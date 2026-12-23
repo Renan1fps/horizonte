@@ -10,6 +10,7 @@ import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
 import { AR, NA_MAO } from '../shaders/atmosfera.js';
+import { pecasDaAgulha } from './sniper.js';
 
 const FERRO = '#3a3d40';
 const CHAPA = '#77694f';
@@ -175,7 +176,7 @@ function pecasDaMatraca(osso = 0) {
 }
 
 /** Uma por chave de CONFIG.armas. */
-export const PECAS_DA_ARMA = { lancadora: pecasDaLancadora, matraca: pecasDaMatraca };
+export const PECAS_DA_ARMA = { lancadora: pecasDaLancadora, matraca: pecasDaMatraca, agulha: (osso = 0) => pecasDaAgulha(osso, pecasDoCaboEMostrador) };
 
 /**
  * Manga em volta do eixo Y, do punho (y 0) ao cotovelo. O pano faz dobras, mais juntas perto do punho.

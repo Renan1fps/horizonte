@@ -25,6 +25,7 @@ const OLHA_A_CADA_SEG = 25; // gente para, olha em volta e escuta: de 2 a 5 s, u
 const OLHA_SEG = [2, 5];
 const REACAO_SEG = 0.6; // entre perceber o perigo e agir
 const ERRO_DE_MIRA = 0.05; // rad, desvio de cada tiro da cintura
+const RAJADA_SEG = 0.5; // quanto se segura o botão da automática
 const ERRO_MIRANDO = 0.025;
 const DESVIO_NA_DESCIDA = 13; // m da trilha até onde vale buscar um item no caminho
 
@@ -119,7 +120,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       m.iscaEm = agora;
       const lado = m.x > 0 ? 1 : -1;
       partida.lancarIsca(m.id, { rotY: paraEla + lado * (0.9 + sorteio() * 0.5), rotX: 0.35 });
-    } else if (q.estado === 'cacar' && d < 22 && !j.nucleo && j.municao > 0) atirarEm(m, j, q, 1.5, d);
+    } else if (q.estado === 'cacar' && d < 22 && !j.nucleo && j.municao + j.reserva > 0) atirarEm(m, j, q, 1.5, d);
 
     // Afasta-se de lado, agachado; com ela em cima, corre um pouco antes de calar.
     const fx = (m.x - q.x) / (d || 1);
@@ -149,7 +150,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     m.viuSifaoEm ??= agora + REACAO_SEG * (0.8 + sorteio() * 1.2);
     if (agora < m.viuSifaoEm) return false;
     const maquinaPerto = distancia(e.maquina, m) < 45 && e.maquina.estado !== 'morta';
-    if (!j.nucleo && j.municao > 0 && (!maquinaPerto || d < 4)) {
+    if (!j.nucleo && j.municao + j.reserva > 0 && (!maquinaPerto || d < 4)) {
       segurar(m, false);
       parar(m);
       atirarEm(m, j, sifao, CONFIG.sifao.centro, d);
@@ -163,9 +164,13 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
 
   function atirarEm(m, j, alvo, centro, d) {
     if (j.armaGuardada) partida.guardarArma(m.id, false);
-    if (agora < m.atiraEm) return;
+    if (agora < m.atiraEm || j.recarregaSeg !== null) return;
+    if (j.municao === 0) {
+      partida.recarregar(m.id);
+      return;
+    }
     const arma = CONFIG.armas[j.arma];
-    m.atiraEm = agora + arma.cadenciaSeg + 0.1 + sorteio() * 0.35;
+    m.atiraEm = agora + (arma.automatica ? RAJADA_SEG : arma.cadenciaSeg) + 0.1 + sorteio() * 0.35;
     // De longe e com tempo, a pessoa mira; em cima dela, atira da cintura.
     const mira = d > 5;
     partida.mirar(m.id, mira);
@@ -173,9 +178,12 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const sobe = Math.atan2(terreno.altura(alvo.z) + centro - terreno.altura(m.z) - 1.65, d);
     const olhar = { rotY: Math.atan2(-(alvo.x - m.x), -(alvo.z - m.z)) + erro(), rotX: sobe + erro() };
     partida.atirar(m.id, olhar);
-    if (arma.rajada === 1) partida.mirar(m.id, false);
-    // Na rajada, segura o olhar até a última bala, que vai para onde ele estiver.
-    else m.rajada = { ate: agora + arma.rajada * arma.intervaloSeg, olhar };
+    if (!arma.automatica) partida.mirar(m.id, false);
+    else {
+      // Segura o botão e o olhar por um instante: cada bala vai para onde ele estiver.
+      partida.gatilho(m.id, true);
+      m.rajada = { ate: agora + RAJADA_SEG, olhar };
+    }
   }
 
   // Ajudas
@@ -471,6 +479,8 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     // Arma na cintura para andar mais rápido, e na mão quando a máquina se aproxima.
     const temPerigo = (e.maquina.estado !== 'morta' && distancia(e.maquina, m) < CONFIG.maquina.raioSilencio)
       || e.sifoes.some((s) => distancia(s, m) < VE.sifao);
+    if (!temPerigo && !j.armaGuardada && j.recarregaSeg !== null) return parar(m); // troca o pente antes de guardar
+    if (!temPerigo && !j.armaGuardada && j.reserva > 0 && j.municao < CONFIG.armas[j.arma].pente / 2) return partida.recarregar(m.id);
     if (j.armaGuardada === temPerigo) partida.guardarArma(m.id, !temPerigo);
     if (agora < m.hesitaAte) {
       parar(m);
@@ -518,6 +528,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
         return;
       }
       m.rajada = null;
+      partida.gatilho(m.id, false);
       partida.mirar(m.id, false);
     }
     if (!m.destino) return;

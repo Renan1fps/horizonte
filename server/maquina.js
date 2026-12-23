@@ -3,6 +3,7 @@
 import { CONFIG } from '../shared/config.js';
 import { camadaEm, multiplicadorDaFome } from '../shared/tempo.js';
 import { resolverColisao } from '../shared/terreno.js';
+import { desviar } from './rumo.js';
 
 /** @typedef {import('../shared/contratos.js').Ruido} Ruido */
 /** @typedef {import('../shared/contratos.js').JogadorEstado} JogadorEstado */
@@ -21,7 +22,7 @@ const PRESA_PELA_ISCA_SEG = 1.5 * CONFIG.isca.pulsoSeg; // entre um pulso e outr
 // Quem corre já saiu do ponto do último passo quando ela chega. O embalo cobre esse meio segundo.
 const EMBALO = M.cacar * CONFIG.ruido.intervaloPassoSeg;
 const RAIO_DA_NAVE = NAVE.raio + M.raioCorpo; // o corpo inteiro fica fora
-const PRESA = { andou: 0.3, seg: 1, desvioSeg: 1, desistirApos: 4 };
+const PRESA = { andou: 0.3, seg: 1.6, desvioSeg: 1, desistirApos: 4 };
 const VELOCIDADE = { vagar: M.vagar, investigar: M.investigar, cacar: M.cacar, vigiar: M.investigar };
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -40,6 +41,18 @@ function ondeCabe(x, z) {
       : { x: NAVE.x + (dx / d) * RAIO_DA_NAVE, z: NAVE.z + (dz / d) * RAIO_DA_NAVE };
   }
   return resolverColisao(ponto.x, ponto.z, M.raioCorpo);
+}
+
+/** O corpo e a cabeça fora dos troncos. Se a cabeça bate, o corpo todo cede. */
+function acomodar(x, z, rotY) {
+  let p = ondeCabe(x, z);
+  for (let i = 0; i < 3; i++) {
+    const cabeca = { x: p.x - Math.sin(rotY) * M.cabeca.aFrente, z: p.z - Math.cos(rotY) * M.cabeca.aFrente };
+    const livre = resolverColisao(cabeca.x, cabeca.z, M.cabeca.raio);
+    if (distancia(livre, cabeca) < 1e-3) break;
+    p = ondeCabe(p.x + livre.x - cabeca.x, p.z + livre.z - cabeca.z);
+  }
+  return p;
 }
 
 /** @param {{aleatorio: () => number}} opcoes */
@@ -69,6 +82,7 @@ export function criarMaquina({ aleatorio }) {
 
   let desde = { x, z, seg: 0 }; // para perceber que está presa
   let desvio = { seg: 0, sinal: 1 };
+  let contorna = 1; // por que lado ela vem contornando as árvores
   let vezesPresa = 0;
 
   function mudar(novo) {
@@ -171,6 +185,9 @@ export function criarMaquina({ aleatorio }) {
     if (desvio.seg > 0) {
       desvio.seg -= dt;
       rumo += (desvio.sinal * Math.PI) / 2;
+    } else {
+      const longe = Math.min(M.olha, Math.max(0.5, distancia(alvo, { x, z }) - 1));
+      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: M.folga, lado: contorna }));
     }
     const falta = normalizar(rumo - rotY);
     rotY = normalizar(rotY + Math.sign(falta) * Math.min(Math.abs(falta), GIRO * dt));
@@ -179,19 +196,15 @@ export function criarMaquina({ aleatorio }) {
     const alinhada = Math.max(0, Math.cos(normalizar(rumo - rotY)));
     const longe = estado === 'vagar' && grupo.length > 0 && grupo.every((j) => distancia(j, { x, z }) > M.ronda.longe);
     const passo = Math.min((longe ? M.ronda.pressa : VELOCIDADE[estado]) * alinhada * dt, distancia(alvo, { x, z }));
-    ({ x, z } = ondeCabe(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo));
+    ({ x, z } = acomodar(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo, rotY));
 
-    if (alinhada < 0.5) {
-      desde = { x, z, seg: 0 };
-    } else {
-      desde.seg += dt;
-      if (desde.seg >= PRESA.seg) {
-        if (distancia(desde, { x, z }) < PRESA.andou) {
-          vezesPresa++;
-          desvio = { seg: PRESA.desvioSeg, sinal: vezesPresa % 2 === 1 ? desvio.sinal : -desvio.sinal };
-        }
-        desde = { x, z, seg: 0 };
+    desde.seg += dt; // dá tempo de uma meia-volta inteira
+    if (desde.seg >= PRESA.seg) {
+      if (distancia(desde, { x, z }) < PRESA.andou) {
+        vezesPresa++;
+        desvio = { seg: PRESA.desvioSeg, sinal: vezesPresa % 2 === 1 ? desvio.sinal : -desvio.sinal };
       }
+      desde = { x, z, seg: 0 };
     }
     return vezesPresa >= PRESA.desistirApos;
   }
@@ -287,6 +300,15 @@ export function criarMaquina({ aleatorio }) {
           break;
       }
       return { derrubados: atacar(jogadores), ouviu };
+    },
+
+    /** No fim, sem chão: vai para onde o buraco negro a leva, girando. `solto` de 0 a 1. */
+    arrastar(dt, solto) {
+      recebidos = [];
+      if (estado !== 'atordoada') atordoar();
+      noEstadoSeg = 0;
+      rotY = normalizar(rotY + CONFIG.soltos.giro * solto * dt);
+      ({ x, z } = ondeCabe(x, z + CONFIG.soltos.leva * solto * dt));
     },
 
     /** @returns {import('../shared/contratos.js').Estado['maquina']} */

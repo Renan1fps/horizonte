@@ -2,6 +2,7 @@
 // Sem rede, sem relógio do sistema e sem Math.random. rotY como em partida.js: 0 olha para -Z.
 import { CONFIG } from '../shared/config.js';
 import { resolverColisao } from '../shared/terreno.js';
+import { desviar } from './rumo.js';
 
 const { sifao: S, nave: NAVE, vale: VALE } = CONFIG;
 
@@ -20,7 +21,7 @@ export const alcanceDoFaro = (postura) => S.faro[postura] ?? S.faro.pe;
 /** @param {{x:number, z:number, aleatorio: () => number}} opcoes */
 export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   const entre = (min, max) => min + (max - min) * aleatorio();
-  const ninho = { x: inicioX, z: inicioZ };
+  let ninho = { x: inicioX, z: inicioZ };
   let { x, z } = ninho;
   let rotY = entre(-Math.PI, Math.PI);
   /** @type {import('../shared/contratos.js').EstadoSifao} */
@@ -32,6 +33,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   let alvo = { x, z };
   let desde = { x, z, seg: 0 };
   let desvio = { seg: 0, sinal: 1 };
+  let contorna = 1;
 
   function mudar(novo) {
     if (novo !== estado) noEstadoSeg = 0;
@@ -44,8 +46,17 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
     alvo = resolverColisao(
       centro.x + Math.sin(angulo) * longe,
       Math.min(VALE.zMax, Math.max(LONGE_DA_NAVE + NAVE.z, centro.z + Math.cos(angulo) * longe)),
-      S.raioCorpo,
+      S.folga,
     );
+  }
+
+  /** Ronda em volta do ninho, que de vez em quando muda: ninguém decora onde ele fica. */
+  function rondar() {
+    if (aleatorio() < S.mudaDeNinho) {
+      sortearPonto({ x, z }, S.territorio, S.territorio * 2.5);
+      ninho = { x: alvo.x, z: Math.min(S.zMax, Math.max(S.zMin, alvo.z)) };
+    }
+    sortearPonto(ninho, 5, S.territorio);
   }
 
   function andar(dt, velocidade, ate = CHEGOU) {
@@ -54,11 +65,14 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
     if (desvio.seg > 0) {
       desvio.seg -= dt;
       rumo += desvio.sinal * 1.3;
+    } else {
+      const longe = Math.min(S.olha, Math.max(0.4, distancia(alvo, { x, z }) - 0.6));
+      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: S.folga, lado: contorna }));
     }
     const falta = normalizar(rumo - rotY);
     rotY = normalizar(rotY + Math.sign(falta) * Math.min(Math.abs(falta), GIRO * dt));
     const passo = velocidade * Math.max(0, Math.cos(normalizar(rumo - rotY))) * dt;
-    ({ x, z } = resolverColisao(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo, S.raioCorpo));
+    ({ x, z } = resolverColisao(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo, S.folga));
     desde.seg += dt;
     if (desde.seg >= PRESO.seg) {
       if (distancia(desde, { x, z }) < PRESO.andou) desvio = { seg: PRESO.desvioSeg, sinal: -desvio.sinal };
@@ -85,7 +99,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   function vagar() {
     quem = null;
     mudar('vagar');
-    sortearPonto(ninho, 5, S.territorio);
+    rondar();
   }
 
   return {
@@ -121,7 +135,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
           mudar('seguir'); // vai até onde sentiu por último
           andar(dt, S.seguir);
         } else if (quem) vagar();
-        else if (andar(dt, S.vagar)) sortearPonto(ninho, 5, S.territorio);
+        else if (andar(dt, S.vagar)) rondar();
         return nada;
       }
       sumiuSeg = 0;
@@ -150,12 +164,20 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
       return { sugando: presa.id, ar, comecou };
     },
 
+    /** No fim, sem chão. `solto` de 0 a 1. */
+    arrastar(dt, solto) {
+      mudar('ferido');
+      quem = null;
+      rotY = normalizar(rotY + CONFIG.soltos.giro * 1.6 * solto * dt);
+      ({ x, z } = resolverColisao(x, z + CONFIG.soltos.leva * solto * dt, S.folga));
+    },
+
     estado: () => ({ x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), estado }),
 
     /** Só para depuração e testes. */
     posicionar(novoX, novoZ) {
       ({ x, z } = resolverColisao(novoX, novoZ, S.raioCorpo));
-      Object.assign(ninho, { x, z });
+      ninho = { x, z };
       vagar();
     },
   };

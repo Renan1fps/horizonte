@@ -95,44 +95,41 @@ export const passo = (camada, postura) => ({
   },
 });
 
-/**
- * O estampido em camadas: estalo seco, corpo, soco grave, o ferrolho e o eco que volta das encostas.
- * `meu` é o de quem atira: mais presente e com a mecânica da arma.
- */
-export const tiro = (meu = false) => ({
-  dura: 2.6,
+/** O estampido, já calculado em disparo.js. `atraso`: o som viaja a 340 m/s. */
+export const tiro = (dados, { dura, atraso = 0 }) => ({
+  dura: dura * 1.05 + atraso,
+  montar: (voz) => voz.ligar(voz.amostra(dados, { em: atraso, velocidade: 0.97 + Math.random() * 0.06 })),
+});
+
+/** O que só quem atira ouve: o ferrolho que volta e a cápsula vazia. */
+export const ferrolho = (arma) => ({
+  dura: 1.2,
   montar(voz, t) {
-    const varia = 0.95 + Math.random() * 0.1;
-    estalo(voz, t, { hz: 2600, q: 0.3, pico: 3.2, ataque: 0.0006, queda: 0.045, tipo: 'highpass' });
-    estalo(voz, t, { hz: 950 * varia, q: 0.35, pico: 4, ataque: 0.001, queda: 0.17 });
-    estalo(voz, t + 0.004, { hz: 330 * varia, q: 0.6, pico: 3.4, ataque: 0.002, queda: 0.38, tipo: 'lowpass' });
-    batida(voz, t, { de: 165 * varia, para: 36, pico: 2.6, queda: 0.34 });
-    // O eco: cada volta chega mais tarde, mais fraca e mais abafada.
-    for (const [atraso, hz, pico, queda] of [[0.13, 1100, 0.6, 0.3], [0.31, 700, 0.42, 0.5], [0.58, 430, 0.34, 0.9], [0.95, 280, 0.26, 1.4]]) {
-      estalo(voz, t + atraso, { hz: hz * varia, q: 0.4, pico, ataque: 0.03, queda, tipo: 'lowpass' });
-    }
-    if (!meu) return;
-    estalo(voz, t + 0.15, { hz: 3100, q: 4, pico: 0.55, queda: 0.03 });
-    estalo(voz, t + 0.24, { hz: 2200, q: 4, pico: 0.7, queda: 0.045 });
-    batida(voz, t + 0.24, { de: 540, para: 420, pico: 0.12, queda: 0.07, tipo: 'triangle' });
+    const [em, peso] = { matraca: [0.035, 0.5], lancadora: [0.2, 1], agulha: [0.62, 1.1] }[arma];
+    metal(voz, t + em, 2500, 0.5 * peso);
+    if (arma === 'matraca') return;
+    metal(voz, t + em + 0.13, 1700, 0.75 * peso);
+    if (arma === 'agulha') metal(voz, t + em + 0.36, 2100, 0.8);
   },
 });
 
-/** Uma das balas da matraca: seca, curta e metálica. As cinco juntas viram um rasgo, e cada uma sai um pouco diferente. */
-export const tiroDeRajada = (meu = false) => ({
-  dura: 1.3,
+function metal(voz, t, hz, pico) {
+  const tom = hz * (0.94 + Math.random() * 0.12);
+  estalo(voz, t, { hz: tom, q: 3, pico, ataque: 0.001, queda: 0.03 });
+  estalo(voz, t, { hz: tom * 0.31, q: 1.2, pico: pico * 0.8, ataque: 0.002, queda: 0.05 });
+  batida(voz, t, { de: tom * 0.72, para: tom * 0.66, pico: pico * 0.07, queda: 0.06, tipo: 'triangle' });
+}
+
+/** O pente sai, o novo entra e o ferrolho fecha, no tempo que a arma leva. */
+export const recarregar = (seg) => ({
+  dura: seg + 0.3,
   montar(voz, t) {
-    const varia = 0.9 + Math.random() * 0.2;
-    estalo(voz, t, { hz: 3400, q: 0.4, pico: 2.1, ataque: 0.0005, queda: 0.028, tipo: 'highpass' });
-    estalo(voz, t, { hz: 1500 * varia, q: 0.6, pico: 2.7, ataque: 0.001, queda: 0.07 });
-    batida(voz, t, { de: 210 * varia, para: 58, pico: 1.7, queda: 0.12 });
-    for (const [atraso, hz, pico, queda] of [[0.11, 900, 0.32, 0.22], [0.34, 480, 0.2, 0.7]]) {
-      estalo(voz, t + atraso, { hz: hz * varia, q: 0.4, pico, ataque: 0.02, queda, tipo: 'lowpass' });
-    }
-    if (!meu) return;
-    // O ferrolho bate e a cápsula vazia tilinta.
-    estalo(voz, t + 0.045, { hz: 2700 * varia, q: 6, pico: 0.8, queda: 0.022 });
-    batida(voz, t + 0.05, { de: 760 * varia, para: 610, pico: 0.1, queda: 0.05, tipo: 'triangle' });
+    metal(voz, t + 0.12, 1500, 0.5);
+    arrasto(voz, t + 0.2, { de: 1800, para: 700, pico: 0.16, ataque: 0.05, queda: 0.18 });
+    arrasto(voz, t + seg * 0.52, { de: 900, para: 2100, pico: 0.18, ataque: 0.08, queda: 0.1 });
+    metal(voz, t + seg * 0.64, 1050, 0.85);
+    metal(voz, t + seg - 0.24, 2300, 0.6);
+    metal(voz, t + seg - 0.1, 1600, 0.85);
   },
 });
 

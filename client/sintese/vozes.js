@@ -9,6 +9,16 @@ export const MAX_VOZES = 32;
 export function criarVozes(ctx, saida) {
   const ativas = new Set();
   const ruido = criarRuido(ctx);
+  const buffers = new Map(); // amostras já copiadas para o navegador
+
+  function emBuffer(dados) {
+    if (!buffers.has(dados)) {
+      const buffer = ctx.createBuffer(1, dados.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(dados);
+      buffers.set(dados, buffer);
+    }
+    return buffers.get(dados);
+  }
 
   function fechar(voz) {
     if (!ativas.delete(voz)) return;
@@ -68,6 +78,15 @@ export function criarVozes(ctx, saida) {
           fontes.push(r);
           r.start(t, Math.random() * 1.5);
           return r;
+        },
+        /** Um som já calculado, uma vez, a partir de `em`. */
+        amostra(dados, { em = 0, velocidade = 1 } = {}) {
+          const a = guardar(ctx.createBufferSource());
+          a.buffer = emBuffer(dados);
+          a.playbackRate.value = velocidade;
+          fontes.push(a);
+          a.start(t + em);
+          return a;
         },
         filtro(tipo, hz, q = 0.7) {
           const f = guardar(ctx.createBiquadFilter());

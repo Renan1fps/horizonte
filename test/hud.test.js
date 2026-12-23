@@ -179,7 +179,7 @@ test('mochila aberta: quantos de cada, quanto valem e as teclas que servem agora
   const eu = jogador('a', { mochila: ['sucata', 'capsula', 'sucata'], ar: 60 });
   assert.deepEqual(lerItens(eu).map(({ tipo, quantos }) => [tipo, quantos]), [['sucata', 2], ['cristal', 0], ['capsula', 1]]);
   assert.equal(valorCarregado(eu), 2);
-  assert.match(lerTeclas(eu), /I abre.*F guarda.*R usa/);
+  assert.match(lerTeclas(eu), /I abre.*F guarda.*V usa/);
   assert.match(lerTeclas({ ...eu, armaGuardada: true, mochila: [] }), /F saca a arma · T pega a isca$/);
 
   assert.match(lerTeclas(eu, true), /Clique lança a isca/);

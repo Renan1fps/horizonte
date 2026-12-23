@@ -435,7 +435,7 @@ function fotografar(qual, minuto) {
   const eu = {
     id: 'foto', nome: '', cor: 0, x, z, rotY, rotX, postura: 'pe', camada: camada.nome,
     ritmo: camada.ritmo, fator: 1, ar: 100, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 0,
-    municao: 0, iscas: 0, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
+    municao: 0, reserva: 0, recarregaSeg: null, iscas: 0, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
   };
   const visao = {
     meuId: eu.id, eu, eventos: [], camera: verDaCamera(),
