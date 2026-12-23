@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Scene } from 'three';
+import { altura } from '../shared/terreno.js';
 import { criarBatedor, geometriaDoBatedor } from '../client/modelos/batedor.js';
 
 const triangulos = (g) => g.attributes.position.count / 3;
@@ -22,4 +23,30 @@ test('ele voa, vira e avisa sem quebrar a pose, e sai da cena inteiro', () => {
   }
   b.destruir();
   assert.equal(scene.children.length, 0);
+});
+
+test('morto, despenca de onde estava, bate uma vez no chão e fica quieto', () => {
+  const scene = new Scene();
+  const b = criarBatedor({ scene });
+  const chao = altura(60);
+  b.atualizar(1 / 60, { x: 3, y: chao + 11, z: 60, rotY: 0, estado: 'avisar' }, null);
+  const alturas = [];
+  let batidas = 0;
+  for (let i = 0; i < 360; i++) {
+    if (b.atualizar(1 / 60, { x: 3, z: 60, rotY: 0, estado: 'morto', caiDe: 11 }, null)) batidas++;
+    alturas.push(b.onde.y - chao);
+    for (const osso of b.malha.skeleton.bones) assert.ok(osso.quaternion.toArray().every(Number.isFinite));
+  }
+  assert.ok(alturas[0] > 10.5 && alturas.every((y, i) => i === 0 || y <= alturas[i - 1] + 0.01));
+  assert.ok(alturas[70] > 0.3 && alturas[119] < 0.35, alturas[119]);
+  assert.equal(batidas, 1);
+  assert.equal(b.malha.userData.anda, false);
+  b.destruir();
+});
+
+test('quem chega depois já o encontra no chão', () => {
+  const b = criarBatedor({ scene: new Scene() });
+  assert.equal(b.atualizar(1 / 60, { x: 3, z: 60, rotY: 0, estado: 'morto', caiDe: 11, assentado: true }, null), false);
+  assert.ok(b.onde.y - altura(60) < 0.3);
+  b.destruir();
 });

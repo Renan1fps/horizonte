@@ -5,6 +5,7 @@ import { altura } from '../shared/terreno.js';
 import { criarAmigos } from './modelos/amigo.js';
 import { criarArmaNaMao } from './modelos/arma.js';
 import { criarArremesso } from './modelos/arremesso.js';
+import { criarBatedor, geometriaDoBatedor } from './modelos/batedor.js';
 import { criarCabanas } from './modelos/cabanas.js';
 import { criarEfeitos } from './modelos/efeitos.js';
 import { criarGuincho, criarNave, criarNucleo } from './modelos/lugares.js';
@@ -19,6 +20,7 @@ const ALTURA_DO_TIRO = 1.45;
 const MEIO_DA_MAQUINA = 1.75;
 const AINDA_E_ELA = 8; // m entre a máquina que se via e o corpo: é a mesma, que cai ali
 const FUMEGA_SEG = 25; // depois de morta
+const CAIR_LEVA_SEG = 2; // o batedor, lá de cima
 const VIDA_BAIXA = 0.5;
 const LUNETA_APARECE_SEG = 0.16;
 const DE_LONGE = 0.45; // dos lados de cada peça
@@ -28,9 +30,19 @@ export function criarEntidades({ scene }) {
   const amigos = criarAmigos({ scene });
   const daMaquina = { perto: geometriaDaMaquina(), longe: geometriaDaMaquina(DE_LONGE) };
   const doSifao = { perto: geometriaDoSifao(), longe: geometriaDoSifao(DE_LONGE), vulto: geometriaDoSifao(DE_LONGE, { vulto: true }) };
+  const doBatedor = { perto: geometriaDoBatedor(), longe: geometriaDoBatedor(DE_LONGE), vulto: geometriaDoBatedor(DE_LONGE, { vulto: true }) };
   let maquina = criarMaquinaVisivel({ scene, geometrias: daMaquina });
   let maquinaVista = null; // onde ela estava no último quadro em que vivia
   const sifoes = new Map(); // id -> modelo, vivo
+  const batedores = new Map(); // id -> modelo, vivo
+  // O primeiro já espera escondido: cena.js prepara o material dele antes de a partida começar.
+  let deReserva = criarBatedor({ scene, geometrias: doBatedor });
+  deReserva.esconder();
+  const novoBatedor = () => {
+    const modelo = deReserva ?? criarBatedor({ scene, geometrias: doBatedor });
+    deReserva = null;
+    return modelo;
+  };
   const corpos = new Map(); // id -> { modelo, corpo }
   const objetos = criarObjetos({ scene });
   const municoes = criarMunicoes({ scene });
@@ -68,6 +80,12 @@ export function criarEntidades({ scene }) {
       efeitos.tiro({ x: boca.x, y: boca.y, z: boca.z, rotY: Math.atan2(-dx, -dz), rotX: Math.atan2(dy, Math.hypot(dx, dz)), meu: true, leve: leve(e) }, longe);
     },
     acerto(e) {
+      if (e.dados?.tipo === 'batedor') {
+        const alvo = batedores.get(e.dados.id) ?? corpos.get(e.dados.id)?.modelo;
+        alvo?.acertar();
+        if (alvo) efeitos.acerto({ x: alvo.onde.x, y: alvo.onde.y, z: alvo.onde.z, leve: leve(e) });
+        return;
+      }
       const sifao = e.dados?.tipo === 'sifao';
       if (sifao) sifoes.get(e.dados.id)?.acertar();
       else maquina.acertar();
@@ -80,7 +98,10 @@ export function criarEntidades({ scene }) {
     atordoada: (e) => efeitos.choque(noChao(e, 1), 40),
     monstroMorreu(e) {
       if (e.dados.tipo === 'sifao') efeitos.estouro(noChao(e, CONFIG.sifao.centro));
-      else efeitos.choque(noChao(e, 1.4), 70);
+      else if (e.dados.tipo === 'batedor') {
+        const { onde } = batedores.get(e.dados.id) ?? corpos.get(e.dados.id)?.modelo ?? {};
+        if (onde) efeitos.choque({ x: onde.x, y: onde.y, z: onde.z }, 50);
+      } else efeitos.choque(noChao(e, 1.4), 70);
     },
     iscaLancada: (e) => arremesso.lancar(e),
     isca: (e) => efeitos.isca(noChao(e, 0)),
@@ -91,13 +112,19 @@ export function criarEntidades({ scene }) {
   };
 
   /** Quem morreu cai onde está e vira corpo; quem entra depois já o encontra no chão. */
-  function mostrarCorpos(dt, { mundo, camera }) {
+  function mostrarCorpos(dt, { estado, mundo, camera }) {
     for (const corpo of mundo.corpos ?? []) {
       if (corpos.has(corpo.id)) continue;
       let modelo;
       if (corpo.tipo === 'sifao') {
         modelo = sifoes.get(corpo.id) ?? criarSifaoVisivel({ scene, geometrias: doSifao });
         sifoes.delete(corpo.id);
+      } else if (corpo.tipo === 'batedor') {
+        const vivo = batedores.get(corpo.id);
+        modelo = vivo ?? novoBatedor();
+        batedores.delete(corpo.id);
+        corpos.set(corpo.id, { modelo, corpo: { ...corpo, estado: 'morto', assentado: !vivo && estado.tSeg - corpo.em > CAIR_LEVA_SEG } });
+        continue;
       } else if (maquinaVista && Math.hypot(maquinaVista.x - corpo.x, maquinaVista.z - corpo.z) < AINDA_E_ELA) {
         modelo = maquina;
         maquina = criarMaquinaVisivel({ scene, geometrias: daMaquina });
@@ -109,6 +136,8 @@ export function criarEntidades({ scene }) {
       if (!mundo.corpos?.some((c) => c.id === id)) {
         modelo.destruir();
         corpos.delete(id);
+      } else if (corpo.tipo === 'batedor') {
+        if (modelo.atualizar(dt, corpo, camera)) efeitos.choque(noChao(corpo, 0.3), 45);
       } else if (corpo.tipo === 'sifao') modelo.atualizar(dt, { ...corpo, estado: 'morto' }, null, camera);
       else modelo.atualizar(dt, { ...corpo, estado: 'morta' }, [], camera);
     }
@@ -134,6 +163,20 @@ export function criarEntidades({ scene }) {
     if (sucoSeg <= 0) sucoSeg = 0.016;
   }
 
+  function mostrarBatedores(dt, { estado, camera }) {
+    const vivos = estado.batedores ?? [];
+    for (const [id, modelo] of batedores) {
+      if (vivos.some((b) => b.id === id)) continue;
+      modelo.destruir();
+      batedores.delete(id);
+    }
+    for (const b of vivos) {
+      if (corpos.has(b.id)) continue; // o corpo chegou antes do último estado
+      if (!batedores.has(b.id)) batedores.set(b.id, novoBatedor());
+      batedores.get(b.id).atualizar(dt, b, camera);
+    }
+  }
+
   function mostrarMaquina(dt, { estado, mundo, camera }) {
     const m = estado.maquina;
     // O corpo pode chegar um instante antes do estado, que é mostrado com atraso: ela não aparece duas vezes.
@@ -152,7 +195,7 @@ export function criarEntidades({ scene }) {
     fumacaSeg = vida < VIDA_BAIXA ? 0.06 + vida * 0.3 : 0.14;
     if (vida < VIDA_BAIXA) efeitos.fumegar(noChao(m, 1.9));
     for (const c of mundo.corpos ?? []) {
-      if (c.tipo === 'maquina' && estado.tSeg - c.em < FUMEGA_SEG) efeitos.fumegar(noChao(c, 0.7));
+      if (c.tipo !== 'sifao' && estado.tSeg - c.em < FUMEGA_SEG && estado.tSeg - c.em > (c.tipo === 'batedor' ? CAIR_LEVA_SEG : 0)) efeitos.fumegar(noChao(c, 0.7));
     }
   }
 
@@ -175,6 +218,7 @@ export function criarEntidades({ scene }) {
       mostrarCorpos(dt, visao);
       mostrarMaquina(dt, visao);
       mostrarSifoes(dt, visao);
+      mostrarBatedores(dt, visao);
       objetos.atualizar(visao);
       municoes.atualizar(visao);
       guincho.atualizar(estado.guincho.pos, relogio);
@@ -186,8 +230,8 @@ export function criarEntidades({ scene }) {
     /** Extra: tira tudo da cena e libera a memória, para começar outra expedição. */
     destruir() {
       for (const parte of [amigos, maquina, objetos, municoes, cabanas, nave, guincho, nucleo, efeitos, arma, arremesso,
-        ...sifoes.values(), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
-      for (const g of [...Object.values(daMaquina), ...Object.values(doSifao)]) g.dispose();
+        ...sifoes.values(), ...batedores.values(), ...(deReserva ? [deReserva] : []), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
+      for (const g of [...Object.values(daMaquina), ...Object.values(doSifao), ...Object.values(doBatedor)]) g.dispose();
     },
   };
 }

@@ -425,6 +425,7 @@ export function criarArmaNaMao({ scene }) {
   if (contador) grupo.add(contador.malha);
   grupo.scale.setScalar(ESCALA);
   grupo.visible = false;
+  grupo.name = 'arma';
   scene.add(grupo);
 
   let coice = 0;

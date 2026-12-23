@@ -1,12 +1,14 @@
 // O batedor: a sirene que voa. Da mesma oficina da máquina e do sifão: esmalte, cobre, grafite e couro velho.
 // O corpo é um tambor de sirene, o rosto é a corneta e as asas são de couro em varas de cobre, como um leque.
-// Não ataca: ronda alto e, quando acha alguém, para no ar e chama os outros. É só o modelo; não está no jogo.
+// Não ataca: ronda alto e, quando acha alguém, para no ar e chama os outros. Morto, despenca girando e fica no chão.
 import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Quaternion, Vector3, Vector4 } from 'three';
+import { altura } from '../../shared/terreno.js';
 import { AR, VIVO } from '../shaders/atmosfera.js';
+import { esticarCorpo } from './estica.js';
 import { criarOlho } from './maquina.js';
 import { apontar, aproximar, criarCorpo, criarTinta, formas, haste, juntar, peca, trocarPorDistancia } from './pecas.js';
 
-/** @typedef {'rondar'|'avisar'} EstadoDoBatedor */
+/** @typedef {'rondar'|'avisar'|'morto'} EstadoDoBatedor */
 
 const ESMALTE = '#6e634f';
 const ESMALTE_VELHO = '#4b4234';
@@ -41,11 +43,14 @@ const RECORTE = 0.24; // quanto a barra entra entre duas varas
 const POSES = {
   rondar: { bate: 3.4, abre: 0.32, plana: 0.62, inclina: 0.06, corneta: -0.18, treme: 0 },
   avisar: { bate: 9.5, abre: 0.62, plana: 0, inclina: 0.62, corneta: -0.75, treme: 1 },
+  morto: { bate: 0, abre: 0, plana: 0, inclina: -0.04, corneta: 0.08, treme: 0 },
 };
 const LUZES = {
   rondar: { cor: [1, 0.5, 0.17], forca: 0.5, raio: 0.2, pisca: 0.2 },
   avisar: { cor: [1, 0.07, 0.025], forca: 1.5, raio: 0.45, pisca: 1.6 },
+  morto: { cor: [1, 0.07, 0.025], forca: 0, raio: 0.2, pisca: 0 },
 };
+const QUEDA = { g: 13, maxima: 17, gira: 4.2, barriga: 0.27, tomba: 0.3, assentaSeg: 2.5 }; // m/s², m/s, rad/s, m do chão ao eixo, rad, s
 
 /** Um pedaço de corneta, aberto nas duas pontas: de dentro se vê o fundo. */
 const funil = (cima, baixo, alto, lados) => new CylinderGeometry(cima, baixo, alto, lados, 1, true);
@@ -203,6 +208,7 @@ const BRILHO = /* glsl */ `
   // Couro fino: contra o buraco negro, a luz atravessa.
   if (gTipo > 1.5) outgoingLight += uLuzCor * diffuseColor.rgb * 1.1 * pow(max(dot(olhar, uParaLuz), 0.), 2.);
   else if (gTipo > .5) outgoingLight += uLuzCor * diffuseColor.rgb * .35 * pow(max(dot(olhar, uParaLuz), 0.), 2.);
+  outgoingLight += vec3(1.4, .55, .16) * uDor * (.1 + fio);
   if (gLuz > 0.) outgoingLight = uDentro * gLuz;`;
 
 const VULTO_A = 70; // m
@@ -213,10 +219,11 @@ export function criarBatedor({ scene, geometrias }) {
     perto: geometriaDoBatedor(), longe: geometriaDoBatedor(0.45), vulto: geometriaDoBatedor(0.45, { vulto: true }),
   };
   const uDentro = { value: new Color() };
-  const uCorpo = { value: new Vector4() };
+  const uDor = { value: 0 };
+  const uCorpo = { value: new Vector4() }; // estica a partir de baixo dele
   const tinta = criarTinta('batedor', {
     puxa: VIVO, lados: true, metal: 0.45, ferrugem: 1, corroi: 0.05, detalhe: 2.4, relevo: 0.002,
-    funcoes: 'uniform vec3 uDentro;', brilho: BRILHO, uniforms: { uDentro, uCorpo },
+    funcoes: 'uniform vec3 uDentro; uniform float uDor;', brilho: BRILHO, uniforms: { uDentro, uDor, uCorpo },
     neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
   });
   const { malha, ossos } = criarCorpo(minhas.perto, tinta, OSSOS, 3.2);
@@ -227,6 +234,10 @@ export function criarBatedor({ scene, geometrias }) {
   let fase = relogio;
   let antes = null;
   let deLado = 0; // inclina para dentro da curva
+  let dor = 0; // 1 quando leva um tiro, e cai a 0
+  let queda = null; // { y, vy, giro, noChaoSeg }
+  let deitado = 0;
+  let ultimoY = 0;
   const pose = { ...POSES.rondar };
   const luz = { ...LUZES.rondar, cor: [...LUZES.rondar.cor] };
   const Y = new Vector3(0, 1, 0);
@@ -241,20 +252,67 @@ export function criarBatedor({ scene, geometrias }) {
   const cauda = CAUDA.map(() => new Vector3()); // onde estava o fim de cada elo: ela vem atrás
   const noMundo = ([x, y, z], em) => em.set(x, y, z).applyQuaternion(corpo).add(onde);
 
+  function trocar(b, camera) {
+    const longe = camera ? Math.hypot(b.x - camera.x, b.z - camera.z) : 0;
+    malha.visible = true;
+    if (longe > VULTO_A && AR.uEngole.value === 0) malha.geometry = minhas.vulto;
+    else trocarPorDistancia(malha, minhas, b, camera);
+    malha.castShadow = longe < (b.estado === 'morto' ? 12 : 40);
+  }
+
   return {
     malha,
-    /** @param {number} dt @param {{x:number,y:number,z:number,rotY:number,estado:EstadoDoBatedor}} b  y é a altura no mundo */
+    /** Onde ele está agora, no mundo: é dali que saem as faíscas. */
+    onde,
+    acertar() {
+      dor = 1;
+    },
+    esconder() {
+      malha.visible = olho.malha.visible = false;
+    },
+    /**
+     * Morto, `y` não vem: vem `caiDe`, e `assentado` se já estava no chão quando apareceu.
+     * @returns {boolean} se bateu no chão neste quadro
+     * @param {number} dt 
+     * @param {{x:number,y?:number,z:number,rotY:number,estado:EstadoDoBatedor,caiDe?:number,assentado?:boolean}} b  y é a altura no mundo
+     */
     atualizar(dt, b, camera) {
+      const morto = b.estado === 'morto';
+      const chao = altura(b.z);
+      if (morto && queda?.noChaoSeg > QUEDA.assentaSeg) {
+        trocar(b, camera);
+        return false;
+      }
       const passo = Math.min(dt, 0.1);
       relogio += passo;
-      const longe = camera ? Math.hypot(b.x - camera.x, b.z - camera.z) : 0;
-      if (longe > VULTO_A) malha.geometry = minhas.vulto;
-      else trocarPorDistancia(malha, minhas, b, camera);
-      malha.castShadow = longe < 40;
+      let bateu = false;
+      if (morto) {
+        if (!queda) {
+          const y = b.assentado ? chao + QUEDA.barriga : antes ? ultimoY : chao + (b.caiDe ?? 0);
+          queda = { y, vy: 0, giro: 0, noChaoSeg: b.assentado ? 1 : 0 };
+          if (b.assentado) deitado = 1;
+        }
+        if (queda.y > chao + QUEDA.barriga) {
+          queda.vy = Math.min(QUEDA.maxima, queda.vy + QUEDA.g * passo);
+          queda.y = Math.max(chao + QUEDA.barriga, queda.y - queda.vy * passo);
+          queda.giro += QUEDA.gira * passo * Math.min(1, queda.vy / 6);
+          bateu = queda.y <= chao + QUEDA.barriga;
+        } else {
+          queda.noChaoSeg += passo;
+          deitado = aproximar(deitado, 1, 9, passo);
+        }
+      }
+      const y = morto ? queda.y : b.y;
+      ultimoY = y;
+      const caindo = morto ? 1 - deitado : 0;
+      dor = Math.max(0, dor - passo / 0.35);
+      const rotY = b.rotY + (queda?.giro ?? 0);
+      trocar(b, camera);
+      malha.userData.anda = malha.geometry !== minhas.vulto && (!morto || queda.noChaoSeg < QUEDA.assentaSeg); // corpo parado não precisa medir velocidade em pos.js
       const alvo = POSES[b.estado];
       for (const k of Object.keys(pose)) pose[k] = aproximar(pose[k], alvo[k], 4, passo);
-      const virou = antes && dt > 0 ? Math.atan2(Math.sin(b.rotY - antes.rotY), Math.cos(b.rotY - antes.rotY)) / dt : 0;
-      deLado = aproximar(deLado, Math.max(-0.7, Math.min(0.7, virou * 0.8)), 3, passo);
+      const virou = antes && dt > 0 && !morto ? Math.atan2(Math.sin(b.rotY - antes.rotY), Math.cos(b.rotY - antes.rotY)) / dt : 0;
+      deLado = aproximar(deLado, morto ? QUEDA.tomba + caindo * 0.9 : Math.max(-0.7, Math.min(0.7, virou * 0.8)), morto ? 7 : 3, passo);
       const novo = !antes;
       antes = { rotY: b.rotY };
 
@@ -263,16 +321,16 @@ export function criarBatedor({ scene, geometrias }) {
       fase += passo * pose.bate * (1 - planando * 0.7);
       const bate = Math.sin(fase) * pose.abre * (1 - planando * 0.85);
       const atrasada = Math.sin(fase - 0.9) * pose.abre * (1 - planando * 0.85);
-      const treme = pose.treme * Math.sin(relogio * 47) * 0.012;
+      const treme = pose.treme * Math.sin(relogio * 47) * 0.012 + dor * dor * Math.sin(relogio * 61) * 0.09;
 
-      onde.set(b.x + treme, b.y - bate * 0.22, b.z);
-      uCorpo.value.set(b.x, b.y - 1, b.z, 0);
-      corpo.setFromAxisAngle(Y, b.rotY).multiply(giro.setFromAxisAngle(Z, deLado)).multiply(giro.setFromAxisAngle(X, pose.inclina));
+      onde.set(b.x + treme, y - bate * 0.22, b.z);
+      uCorpo.value.set(b.x, morto ? chao - 0.6 : y - 1, b.z, 0);
+      corpo.setFromAxisAngle(Y, rotY).multiply(giro.setFromAxisAngle(Z, deLado)).multiply(giro.setFromAxisAngle(X, pose.inclina + caindo * 0.5 + dor * 0.25));
       ossos[CORPO].position.copy(onde);
       ossos[CORPO].quaternion.copy(corpo);
 
       // A corneta varre o chão; avisando, aponta para baixo e pulsa.
-      const varre = Math.sin(relogio * 0.7) * 0.5 * (1 - pose.treme);
+      const varre = morto ? 0.35 : Math.sin(relogio * 0.7) * 0.5 * (1 - pose.treme);
       const desce = pose.corneta - pose.inclina;
       const rumo = v[0].set(-Math.sin(varre) * Math.cos(desce), Math.sin(desce), -Math.cos(varre) * Math.cos(desce)).applyQuaternion(corpo);
       const pescoco = noMundo(PESCOCO, v[1]);
@@ -282,11 +340,11 @@ export function criarBatedor({ scene, geometrias }) {
 
       for (const { dentro: osso, fora, lado } of ASAS) {
         const ombro = noMundo([OMBRO[0] * lado, OMBRO[1], OMBRO[2]], v[2]);
-        dentro.copy(corpo).multiply(giro.setFromAxisAngle(Z, lado * (0.16 + bate)));
+        dentro.copy(corpo).multiply(giro.setFromAxisAngle(Z, lado * (morto ? caindo * 0.95 + deitado * -0.2 - lado * deLado * deitado : 0.16 + bate)));
         ossos[osso].position.copy(ombro);
         ossos[osso].quaternion.copy(dentro);
         // A ponta chega depois e dobra para baixo na subida.
-        dobra.setFromAxisAngle(Z, lado * (-0.22 + atrasada * 0.9 - bate * 0.35));
+        dobra.setFromAxisAngle(Z, lado * (morto ? caindo * (0.5 + 0.35 * Math.sin(relogio * 23 + lado)) + deitado * (lado < 0 ? 0.75 : 0.1) : -0.22 + atrasada * 0.9 - bate * 0.35)); // a esquerda quebrou
         const cotovelo = v[3].set(COTOVELO[0] * lado, COTOVELO[1], COTOVELO[2]);
         const depois = v[4].copy(cotovelo).applyQuaternion(dobra);
         ossos[fora].position.copy(ombro).add(cotovelo.sub(depois).applyQuaternion(dentro));
@@ -295,11 +353,14 @@ export function criarBatedor({ scene, geometrias }) {
 
       // Cada elo quer ficar atrás do anterior, um pouco caído, e chega com atraso.
       const de = noMundo(RABO, v[2]);
-      const tras = v[3].set(0, -0.14 - 0.5 * pose.treme, 1).applyQuaternion(corpo).normalize();
+      const tras = v[3].set(0, -0.14 - 0.5 * pose.treme, 1).applyQuaternion(corpo);
+      tras.y += caindo * 1.2; // na queda ela fica para cima
+      tras.normalize();
       const cima = v[4].set(0, 1, 0).applyQuaternion(corpo);
       CAUDA.forEach((osso, i) => {
         const quer = v[5].copy(de).addScaledVector(tras, ELO).addScaledVector(X, Math.sin(relogio * 2.2 - i * 0.7) * 0.02 * (i + 1));
         quer.y += Math.sin(relogio * 1.7 - i * 0.8) * 0.014 * (i + 1);
+        if (morto) quer.y = Math.max(quer.y, chao + 0.06);
         if (novo || cauda[i].distanceTo(quer) > 1.5) cauda[i].copy(quer);
         else cauda[i].lerp(quer, 1 - Math.exp(-(16 - i * 1.7) * passo));
         cauda[i].sub(de).setLength(ELO).add(de);
@@ -312,15 +373,19 @@ export function criarBatedor({ scene, geometrias }) {
       for (const k of ['forca', 'raio', 'pisca']) luz[k] = aproximar(luz[k], quer[k], 6, passo);
       luz.cor.forEach((c, i) => { luz.cor[i] = aproximar(c, quer.cor[i], 6, passo); });
       const pulso = b.estado === 'avisar' ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(relogio * luz.pisca * Math.PI * 2)) : 0.9 + 0.1 * Math.sin(relogio * 1.3);
-      uDentro.value.setRGB(...luz.cor).multiplyScalar((0.2 + luz.forca * 0.6) * pulso);
+      // Morrendo, a luz falha até apagar.
+      const falha = morto ? caindo * (Math.sin(relogio * 31) > 0 ? 1 : 0.15) : 1;
+      uDentro.value.setRGB(...luz.cor).multiplyScalar((0.2 + luz.forca * 0.6) * pulso * falha + dor * 0.8);
+      uDor.value = dor * dor;
       olho.uniforms.uCor.value.setRGB(...luz.cor);
       // De lado, a corneta esconde a luz de dentro.
       const deFrente = camera ? v[5].set(camera.x, camera.y, camera.z).sub(pescoco).normalize().dot(rumo) : 1;
-      olho.uniforms.uForca.value = luz.forca * pulso * Math.min(1, Math.max(0, (deFrente - 0.25) / 0.45));
+      olho.uniforms.uForca.value = luz.forca * pulso * falha * Math.min(1, Math.max(0, (deFrente - 0.25) / 0.45));
       olho.uniforms.uRaio.value = luz.raio;
       olho.uniforms.uVira.value.copy(rumo);
-      olho.malha.position.copy(pescoco).addScaledVector(rumo, 0.36);
-      olho.malha.visible = true;
+      esticarCorpo(olho.malha.position.copy(pescoco).addScaledVector(rumo, 0.36), uCorpo.value, camera);
+      olho.malha.visible = AR.uEngole.value === 0 && (!morto || caindo > 0.05); // na queda do fim o corpo vira fio, e a luz ficaria para trás
+      return bateu;
     },
     destruir() {
       scene.remove(malha, olho.malha);

@@ -93,12 +93,12 @@ test('quem sou eu não é desenhado; morto e extraído somem; item pego some', (
   const visao = visaoFalsa();
   entidades.atualizar(0.016, visao);
   const corpos = () => scene.children.filter((o) => o.isSkinnedMesh).length;
-  assert.equal(corpos(), 1 + 3 * 2);
+  assert.equal(corpos(), 2 + 3 * 2, 'máquina, batedor de reserva e 3 amigos com contorno');
   visao.estado.jogadores[1].estado = 'morto';
   visao.estado.jogadores[2].estado = 'extraido';
   visao.mundo.itens.pop();
   entidades.atualizar(0.016, visao);
-  assert.equal(corpos(), 1 + 2);
+  assert.equal(corpos(), 2 + 2);
   const quantos = scene.children.filter((o) => o.isInstancedMesh).map((o) => o.count);
   assert.ok(quantos.includes(23) && quantos.includes(8));
   entidades.destruir();
@@ -180,6 +180,45 @@ test('quem morre vira corpo no mesmo lugar, sem sobrar cópia, e o corpo fica qu
   estado.maquina = { x: 0, z: 400, rotY: 0, estado: 'vagar', vida: 1 };
   passar(1);
   assert.deepEqual(vistos(), [205, 230, 400]);
+  entidades.destruir();
+  assert.equal(scene.children.length, 0);
+});
+
+test('dois batedores voam, um morre no ar e vira corpo no chão, sem sobrar cópia', () => {
+  const scene = new Scene();
+  const entidades = criarEntidades({ scene });
+  const visao = visaoFalsa();
+  const { estado, mundo } = visao;
+  estado.jogadores = [estado.jogadores[0]];
+  estado.maquina = { ...estado.maquina, z: 400 };
+  const voando = (id, z) => ({ id, x: 2, y: altura(z) + 11, z, rotY: 0, estado: 'rondar' });
+  const passar = (seg) => {
+    for (let i = 0; i < seg * 60; i++) {
+      estado.tSeg += 1 / 60;
+      entidades.atualizar(1 / 60, visao);
+      visao.eventos = [];
+    }
+    conferirNumeros(scene);
+  };
+  const noAr = () => scene.children.filter((o) => o.isSkinnedMesh && o.visible)
+    .map(({ boundingSphere: { center: c } }) => [Math.round(c.z), c.y - altura(c.z) > 5]).filter(([z]) => z !== 400).sort((a, b) => a[0] - b[0]);
+  passar(0.1);
+  assert.deepEqual(noAr(), []);
+  estado.batedores = [voando('v1', 205), voando('v2', 240)];
+  passar(0.5);
+  assert.deepEqual(noAr(), [[205, true], [240, true]]);
+
+  mundo.corpos = [{ id: 'v1', tipo: 'batedor', x: 2, z: 205, rotY: 0, em: estado.tSeg + 0.1, caiDe: 11 }];
+  visao.eventos = [{ nome: 'acerto', x: 2, z: 205, autor: 'a', dados: { tipo: 'batedor', id: 'v1' } }, { nome: 'monstroMorreu', x: 2, z: 205, dados: { tipo: 'batedor', id: 'v1' } }];
+  passar(0.1);
+  assert.deepEqual(noAr(), [[205, true], [240, true]]);
+  estado.batedores = [voando('v2', 240)];
+  passar(4);
+  assert.deepEqual(noAr(), [[205, false], [240, true]]);
+  estado.batedores = [];
+  mundo.corpos = [];
+  passar(0.1);
+  assert.deepEqual(noAr(), []);
   entidades.destruir();
   assert.equal(scene.children.length, 0);
 });

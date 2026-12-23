@@ -171,7 +171,7 @@ const CONTRALUZ = /* glsl */ `
   if (gLuz > 0.) outgoingLight = uOlho * uOlho * gLuz * .3;`;
 
 /** O clarão do tambor: um plano virado para a câmera, que cresce com a distância para se ver a 40 m. */
-function criarOlho() {
+export function criarOlho() {
   const uniforms = {
     ...AR, uCor: { value: new Color() }, uForca: { value: 0 }, uRaio: { value: 0.5 }, uAnel: { value: 0 }, uFenda: { value: 0 },
     uVira: { value: new Vector3(0, 0, 1) },
