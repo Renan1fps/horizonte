@@ -239,6 +239,7 @@ function jogar() {
       entidades: criarEntidades({ scene }),
       mundo: null, eventos: [], realinhar: false, visao: null, fim: null, decolouSeg: null,
     };
+    som.musica(false);
     hud.aviso('Clique na tela para controlar. Esc solta o mouse.');
   }
 
@@ -249,6 +250,7 @@ function jogar() {
     jogador.destruir();
     entidades.destruir();
     som.silenciar();
+    som.musica(true);
     raizDoHud.hidden = true;
     renderer.clear();
   }
@@ -283,6 +285,7 @@ function jogar() {
     status = novo;
     if (novo === 'recusado' && motivo === 'substituida') {
       encerrar();
+      som.musica(false); // na outra aba ela já toca
       mensagem('O jogo foi aberto em outra aba, e o seu lugar agora é lá.');
     } else if (novo === 'reconectando' && !expedicao && meuId && !raizDaBase.querySelector('.tela-resumo')) {
       mensagem('Sem conexão com o servidor. Tentando de novo a cada 2 segundos.');
@@ -397,6 +400,7 @@ function jogar() {
   });
 
   iniciarNoGesto(globalThis, () => som.iniciar());
+  som.musica(true); // no menu e na base; comecar() a cala e encerrar() a traz de volta
 
   if (DEPURAR) {
     const camada = (i) => () => ({ cmd: 'camada', arg: { id: meuId, camada: CONFIG.camadas[i].nome } });
