@@ -149,7 +149,7 @@ const CONTRALUZ = /* glsl */ `
   float borda = pow(1. - saturate(-dot(olhar, n)), 5.) * saturate(.4 + .6 * n.y);
   outgoingLight += uLuzCor * (.03 + .22 * frente * frente) * borda;
   outgoingLight += vec3(1.4, .55, .16) * uDor * (.12 + pow(1. - saturate(-dot(olhar, n)), 2.));
-  if (gLuz > 0.) outgoingLight = uOlho * gLuz;`;
+  if (gLuz > 0.) outgoingLight = uOlho * uOlho * gLuz * .62;`;
 
 /** O clarão do tambor: um plano virado para a câmera, que cresce com a distância para se ver a 40 m. */
 function criarOlho() {
