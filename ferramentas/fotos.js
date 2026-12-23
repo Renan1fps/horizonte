@@ -110,7 +110,7 @@ const CENAS = {
 };
 
 const amigo = (id, cor, z, dx) => ({
-  id, nome: ['Rui', 'Lia', 'Téo', 'Bia'][cor], cor, x: T(z, dx), z, rotY: 0.4, rotX: 0, postura: 'pe',
+  id, nome: ['Rui', 'Lia', 'Téo', 'Bia'][cor], cor, aparencia: { corpo: cor, capacete: cor + 1, cor: cor * 2, detalhe: cor }, x: T(z, dx), z, rotY: 0.4, rotX: 0, postura: 'pe',
   camada: 'Mata', ritmo: 1, fator: 1, ar: 80, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 6,
   municao: 6, iscas: 2, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
 });
@@ -127,7 +127,7 @@ const desenhar = () => {
 };
 const desenharQuadro = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
 
-const SIFOES_VIVOS = 9;
+const SIFOES_VIVOS = 14;
 let entidades = null;
 let visao = null;
 let versao = 0;

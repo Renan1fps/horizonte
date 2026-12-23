@@ -8,12 +8,14 @@ import { CONFIG } from '../shared/config.js';
 import { aplicarResultado, cancelarExpedicao, iniciarExpedicao } from '../shared/economia.js';
 import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
 import { altura, centroDaTrilha } from '../shared/terreno.js';
+import { lerAparencia, salvarAparencia } from './aparencia.js';
 import { criarBase, lerPerfil, salvarPerfil } from './base.js';
 import { criarCena } from './cena.js';
 import { criarEntidades } from './entidades.js';
 import { lerGraficos, nomeDaPlaca, salvarGraficos } from './graficos.js';
 import { criarHud } from './hud.js';
 import { carregarImagens } from './imagens.js';
+import { criarMenu } from './menu.js';
 import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
 import { criarRitmo } from './ritmo.js';
@@ -78,6 +80,8 @@ function jogar() {
     raiz: document.querySelector('#hud'), aoAgir: (tipo, dados) => rede.enviar(tipo, dados),
   });
   const raizDaBase = document.querySelector('#base');
+  const som = criarSom();
+  const menu = criarMenu({ cena });
   const base = criarBase({
     raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
     aoGraficos(novos) {
@@ -85,8 +89,18 @@ function jogar() {
       salvarGraficos(novos);
       cena.qualidade(novos.nivel, novos);
     },
+    volume: som.volume,
+    aoFundo(vista) {
+      menu.mostrar(vista);
+      if (!vista && !expedicao) renderer.clear();
+    },
+    aoGirar: menu.girar,
+    aoAparencia(nova) {
+      salvarAparencia(nova);
+      menu.vestir(nova);
+      if (sala) rede.enviar('aparencia', { aparencia: nova });
+    },
   });
-  const som = criarSom();
   const rede = criarRede({ aoMensagem, aoStatus });
   const raizDoHud = document.querySelector('#hud');
   raizDoHud.hidden = true;
@@ -103,6 +117,7 @@ function jogar() {
    *   entidades:ReturnType<typeof criarEntidades>, mundo:object|null, eventos:object[],
    *   decolouSeg:number|null, realinhar:boolean, visao:Visao|null, fim:null|{resultado:Resultado, restaSeg:number}}} */
   let expedicao = null;
+  let cenaPronta = false;
 
   function lerNome() {
     try {
@@ -115,6 +130,8 @@ function jogar() {
   // Telas
 
   function mostrarBase() {
+    const eu = sala?.jogadores.find(({ id }) => id === meuId);
+    if (eu) menu.vestir(lerAparencia(), eu.cor);
     if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores, codigo });
   }
 
@@ -136,12 +153,12 @@ function jogar() {
     guardarNome(novo);
     codigo = '';
     mensagem('Criando a sala');
-    rede.enviar('criar', { nome });
+    rede.enviar('criar', { nome, aparencia: lerAparencia() });
   }
 
   function tentarEntrar() {
     mensagem('Entrando');
-    rede.enviar('entrar', { nome, codigo });
+    rede.enviar('entrar', { nome, codigo, aparencia: lerAparencia() });
   }
 
   function aoEntrar(novo, novoCodigo) {
@@ -375,7 +392,8 @@ function jogar() {
   }
 
   repetir((dt, agora) => {
-    if (expedicao) andar(dt, agora); // fora dela, as telas cobrem tudo
+    if (expedicao) andar(dt, agora);
+    else if (cenaPronta) menu.quadro(dt); // só desenha com o menu aberto: as outras telas cobrem tudo
   });
 
   iniciarNoGesto(globalThis, () => som.iniciar());
@@ -394,17 +412,20 @@ function jogar() {
     addEventListener('keydown', (e) => {
       if (expedicao && !e.repeat && atalhos[e.code]) rede.enviar('depurar', atalhos[e.code]());
     });
-    globalThis.horizonte = { renderer, scene, camera, cena, som, rede, visao: () => expedicao?.visao ?? null };
+    globalThis.horizonte = { renderer, scene, camera, cena, menu, som, rede, visao: () => expedicao?.visao ?? null };
   }
-
-  // Compila os materiais enquanto a pessoa ainda está nas telas.
-  cena.compilar();
 
   // Recarregar a página volta ao mesmo lugar: rede.js guardou o token desta aba.
   if (codigo && codigo === rede.lugar() && nome) {
     temSala = true;
     tentarEntrar();
   } else base.mostrar('entrada', { nome, codigo });
+
+  // Compila os materiais sem travar os botões; o vale aparece atrás do menu quando estiver pronto.
+  cena.compilar().then(() => {
+    cenaPronta = true;
+    requestAnimationFrame(() => document.querySelector('#cena').classList.add('pronta'));
+  });
 
   // Colar outro convite nesta mesma aba não recarrega a página sozinho.
   addEventListener('hashchange', () => {

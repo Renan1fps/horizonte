@@ -7,6 +7,7 @@
   --ambar: #f2a33a;
   --ambar-escuro: #2a1a06;
 
+  color-scheme: dark;
   position: absolute;
   inset: 0;
   overflow: auto;
@@ -77,34 +78,79 @@
 .tela .graficos input { min-width: 0; width: 1.1em; height: 1.1em; margin: 0; accent-color: var(--ambar); cursor: pointer; }
 .tela .graficos label:has(:disabled) { color: var(--fraco); cursor: default; }
 .tela .graficos small { flex-basis: 100%; }
-.tela-entrada .graficos { margin-top: 1.4em; }
 .tela-base header .graficos { margin-left: auto; max-width: 27em; }
 
-/* Entrada: disco menor, para a borda acesa não cruzar a lista de teclas */
-.tela-entrada::before { top: -38vh; right: -14vh; width: 64vh; }
-.tela-entrada .miolo { display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(40px, 7vw, 140px); align-items: end; }
-.tela-entrada h1 { font-size: clamp(56px, 7vw, 120px); letter-spacing: -0.02em; }
-.tela .chamada { max-width: 34em; margin-top: 0.8em; }
-.tela-entrada .entrar { margin-top: 1.8em; }
+/* Menu e boneco: a cena do jogo aparece atrás, com sombra só do lado das letras */
+.sobre-a-cena::before { display: none; }
+.tela.sobre-a-cena {
+  background: linear-gradient(90deg, #0d0a07f2 0, #0d0a07d9 26%, #0d0a0780 44%, #0d0a0700 64%), linear-gradient(0deg, #0d0a0799 0, #0d0a0700 30%);
+}
+.sobre-a-cena .miolo { max-width: none; }
+.tela .painel { max-width: 36em; }
+.tela .linha { display: flex; gap: 10px; }
+
+.tela.tela-entrada h1 { font-size: clamp(64px, 9.5vw, 184px); font-weight: 300; letter-spacing: -0.045em; line-height: 0.95; margin-left: -0.05em; }
+.tela-entrada:not(.inicio) h1 { font-size: clamp(40px, 4vw, 76px); margin-bottom: 0.7em; }
+.tela-entrada .chamada { font-size: 1.15em; max-width: 25em; }
+.tela-entrada nav { display: grid; justify-items: start; gap: 0.1em; margin-top: clamp(28px, 7vh, 88px); }
+.tela-entrada nav button {
+  padding: 0.22em 0; background: none; border: 0; font-size: clamp(24px, 1.9vw, 38px); color: #cdbda4;
+  transition: color 0.15s, translate 0.15s;
+}
+.tela-entrada nav button:hover, .tela-entrada nav button:focus-visible { color: var(--ambar); translate: 0.35em 0; }
+.tela-entrada nav #b-jogar { color: var(--texto); font-weight: 600; }
+.tela-entrada nav #b-jogar:hover, .tela-entrada nav #b-jogar:focus-visible { color: var(--ambar); }
+.tela-entrada .painel > button { margin-top: 1.6em; }
+
 .tela-entrada .entrar > label { display: block; margin-bottom: 0.4em; }
-.tela-entrada input { min-width: 0; font-size: 1.1em; }
+.tela-entrada .entrar input { min-width: 0; font-size: 1.1em; }
 .tela-entrada #b-nome { width: 100%; max-width: 18em; }
 .tela-entrada .opcoes { display: grid; grid-template-columns: auto 1fr; gap: 1.6em clamp(24px, 2.6vw, 48px); margin-top: 1.4em; justify-items: start; }
 .tela-entrada .opcao + .opcao { padding-left: clamp(24px, 2.6vw, 48px); border-left: 1px solid var(--linha); }
 .tela-entrada .opcao h2 { margin-bottom: 0.5em; }
 .tela-entrada .opcao button { font-size: 1.1em; white-space: nowrap; }
-.tela-entrada .linha { display: flex; gap: 10px; }
 .tela-entrada #b-codigo { width: 7.2em; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .tela-entrada #b-codigo::placeholder { color: var(--fraco); opacity: 0.55; }
 .tela-entrada .erro { min-height: 2.9em; max-width: 34em; margin-top: 0.9em; color: #ffb59c; }
-.tela-entrada .aviso { max-width: 34em; margin-top: 0.4em; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
-.tela-entrada .teclas { display: grid; grid-template-columns: max-content 1fr; gap: 0.55em 1.1em; align-items: center; }
+.tela-entrada .aviso { max-width: 32em; margin-top: 0.4em; padding-left: 1em; border-left: 3px solid var(--ambar); color: #cdbda4; }
+.tela-entrada .teclas { display: grid; grid-template-columns: max-content 1fr; gap: 0.4em 1.1em; align-items: center; margin-top: 1.2em; font-size: 0.92em; }
 .tela kbd { display: inline-block; font: inherit; font-size: 0.9em; padding: 0.15em 0.6em; border: 1px solid var(--linha); border-bottom-width: 3px; border-radius: 4px; background: var(--painel); }
+
+.tela .controle { display: grid; grid-template-columns: 12em 1fr 3.4em; gap: 1em; align-items: center; margin-top: 1.2em; }
+.tela .controle input { padding: 0; accent-color: var(--ambar); }
+.tela .controle output { text-align: right; font-variant-numeric: tabular-nums; }
+.tela .marca { display: flex; gap: 0.7em; margin-top: 1.4em; cursor: pointer; }
+.tela .marca input { flex: none; width: 1.1em; height: 1.1em; margin: 0.2em 0 0; accent-color: var(--ambar); }
+.tela .marca small { display: block; }
+
+/* Boneco */
+.tela-boneco .miolo { display: grid; grid-template-columns: minmax(0, 34em) 1fr; align-items: center; min-height: 100%; }
+.tela-boneco .parte { margin: 1.3em 0 0; padding: 0; border: 0; min-width: 0; }
+.tela-boneco .parte legend { padding: 0; margin-bottom: 0.5em; font-weight: 600; color: var(--ambar); }
+.tela-boneco .parte div { display: flex; flex-wrap: wrap; gap: 0.5em; }
+.tela-boneco label { position: relative; cursor: pointer; }
+.tela-boneco label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tela-boneco .ficha span { display: block; padding: 0.4em 0.85em; border: 1px solid var(--linha); border-radius: 3px; background: #1f1812e0; }
+.tela-boneco .ficha:hover span { border-color: var(--ambar); }
+.tela-boneco .ficha :checked + span { background: var(--ambar); border-color: var(--ambar); color: var(--ambar-escuro); font-weight: 600; }
+.tela-boneco .amostra span { display: block; width: 2.5em; height: 2.5em; border-radius: 3px; border: 2px solid #00000066; background: linear-gradient(135deg, var(--pano) 60%, var(--escuro) 60%); }
+.tela-boneco .amostra :checked + span { outline: 3px solid var(--ambar); outline-offset: 2px; }
+.tela-boneco label:has(:focus-visible) span { outline: 3px solid #ffe2b5; outline-offset: 3px; }
+.tela-boneco .nota { margin-top: 1.4em; max-width: 30em; }
+.tela-boneco .linha { margin-top: 1.4em; }
+.tela-boneco .girador { align-self: stretch; display: grid; place-items: end center; cursor: grab; touch-action: none; user-select: none; }
+.tela-boneco .girador:active { cursor: grabbing; }
+.tela-boneco .girador small { color: #e6d8c0; text-shadow: 0 1px 6px #000; }
+@media (max-width: 900px) {
+  .tela-boneco .miolo { grid-template-columns: 1fr; }
+  .tela-boneco .girador { min-height: 40vh; }
+}
+@media (prefers-reduced-motion: reduce) { .tela-entrada nav button { transition: none; } }
 
 /* Base */
 .tela-base .miolo {
   display: grid;
-  grid-template: 'topo topo' auto 'armas grupo' auto 'melhorias missao' auto 'extras partir' auto / 1.7fr 1fr;
+  grid-template: 'topo topo' auto 'armas grupo' auto 'melhorias grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
   gap: clamp(20px, 3.2vh, 40px) clamp(32px, 4vw, 80px);
 }
 .tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }

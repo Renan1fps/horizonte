@@ -1,11 +1,10 @@
 // O corpo de cada pessoa: quatro trajes, cinco capacetes e cinco detalhes, na cor de pano escolhida.
 // A cor viva da vaga na sala fica sempre nos mesmos lugares: ombros, mochila, crista do capacete e símbolo.
-import { CircleGeometry } from 'three';
-import { PANOS, validarAparencia } from '../aparencia.js';
+import { CircleGeometry, CylinderGeometry } from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { PANOS, aparenciaPossivel } from '../aparencia.js';
 import { PECAS_DA_ARMA } from './arma.js';
-import {
-  COURO as DE_COURO, PANO as DE_PANO, anel, caixa, cilindro, esfera, haste, juntar, peca, reta,
-} from './pecas.js';
+import { COURO as DE_COURO, PANO as DE_PANO, formas, haste, juntar, peca, reta } from './pecas.js';
 
 /** Uma cor e uma forma por jogador. As cores são as de base.css. */
 export const CORES = ['#f2a33a', '#7cc4d8', '#a9cf7a', '#e79ab0'];
@@ -34,18 +33,37 @@ const simbolo = (cor, raio) => {
   return g;
 };
 
+/** Manga ou calça: um tubo de pano que faz dobras, mais fundas perto da junta de baixo. Pende da origem, em -Y. */
+function fazerTubo(alto, raio, raioNoFim, sorte, leve) {
+  const g = new CylinderGeometry(1, 1, 1, leve ? 7 : 14, leve ? 5 : 14, true);
+  g.deleteAttribute('uv');
+  g.deleteAttribute('normal');
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = 0.5 - p.getY(i);
+    const a = Math.atan2(p.getX(i), p.getZ(i));
+    const junto = 0.35 + 0.65 * t * t;
+    const onda = Math.sin(t * 24 + 1.7 * Math.sin(a + sorte) + sorte * 3) + 0.6 * Math.sin(t * 11 - 1.3 * Math.sin(a * 2 - sorte));
+    const r = (raio + (raioNoFim - raio) * t) * (1 + 0.085 * junto * onda);
+    p.setXYZ(i, Math.sin(a) * r, -t * alto, Math.cos(a) * r);
+  }
+  const soldado = mergeVertices(g, 1e-5);
+  soldado.computeVertexNormals();
+  return soldado;
+}
+
 const TRAJES = [
-  function remendado({ por, couro }) {
+  function remendado({ por, couro, anel, caixa }) {
     couro(TRONCO, caixa(0.36, 0.2, 0.08, 0.03), COURO, [0, 0.4, -0.18]);
     for (const s of [-1, 1]) {
       couro(TRONCO, caixa(0.13, 0.13, 0.1, 0.03), COURO, [s * 0.2, 0.1, -0.17]);
       couro(TRONCO, caixa(0.055, 0.5, 0.03, 0.01), COURO, [s * 0.15, 0.36, -0.175], { gira: [0, 0, s * 0.12] });
     }
-    for (const coxa of [COXA_E, COXA_D]) couro(coxa, caixa(0.05, 0.16, 0.14, 0.02), COURO, [0, -0.2, 0.09]);
+    for (const coxa of [COXA_E, COXA_D]) couro(coxa, caixa(0.11, 0.13, 0.05, 0.018), COURO, [coxa === COXA_E ? 0.1 : -0.1, -0.17, 0.02], { gira: [0, Math.PI / 2, 0] });
     por(TRONCO, anel(0.17, 0.055, 18), METAL, [0, 0.6, 0], { gira: deitado });
   },
 
-  function blindado({ por, tinta }) {
+  function blindado({ por, tinta, caixa, cilindro }) {
     // Peito em duas chapas, com um vão entre elas, e a barriga em três gomos.
     for (const s of [-1, 1]) {
       por(TRONCO, caixa(0.215, 0.27, 0.1, 0.035), CHAPA, [s * 0.112, 0.43, -0.165], { gira: [0.08, s * -0.16, 0] });
@@ -54,20 +72,21 @@ const TRAJES = [
     }
     for (let i = 0; i < 3; i++) por(TRONCO, caixa(0.34 - i * 0.02, 0.055, 0.06, 0.02), METAL, [0, 0.265 - i * 0.062, -0.175]);
     por(TRONCO, cilindro(0.17, 0.23, 0.1, 18), CHAPA, [0, 0.61, 0]);
-    for (const [braco, ante, s] of [[BRACO_E, ANTE_E, -1], [BRACO_D, ANTE_D, 1]]) {
-      por(braco, caixa(0.19, 0.2, 0.23, 0.06), CHAPA, [s * 0.05, -0.02, 0], { gira: [0, 0, s * 0.3] });
-      por(braco, caixa(0.2, 0.045, 0.24, 0.018), tinta, [s * 0.065, 0.045, 0], { gira: [0, 0, s * 0.3] });
-      por(braco, caixa(0.17, 0.07, 0.2, 0.03), METAL, [s * 0.04, -0.15, 0], { gira: [0, 0, s * 0.2] });
-      por(ante, caixa(0.06, 0.2, 0.13, 0.025), CHAPA, [s * 0.065, -0.12, 0]);
+    for (const [braco, ante, s] of [[BRACO_E, ANTE_E, 1], [BRACO_D, ANTE_D, -1]]) {
+      por(braco, caixa(0.07, 0.2, 0.24, 0.03), CHAPA, [s * 0.1, -0.02, 0], { gira: [0, 0, s * 0.18] });
+      por(braco, caixa(0.17, 0.06, 0.22, 0.026), CHAPA, [s * 0.02, 0.085, 0], { gira: [0, 0, -s * 0.35] });
+      por(braco, caixa(0.076, 0.05, 0.246, 0.02), tinta, [s * 0.105, 0.0, 0], { gira: [0, 0, s * 0.18] });
+      por(braco, caixa(0.05, 0.09, 0.19, 0.02), METAL, [s * 0.095, -0.15, 0], { gira: [0, 0, s * 0.05] });
+      por(ante, caixa(0.05, 0.19, 0.13, 0.022), CHAPA, [s * 0.065, -0.11, 0]);
     }
-    for (const [coxa, canela, s] of [[COXA_E, CANELA_E, -1], [COXA_D, CANELA_D, 1]]) {
+    for (const [coxa, canela, s] of [[COXA_E, CANELA_E, 1], [COXA_D, CANELA_D, -1]]) {
       por(coxa, caixa(0.17, 0.25, 0.06, 0.028), CHAPA, [s * 0.02, -0.19, 0.095]);
-      por(canela, caixa(0.14, 0.12, 0.06, 0.028), METAL, [0, 0.0, 0.085]);
-      por(canela, caixa(0.13, 0.25, 0.05, 0.022), CHAPA, [0, -0.2, 0.09]);
+      por(canela, caixa(0.15, 0.13, 0.06, 0.028), METAL, [0, 0.01, 0.11]);
+      por(canela, caixa(0.13, 0.17, 0.05, 0.022), CHAPA, [0, -0.17, 0.095]);
     }
   },
 
-  function andarilho({ por, pano, couro, tinta, claro, escuro }) {
+  function andarilho({ por, pano, couro, tinta, claro, escuro, anel, caixa, cilindro }) {
     // Capa curta de ombro a ombro, aberta embaixo, e o saiote que balança com o quadril.
     pano(TRONCO, cilindro(0.2, 0.43, 0.42, 22), claro, [0, 0.42, 0.01], { escala: [1, 1, 0.8] });
     pano(TRONCO, cilindro(0.435, 0.445, 0.035, 22), tinta, [0, 0.2, 0.01], { escala: [1, 1, 0.8] });
@@ -85,7 +104,7 @@ const TRAJES = [
     for (const canela of [CANELA_E, CANELA_D]) for (let i = 0; i < 5; i++) pano(canela, anel(0.09, 0.012, 14), CORDA, [0, -0.1 - i * 0.045, 0], { gira: [Math.PI / 2 + 0.12, 0, 0] });
   },
 
-  function mergulhador({ por, couro }) {
+  function mergulhador({ por, couro, anel, caixa, cilindro, esfera }) {
     // Gola de latão, mangueiras do tanque ao peito, e borracha em gomos nas juntas.
     por(TRONCO, cilindro(0.2, 0.3, 0.13, 22), LATAO, [0, 0.58, 0], { escala: [1, 1, 0.85] });
     for (let i = 0; i < 6; i++) {
@@ -110,7 +129,7 @@ const TRAJES = [
 ];
 
 const CAPACETES = [
-  function redondo({ por, pano, couro, tinta, claro }) {
+  function redondo({ por, pano, couro, tinta, claro, anel, caixa, cilindro, esfera }) {
     pano(CABECA, esfera(0.2, 20), claro, [0, 0.17, 0.01], { escala: [1, 1.04, 1.08] });
     por(CABECA, esfera(0.165, 18), VISOR, [0, 0.17, -0.075], { escala: [1, 0.72, 0.95] });
     por(CABECA, anel(0.15, 0.022, 22), METAL, [0, 0.17, -0.135], { escala: [1.05, 0.8, 1] });
@@ -120,7 +139,7 @@ const CAPACETES = [
     couro(CABECA, cilindro(0.045, 0.055, 0.1, 10), COURO, [0, 0.03, -0.2], { gira: [1.2, 0, 0] });
   },
 
-  function escafandro({ por, tinta }) {
+  function escafandro({ por, tinta, anel, caixa, cilindro, esfera }) {
     por(CABECA, esfera(0.215, 24), LATAO, [0, 0.18, 0], { escala: [1, 1.03, 1] });
     por(CABECA, anel(0.185, 0.03, 24), LATAO, [0, 0.0, 0], { gira: deitado });
     // Vigias: a da frente, com grade, e uma de cada lado.
@@ -138,7 +157,7 @@ const CAPACETES = [
     por(CABECA, cilindro(0.03, 0.04, 0.08, 10), METAL, [0.13, 0.36, 0.06], { gira: [0.2, 0, -0.6] });
   },
 
-  function soldador({ por, pano, couro, tinta, escuro }) {
+  function soldador({ por, pano, couro, tinta, escuro, caixa, cilindro, esfera }) {
     pano(CABECA, esfera(0.19, 20), escuro, [0, 0.17, 0.02], { escala: [1, 1.06, 1.06] });
     // A máscara: três chapas dobradas e uma fresta acesa.
     por(CABECA, caixa(0.22, 0.33, 0.05, 0.02), CHAPA, [0, 0.15, -0.19], { gira: [0.06, 0, 0] });
@@ -153,7 +172,7 @@ const CAPACETES = [
     por(CABECA, caixa(0.1, 0.05, 0.34, 0.02), tinta, [0, 0.375, 0.02]);
   },
 
-  function filtro({ por, pano, couro, tinta, claro, escuro }) {
+  function filtro({ por, pano, couro, tinta, claro, escuro, anel, caixa, cilindro, esfera }) {
     // Capuz de pano sobre a máscara de borracha: dois olhos redondos e o filtro no queixo.
     pano(CABECA, esfera(0.205, 20), claro, [0, 0.18, 0.035], { escala: [1, 1.05, 1.05] });
     pano(CABECA, anel(0.165, 0.035, 22), escuro, [0, 0.175, -0.09], { escala: [1, 1.15, 1] });
@@ -168,7 +187,7 @@ const CAPACETES = [
     por(CABECA, caixa(0.09, 0.05, 0.32, 0.02), tinta, [0, 0.385, 0.05]);
   },
 
-  function panoramico({ por, tinta, claro }) {
+  function panoramico({ por, tinta, claro, anel, caixa, cilindro, esfera }) {
     por(CABECA, esfera(0.215, 24), claro, [0, 0.18, 0.03], { escala: [1, 1.02, 1] });
     por(CABECA, esfera(0.21, 26), '#4a3110', [0, 0.18, -0.03], { escala: [0.97, 0.86, 0.98] });
     por(CABECA, anel(0.2, 0.018, 28), METAL, [0, 0.18, -0.035], { escala: [1.03, 0.98, 1], gira: [0.1, 0, 0] });
@@ -181,12 +200,12 @@ const CAPACETES = [
 ];
 
 const DETALHES = [
-  function antena({ por, tinta }) {
+  function antena({ por, tinta, cilindro, esfera }) {
     por(TRONCO, cilindro(0.008, 0.012, 0.5, 5), METAL, [-0.2, 0.98, 0.32]);
     por(TRONCO, esfera(0.028, 8), tinta, [-0.2, 1.24, 0.32], { luz: 3 });
   },
 
-  function cachecol({ pano }) {
+  function cachecol({ pano, anel, caixa }) {
     pano(TRONCO, anel(0.2, 0.06, 20), LA, [0, 0.625, -0.01], { gira: [Math.PI / 2 + 0.12, 0, 0] });
     pano(TRONCO, anel(0.19, 0.05, 20), LA, [0, 0.675, 0], { gira: [Math.PI / 2 - 0.1, 0.12, 0] });
     pano(TRONCO, caixa(0.11, 0.1, 0.09, 0.03), LA, [-0.11, 0.59, -0.235], { gira: [0.2, 0, 0.3] });
@@ -195,7 +214,7 @@ const DETALHES = [
     for (let i = 0; i < 4; i++) pano(TRONCO, reta(0.012, 0.05, 0.02), LA, [-0.2 + i * 0.027, 0.2, -0.273], { gira: [0.1, 0, -0.1] });
   },
 
-  function flamula({ por, pano, tinta }) {
+  function flamula({ por, pano, tinta, cilindro, esfera }) {
     por(TRONCO, cilindro(0.01, 0.014, 0.95, 6), METAL, [-0.2, 1.12, 0.32], { gira: [0.06, 0, 0.05] });
     por(TRONCO, esfera(0.02, 8), LATAO, [-0.225, 1.6, 0.35]);
     // Três panos em curva: parece vento mesmo parada.
@@ -204,14 +223,14 @@ const DETALHES = [
     }
   },
 
-  function corda({ por, pano }) {
+  function corda({ por, pano, anel, caixa }) {
     for (let i = 0; i < 4; i++) pano(TRONCO, anel(0.13 - (i % 2) * 0.012, 0.018, 20), CORDA, [0.33 + i * 0.016 - 0.02, 0.2 + (i % 2) * 0.01, 0.22], { gira: [0.05 * i, Math.PI / 2 + 0.08 * (i - 1.5), 0] });
     pano(TRONCO, caixa(0.09, 0.05, 0.05, 0.015), CORDA, [0.335, 0.32, 0.22]);
     por(TRONCO, haste([0.35, 0.09, 0.22], [0.35, -0.1, 0.24], 0.012, 0.012, 8), METAL, [0, 0, 0]);
     for (const s of [-1, 1]) por(TRONCO, haste([0.35, -0.1, 0.24], [0.35, -0.04, 0.24 + s * 0.075], 0.011, 0.004, 8), METAL, [0, 0, 0]);
   },
 
-  function lanterna({ por }) {
+  function lanterna({ por, anel, caixa, cilindro }) {
     por(TRONCO, caixa(0.06, 0.07, 0.06, 0.015), METAL, [-0.2, 0.55, -0.17]);
     por(TRONCO, cilindro(0.045, 0.035, 0.11, 14), METAL, [-0.2, 0.575, -0.22], { gira: [-Math.PI / 2, 0, 0] });
     por(TRONCO, cilindro(0.037, 0.037, 0.02, 14), '#fff0d0', [-0.2, 0.575, -0.272], { gira: deitado, luz: 4 });
@@ -219,21 +238,31 @@ const DETALHES = [
   },
 ];
 
-/** @param {number} cor  a vaga na sala, de 0 a 3 @param {string} arma @param {import('../aparencia.js').Aparencia} [aparencia] */
-export function geometriaDoTraje(cor, arma, aparencia) {
-  const { corpo, capacete, cor: doPano, detalhe } = validarAparencia(aparencia);
+const MIUDO = 0.045; // m: peça da arma menor que isto não aparece de longe
+
+/**
+ * @param {number} cor  a vaga na sala, de 0 a 3 @param {string} arma @param {import('../aparencia.js').Aparencia} [aparencia]
+ * @param {number} [parte]  de 0 a 1: quantos lados cada peça mantém
+ */
+export function geometriaDoTraje(cor, arma, aparencia, parte = 1) {
+  const { anel, caixa, cilindro, esfera } = formas(parte);
+  const leve = parte < 1;
+  const tubo = (alto, raio, raioNoFim, sorte) => fazerTubo(alto, raio, raioNoFim, sorte, leve);
+  const { corpo, capacete, cor: doPano, detalhe } = aparenciaPossivel(aparencia);
   const tinta = CORES[cor];
   const [claro, escuro] = PANOS[doPano];
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
   const pano = (osso, g, c, em, resto) => por(osso, g, c, em, { tipo: DE_PANO, ...resto });
   const couro = (osso, g, c, em, resto) => por(osso, g, c, em, { tipo: DE_COURO, ...resto });
-  const feito = { por, pano, couro, tinta, claro, escuro };
+  const feito = { por, pano, couro, tinta, claro, escuro, anel, caixa, cilindro, esfera };
 
   // Tronco: origem no quadril, frente em -Z.
-  pano(TRONCO, caixa(0.42, 0.3, 0.3, 0.1), escuro, [0, 0.04, 0]);
-  pano(TRONCO, caixa(0.5, 0.44, 0.34, 0.13), claro, [0, 0.36, 0]);
-  couro(TRONCO, caixa(0.52, 0.07, 0.36, 0.03), COURO, [0, 0.13, 0]);
+  pano(TRONCO, caixa(0.37, 0.24, 0.27, 0.07), escuro, [0, 0.03, 0]);
+  pano(TRONCO, tubo(0.27, 0.225, 0.2, 2.1), claro, [0, 0.38, 0], { escala: [1, 1, 0.78] });
+  pano(TRONCO, caixa(0.46, 0.3, 0.32, 0.09), claro, [0, 0.43, 0]);
+  couro(TRONCO, caixa(0.43, 0.06, 0.34, 0.025), COURO, [0, 0.13, 0]);
+  por(TRONCO, caixa(0.07, 0.05, 0.02, 0.008), LATAO, [0, 0.13, -0.175]);
   por(TRONCO, simbolo(cor, 0.065), tinta, [0, 0.42, [-0.226, -0.24, -0.345, -0.236][corpo]], { gira: [corpo === 2 ? 0.55 : 0, Math.PI, 0] });
   // Mochila: a cor da pessoa ocupa a parte de trás, que é a que mais se vê.
   couro(TRONCO, caixa(0.44, 0.56, 0.2, 0.07), COURO, [0, 0.36, 0.27]);
@@ -248,27 +277,45 @@ export function geometriaDoTraje(cor, arma, aparencia) {
   por(TRONCO, cilindro(0.045, 0.045, 0.1, 10), '#ffab4a', [0.25, 0.08, 0.36], { luz: 2.5 });
   por(TRONCO, cilindro(0.055, 0.055, 0.03, 10), METAL, [0.25, 0.145, 0.36]);
 
-  // Membros: origem na junta de cima, descendo em -Y.
-  for (const [braco, ante, s] of [[BRACO_E, ANTE_E, -1], [BRACO_D, ANTE_D, 1]]) {
-    pano(braco, esfera(0.115, 12), tinta, [s * 0.01, 0, 0], { escala: [1, 0.85, 1] });
-    pano(braco, cilindro(0.085, 0.075, BRACO, 10), claro, [0, -BRACO / 2, 0]);
-    couro(ante, esfera(0.075, 10), COURO, [0, 0, 0]);
-    pano(ante, cilindro(0.075, 0.06, 0.24, 10), escuro, [0, -0.13, 0]);
-    por(ante, cilindro(0.082, 0.082, 0.05, 10), METAL, [0, -0.2, 0]);
-    couro(ante, caixa(0.09, 0.13, 0.09, 0.035), COURO, [0, -0.3, 0]);
+  // Membros: origem na junta de cima, descendo em -Y, com a frente em +Z; por isso o lado de fora do esquerdo é +X.
+  for (const [braco, ante, s] of [[BRACO_E, ANTE_E, 1], [BRACO_D, ANTE_D, -1]]) {
+    pano(braco, esfera(0.092, 14), claro, [-s * 0.015, -0.005, 0]);
+    pano(braco, tubo(BRACO, 0.088, 0.072, s), claro, [0, 0, 0]);
+    // A cor da vaga: uma ombreira acolchoada, com a costura no meio.
+    pano(braco, caixa(0.15, 0.075, 0.19, 0.034), tinta, [s * 0.012, 0.062, 0], { gira: [0, 0, -s * 0.35] });
+    pano(braco, caixa(0.075, 0.13, 0.17, 0.03), tinta, [s * 0.075, -0.012, 0], { gira: [0, 0, s * 0.12] });
+    pano(ante, esfera(0.071, 12), escuro, [0, 0, 0]);
+    pano(ante, tubo(0.24, 0.074, 0.06, s + 4), escuro, [0, -0.01, 0]);
+    couro(ante, caixa(0.1, 0.11, 0.05, 0.022), COURO, [0, 0, -0.055]);
+    por(ante, cilindro(0.07, 0.07, 0.035, 14), METAL, [0, -0.215, 0]);
+    couro(ante, caixa(0.05, 0.1, 0.085, 0.022), COURO, [0, -0.275, 0]);
+    for (let i = 0; i < 4; i++) couro(ante, caixa(0.032, 0.075, 0.019, 0.009), COURO, [-s * 0.008, -0.345, -0.032 + i * 0.021], { gira: [0, 0, -s * 0.35] });
+    couro(ante, caixa(0.026, 0.07, 0.024, 0.01), COURO, [-s * 0.02, -0.285, 0.055], { gira: [-0.5, 0, 0] });
   }
   for (const [coxa, canela] of [[COXA_E, CANELA_E], [COXA_D, CANELA_D]]) {
-    pano(coxa, cilindro(0.115, 0.095, COXA, 10), claro, [0, -COXA / 2, 0]);
-    couro(canela, esfera(0.09, 10), COURO, [0, 0, 0.02]);
-    pano(canela, cilindro(0.09, 0.085, CANELA - 0.06, 10), escuro, [0, -0.2, 0]);
-    couro(canela, caixa(0.15, 0.14, 0.19, 0.05), BOTA, [0, -CANELA + 0.04, 0]);
-    couro(canela, caixa(0.14, 0.09, 0.16, 0.04), BOTA, [0, -CANELA + 0.02, 0.12]);
-    pano(canela, reta(0.155, 0.02, 0.2), tinta, [0, -CANELA + 0.12, 0]);
+    const sorte = coxa * 1.3;
+    pano(coxa, tubo(COXA, 0.118, 0.092, sorte), claro, [0, 0, 0]);
+    pano(canela, esfera(0.09, 12), claro, [0, 0, 0]);
+    pano(canela, tubo(0.27, 0.093, 0.088, sorte + 2), escuro, [0, 0, 0]);
+    // Joelheira de duas camadas, com a tira por trás
+    couro(canela, caixa(0.135, 0.15, 0.05, 0.022), COURO, [0, 0.0, 0.08]);
+    couro(canela, caixa(0.1, 0.07, 0.035, 0.014), COURO, [0, 0.01, 0.103]);
+    couro(canela, cilindro(0.097, 0.097, 0.022, 14), COURO, [0, -0.045, 0]);
+    // Bota de cano, com biqueira e sola
+    couro(canela, cilindro(0.092, 0.078, 0.17, 14), BOTA, [0, -0.32, 0]);
+    couro(canela, caixa(0.13, 0.11, 0.27, 0.045), BOTA, [0, -CANELA + 0.02, 0.05]);
+    couro(canela, caixa(0.145, 0.035, 0.3, 0.012), BORRACHA, [0, -CANELA - 0.045, 0.05]);
+    for (const y of [-0.3, -0.35]) couro(canela, cilindro(0.093, 0.09, 0.016, 14), COURO, [0, y, 0]);
+    pano(canela, cilindro(0.099, 0.099, 0.032, 14), tinta, [0, -0.245, 0]);
   }
   TRAJES[corpo](feito);
   CAPACETES[capacete](feito); // origem no pescoço
   DETALHES[detalhe](feito);
   // O osso da arma tem a frente em +Z; o cano nasce virado para -Z. Um pouco maior, para se ler de longe.
-  for (const g of PECAS_DA_ARMA[arma](ARMA)) p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
+  for (const g of PECAS_DA_ARMA[arma](ARMA)) {
+    g.computeBoundingSphere();
+    if (leve && g.boundingSphere.radius < MIUDO) g.dispose();
+    else p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
+  }
   return juntar(p, { articulada: true });
 }

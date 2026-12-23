@@ -2,6 +2,7 @@
 import { CONFIG } from '../shared/config.js';
 import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
 import { ARMA_PADRAO, validarArma, comprarMelhoria, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
+import { PANOS, PARTES, lerAparencia, sortearAparencia } from './aparencia.js';
 import './base.css';
 
 /** @typedef {import('../shared/contratos.js').Perfil} Perfil */
@@ -10,6 +11,10 @@ import './base.css';
 const CHAVE_DO_PERFIL = 'horizonte.perfil';
 const CHAVE_DA_ARMA = 'horizonte.arma';
 const { perfil: REGRAS } = CONFIG;
+
+// As mesmas chaves e limites de jogador.js, que as lê no começo de cada descida.
+const SENSIBILIDADE = { chave: 'horizonte.sensibilidade', padrao: 1, min: 0.2, max: 4 };
+const CHAVE_DO_BALANCO = 'horizonte.balanco';
 
 const TECLAS = [
   ['W A S D', 'andar'],
@@ -83,6 +88,22 @@ function relogio(seg) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+function lerNumero(chave, padrao) {
+  try {
+    const n = Number.parseFloat(localStorage.getItem(chave));
+    return Number.isFinite(n) ? n : padrao;
+  } catch {
+    return padrao;
+  }
+}
+function guardar(chave, valor) {
+  try {
+    localStorage.setItem(chave, String(valor));
+  } catch {
+    // Sem armazenamento, a descida usa o padrão.
+  }
+}
+
 let armaNaMemoria = ARMA_PADRAO;
 function lerArma() {
   try {
@@ -125,7 +146,8 @@ export function salvarPerfil(perfil) {
 
 /**
  * Dados de cada tela em `mostrar(tela, dados)`:
- * - `entrada`: `{ nome?, codigo?, erro? }`. Com `codigo`, entrar nessa sala vira a ação principal
+ * - `entrada`: `{ nome?, codigo?, erro? }`, o menu. Com `codigo` ou `erro`, abre direto em Jogar, e entrar nessa
+ *   sala vira a ação principal
  * - `base`: `{ meuId, jogadores, codigo }`, com os jogadores da mensagem `sala` e o código do
  *   convite. Relê o perfil a cada vez.
  *   Com o resumo aberto, espera a pessoa clicar em "Voltar à base".
@@ -141,8 +163,18 @@ export function salvarPerfil(perfil) {
  * @param {() => void} opcoes.aoSair  sair da sala, só na base
  * @param {{nivel:string, desfoque:boolean}} opcoes.graficos  a escolha de agora, de graficos.js
  * @param {(graficos: {nivel:string, desfoque:boolean}) => void} opcoes.aoGraficos  mudou a escolha
+ * @param {(v?: number) => number} opcoes.volume  de som.js: lê e, com um valor de 0 a 1, muda
+ * @param {(vista: 'titulo'|'boneco'|null) => void} opcoes.aoFundo  o que aparece atrás da tela, de menu.js
+ * @param {(rad: number) => void} opcoes.aoGirar  a pessoa girou o boneco
+ * @param {(aparencia: import('./aparencia.js').Aparencia) => void} opcoes.aoAparencia  quem recebe guarda e avisa a sala
  */
-export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos, aoGraficos }) {
+export function criarBase({
+  raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos, aoGraficos, volume, aoFundo, aoGirar, aoAparencia,
+}) {
+  let fundo = null;
+  let aba = 'inicio'; // do menu: inicio, jogar, boneco, opcoes ou teclas
+  let dadosDaEntrada = {};
+  let vestindoNaBase = false;
   let telaAtual = null;
   let dadosDaBase = { meuId: null, jogadores: [], codigo: '' };
   let conviteCopiado = false;
@@ -174,19 +206,120 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
       el('small', {}, 'Se o jogo engasgar, desça um nível.'));
   }
 
+  function mostrarFundo(vista) {
+    if (vista === fundo) return;
+    fundo = vista;
+    aoFundo(vista);
+  }
+
   /** Troca o conteúdo sem perder o foco de quem usa só o teclado. */
-  function desenhar(tela, conteudo) {
+  function desenhar(tela, conteudo, vista = null) {
     const focado = raiz.contains(document.activeElement) ? document.activeElement.id : '';
     const mudou = telaAtual !== tela;
     telaAtual = tela;
-    raiz.replaceChildren(el('main', { class: `tela tela-${tela}` }, conteudo));
+    raiz.replaceChildren(el('main', { class: `tela tela-${tela}${vista ? ' sobre-a-cena' : ''}` }, conteudo));
+    mostrarFundo(vista);
     const alvo = mudou
       ? raiz.querySelector('[data-foco]')
       : focado && raiz.querySelector(`#${CSS.escape(focado)}`);
     alvo?.focus({ preventScroll: true });
   }
 
-  function desenharEntrada({ nome = '', codigo = '', erro = '' }) {
+  function irPara(nova) {
+    aba = nova;
+    desenharMenu();
+  }
+
+  const ITENS = [['jogar', 'Jogar'], ['boneco', 'Personalizar'], ['opcoes', 'Opções'], ['teclas', 'Como jogar']];
+  function desenharMenu() {
+    if (aba === 'boneco') {
+      desenharBoneco('Voltar', () => irPara('inicio'));
+      return;
+    }
+    const paineis = { jogar: painelJogar, opcoes: painelDeOpcoes, teclas: painelDeTeclas };
+    desenhar(`entrada ${aba}`, el('div', { class: 'miolo' },
+      el('h1', {}, 'Horizonte'),
+      aba === 'inicio'
+        ? el('div', { class: 'capa' },
+          el('p', { class: 'chamada' }, 'Desçam o vale, tragam o que vale algo e decolem antes da Maré.'),
+          el('nav', { 'aria-label': 'Menu' }, ...ITENS.map(([nome, titulo], n) =>
+            el('button', { id: `b-${nome}`, 'data-foco': n === 0, onclick: () => irPara(nome) }, titulo))))
+        : el('div', { class: 'painel', onkeydown: (e) => { if (e.key === 'Escape') irPara('inicio'); } },
+          paineis[aba](dadosDaEntrada),
+          el('button', { id: 'b-voltar', class: 'discreto', onclick: () => irPara('inicio') }, 'Voltar ao menu'))),
+    'titulo');
+  }
+
+  /** O boneco fica à direita, na cena; aqui, só as escolhas. */
+  function desenharBoneco(sair, aoSairDaqui) {
+    const veste = lerAparencia();
+    const mudar = (nova) => {
+      aoAparencia(nova);
+      desenharBoneco(sair, aoSairDaqui);
+    };
+    const opcao = (parte, titulo, n) => el('label', { class: parte === 'cor' ? 'amostra' : 'ficha', title: titulo },
+      el('input', {
+        id: `b-${parte}-${n}`, type: 'radio', name: `b-${parte}`, checked: veste[parte] === n,
+        onchange: () => mudar({ ...lerAparencia(), [parte]: n }),
+      }),
+      parte === 'cor'
+        ? el('span', { style: `--pano:${PANOS[n][0]};--escuro:${PANOS[n][1]}`, role: 'img', 'aria-label': titulo })
+        : el('span', {}, titulo));
+    const girador = el('div', { class: 'girador', 'aria-hidden': 'true' }, el('small', {}, 'Arraste para girar'));
+    girador.addEventListener('pointerdown', (e) => girador.setPointerCapture(e.pointerId));
+    girador.addEventListener('pointermove', (e) => {
+      if (girador.hasPointerCapture(e.pointerId)) aoGirar(e.movementX * 0.011);
+    });
+    desenhar('boneco', el('div', { class: 'miolo', onkeydown: (e) => { if (e.key === 'Escape') aoSairDaqui(); } },
+      el('section', { class: 'painel', 'aria-labelledby': 'b-titulo' },
+        el('h1', { id: 'b-titulo' }, 'Personalizar'),
+        ...PARTES.map(({ nome, titulo, opcoes }) => el('fieldset', { class: 'parte' },
+          el('legend', {}, titulo, nome === 'cor' ? el('small', {}, ` ${opcoes[veste.cor]}`) : null),
+          el('div', {}, ...opcoes.map((o, n) => opcao(nome, o, n))))),
+        el('p', { class: 'nota' }, 'Os ombros, a mochila e o símbolo ficam na cor da sua vaga na sala. É por ela que os amigos acham você.'),
+        el('div', { class: 'linha' },
+          el('button', { id: 'b-feito', class: 'principal', 'data-foco': true, onclick: aoSairDaqui }, sair),
+          el('button', { id: 'b-sortear', onclick: () => mudar(sortearAparencia()) }, 'Sortear'))),
+      girador), 'boneco');
+  }
+
+  function painelDeOpcoes() {
+    const controle = (id, titulo, { min, max, passo, valor, mostrar, aoMudar }) => {
+      const quanto = el('output', { for: id }, mostrar(valor));
+      return el('div', { class: 'controle' }, el('label', { for: id }, titulo),
+        el('input', {
+          id, type: 'range', min, max, step: passo, value: valor,
+          oninput(e) {
+            aoMudar(Number(e.target.value));
+            quanto.textContent = mostrar(Number(e.target.value));
+          },
+        }), quanto);
+    };
+    return el('section', { 'aria-labelledby': 'b-titulo' },
+      el('h2', { id: 'b-titulo' }, 'Opções'),
+      escolhaDeGraficos(),
+      controle('b-volume', 'Volume', {
+        min: 0, max: 1, passo: 0.05, valor: volume(), mostrar: (v) => `${Math.round(v * 100)}%`, aoMudar: volume,
+      }),
+      controle('b-sensibilidade', 'Sensibilidade do mouse', {
+        min: SENSIBILIDADE.min, max: SENSIBILIDADE.max, passo: 0.1, valor: lerNumero(SENSIBILIDADE.chave, SENSIBILIDADE.padrao),
+        mostrar: (v) => v.toFixed(1).replace('.', ','), aoMudar: (v) => guardar(SENSIBILIDADE.chave, v.toFixed(2)),
+      }),
+      el('label', { class: 'marca' },
+        el('input', {
+          id: 'b-balanco', type: 'checkbox', checked: lerNumero(CHAVE_DO_BALANCO, 1) !== 0,
+          onchange: (e) => guardar(CHAVE_DO_BALANCO, e.target.checked ? 1 : 0),
+        }), el('span', {}, 'Tremor e balanço da câmera', el('small', {}, 'Desligue se o movimento enjoar. No jogo, é a tecla B.'))));
+  }
+
+  const painelDeTeclas = () => el('section', { 'aria-labelledby': 'b-titulo' },
+    el('h2', { id: 'b-titulo' }, 'Como jogar'),
+    el('p', {}, 'Quanto mais fundo no vale, mais devagar o tempo passa para você, e mais ar gasta quem ficou em cima. A máquina caça pelo som.'),
+    el('dl', { class: 'teclas' }, ...TECLAS.flatMap(([tecla, acao]) => [
+      el('dt', {}, el('kbd', {}, tecla)), el('dd', {}, acao),
+    ])));
+
+  function painelJogar({ nome = '', codigo = '', erro = '' }) {
     const convidado = codigo !== '';
     const campo = el('input', {
       id: 'b-nome', maxlength: 16, autocomplete: 'off', spellcheck: 'false', value: nome,
@@ -239,18 +372,8 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
       el('div', { class: 'opcoes' }, ...(convidado ? [entrarNaSala, criarSala] : [criarSala, entrarNaSala])),
       aviso);
 
-    desenhar('entrada', el('div', { class: 'miolo' },
-      el('section', {},
-        el('h1', {}, 'Horizonte'),
-        el('p', { class: 'chamada' }, 'Desçam o vale, tragam o que vale algo e decolem antes da Maré. Quanto mais fundo, mais devagar o tempo passa para você, e mais ar gasta quem ficou em cima.'),
-        formulario,
-        el('p', { class: 'aviso' }, 'Use fone: a máquina caça pelo som, e é pelo som que vocês a percebem. O jogo não tem voz, então abram uma chamada antes de descer.'),
-        escolhaDeGraficos()),
-      el('section', { 'aria-labelledby': 'b-teclas' },
-        el('h2', { id: 'b-teclas' }, 'Teclas'),
-        el('dl', { class: 'teclas' }, ...TECLAS.flatMap(([tecla, acao]) => [
-          el('dt', {}, el('kbd', {}, tecla)), el('dd', {}, acao),
-        ])))));
+    return el('section', {}, formulario,
+      el('p', { class: 'aviso' }, 'Use fone: é pelo som que vocês percebem a máquina. O jogo não tem voz, então abram uma chamada antes de descer.'));
   }
 
   function linhaDaMelhoria(perfil, { nome, titulo, efeito }) {
@@ -357,6 +480,10 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
   }
 
   function desenharBase() {
+    if (vestindoNaBase) {
+      if (telaAtual !== 'boneco') desenharBoneco('Voltar à base', () => { vestindoNaBase = false; desenharBase(); });
+      return;
+    }
     const perfil = lerPerfil();
     if (!pronto && custoExtras(extras) > perfil.pontos) extras = { municao: 0, iscas: 0 };
     const custo = custoExtras(extras);
@@ -367,6 +494,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
       el('header', {},
         el('h1', {}, 'Base'),
         el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos'),
+        el('button', { id: 'b-vestir', 'aria-disabled': String(pronto), onclick() { if (!pronto) { vestindoNaBase = true; desenharBase(); } } }, 'Personalizar'),
         escolhaDeGraficos()),
       el('p', { class: 'missao' }, el('strong', {}, 'O Núcleo'), ` é o motor de uma nave que caiu no fundo do vale antes de vocês, e ele mexe com o tempo. Vale ${CONFIG.nucleo.valor} pontos para cada um que voltar com ele na nave. Buscar é opcional: fora do suporte, ele faz a Maré chegar mais cedo.`),
       el('fieldset', { class: 'armas' },
@@ -462,16 +590,21 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
         else if (naSala) pronto = prontoNaSala = true;
         if (telaAtual !== 'resumo') desenharBase();
       } else if (tela === 'entrada') {
-        desenharEntrada(dados);
+        dadosDaEntrada = dados;
+        irPara(dados.codigo || dados.erro ? 'jogar' : 'inicio');
       } else if (tela === 'resumo') {
+        vestindoNaBase = false;
         soltarPronto();
         desenharResumo(dados);
       } else if (tela === 'mensagem') {
+        vestindoNaBase = false;
         desenharMensagem(dados);
       }
     },
     esconder() {
       telaAtual = null;
+      vestindoNaBase = false;
+      mostrarFundo(null);
       soltarPronto();
       raiz.replaceChildren();
     },

@@ -2,6 +2,7 @@
 import {
   AdditiveBlending, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, Vector3, Euler,
 } from 'three';
+import { aparenciaPossivel } from '../aparencia.js';
 import { arremessar } from '../../shared/arremesso.js';
 import { altura } from '../../shared/terreno.js';
 import { geometriaDaMaoComIsca } from './arma.js';
@@ -19,7 +20,16 @@ export function criarArremesso({ scene }) {
   const geometria = criarIsca();
   const tinta = criarTinta('isca-na-mao', { claro: 0.2, detalhe: 4, neblina: 'gl_FragColor.rgb' });
   const luva = criarTinta('luva', { metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb' });
-  const mao = new Mesh(geometriaDaMaoComIsca(RAIO_NA_MAO), luva);
+  let veste = aparenciaPossivel();
+  const mao = new Mesh(geometriaDaMaoComIsca(RAIO_NA_MAO, veste), luva);
+  /** Só no primeiro estado que diz outra coisa: na descida a roupa não muda. */
+  function vestir(aparencia) {
+    const nova = aparenciaPossivel(aparencia);
+    if (nova.corpo === veste.corpo && nova.cor === veste.cor) return;
+    veste = nova;
+    mao.geometry.dispose();
+    mao.geometry = geometriaDaMaoComIsca(RAIO_NA_MAO, veste);
+  }
   const bola = new Mesh(geometria, tinta);
   bola.scale.setScalar(RAIO_NA_MAO / RAIO_DA_ISCA);
   bola.position.y = -RAIO_NA_MAO;
@@ -98,7 +108,8 @@ export function criarArremesso({ scene }) {
       voando.push({ malha, pontos, t: 0 });
     },
     /** @param {import('../../shared/contratos.js').Visao} visao */
-    atualizar(dt, { camera, iscaNaMao = false }) {
+    atualizar(dt, { eu, camera, iscaNaMao = false }) {
+      vestir(eu?.aparencia);
       sobe = aproximar(sobe, iscaNaMao ? 1 : 0, 14, Math.min(dt, 0.1));
       naMao.visible = iscaNaMao;
       contas.visible = aro.visible = iscaNaMao;

@@ -21,7 +21,7 @@ const CHAVE = 'horizonte.aparencia';
 let naMemoria = null; // se o navegador bloquear o armazenamento, vale enquanto a página estiver aberta
 
 /** Sempre as quatro partes. O que faltar ou não existir vira a primeira opção. @returns {Aparencia} */
-export function validarAparencia(obj) {
+export function aparenciaPossivel(obj) {
   return Object.fromEntries(PARTES.map(({ nome, opcoes }) => {
     const n = obj?.[nome];
     return [nome, Number.isInteger(n) && n >= 0 && n < opcoes.length ? n : 0];
@@ -31,15 +31,15 @@ export function validarAparencia(obj) {
 /** @returns {Aparencia} */
 export function lerAparencia() {
   try {
-    return validarAparencia(naMemoria ?? JSON.parse(localStorage.getItem(CHAVE)));
+    return aparenciaPossivel(naMemoria ?? JSON.parse(localStorage.getItem(CHAVE)));
   } catch {
-    return validarAparencia(null);
+    return aparenciaPossivel(null);
   }
 }
 
 /** @param {Aparencia} nova */
 export function salvarAparencia(nova) {
-  naMemoria = validarAparencia(nova);
+  naMemoria = aparenciaPossivel(nova);
   try {
     localStorage.setItem(CHAVE, JSON.stringify(naMemoria));
   } catch {

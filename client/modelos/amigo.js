@@ -7,10 +7,10 @@ import { altura } from '../../shared/terreno.js';
 import { AR, CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
 import { quantoSolta } from '../voo.js';
 import { validarArma } from '../../shared/economia.js';
-import { validarAparencia } from '../aparencia.js';
+import { aparenciaPossivel } from '../aparencia.js';
 import { esticarCorpo } from './estica.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
-import { VER_LONGE, apontar, aproximar, criarContorno, criarCorpo, criarTinta, joelho } from './pecas.js';
+import { VER_LONGE, apontar, aproximar, criarContorno, criarCorpo, criarTinta, joelho, trocarPorDistancia } from './pecas.js';
 import {
   ANTE_D, ANTE_E, ARMA, BRACO, BRACO_D, BRACO_E, CABECA, CANELA, CANELA_D, CANELA_E, CORES, COXA, COXA_D, COXA_E, GIRO,
   LADOS, TRONCO, geometriaDoTraje,
@@ -18,6 +18,7 @@ import {
 
 const TAG_ATE = 30;
 const ACENO_SEG = 1.6;
+const DE_LONGE = 0.5; // dos lados de cada peça
 
 const POSES = {
   pe: { alto: 0.88, inclina: 0.06, passada: 0.75, ergue: 0.1, bracos: 0.45 },
@@ -89,22 +90,23 @@ export function criarAmigos({ scene, comNomes = true }) {
 
   const traje = (j) => {
     const arma = validarArma(j.arma);
-    const veste = validarAparencia(j.aparencia);
+    const veste = aparenciaPossivel(j.aparencia);
     const chave = [j.cor, arma, ...Object.values(veste)].join(' ');
-    if (!trajes.has(chave)) trajes.set(chave, geometriaDoTraje(j.cor, arma, veste));
+    if (!trajes.has(chave)) trajes.set(chave, { perto: geometriaDoTraje(j.cor, arma, veste), longe: geometriaDoTraje(j.cor, arma, veste, DE_LONGE) });
     return trajes.get(chave);
   };
 
   function criar(j) {
     const uCorpo = { value: new Vector4() }; // cada um estica a partir dos próprios pés
-    const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.3, claro: 0.35, neblina: VER_LONGE, uniforms: { uCorpo } });
-    const corpo = criarCorpo(traje(j), tinta, 11, 1.9);
+    const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.4, ferrugem: 0.5, claro: 0.3, detalhe: 2.6, relevo: 0.0012, neblina: VER_LONGE, uniforms: { uCorpo } });
+    const formas = traje(j);
+    const corpo = criarCorpo(formas.perto, tinta, 11, 1.9);
     const contorno = criarContorno(corpo);
     const tag = comNomes ? etiqueta() : null;
     scene.add(corpo.malha, contorno.malha);
     if (tag) scene.add(tag.sprite);
     return {
-      corpo, contorno, tag, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, coice: 0, ...POSES.pe,
+      corpo, contorno, tag, formas, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, coice: 0, ...POSES.pe,
     };
   }
 
@@ -252,6 +254,8 @@ export function criarAmigos({ scene, comNomes = true }) {
         vistos.add(j.id);
         if (!amigos.has(j.id)) amigos.set(j.id, criar(j));
         const a = amigos.get(j.id);
+        trocarPorDistancia(a.corpo.malha, a.formas, j, camera);
+        a.contorno.malha.geometry = a.corpo.malha.geometry;
         posar(a, j, dt, estado.nucleo.portador === j.id);
 
         const diferenca = ordemDaCamada(j.camada) - ordemDaCamada(eu.camada);
@@ -275,7 +279,9 @@ export function criarAmigos({ scene, comNomes = true }) {
     /** Trocou de roupa: a mesma pessoa, no mesmo lugar, com outra forma. */
     vestir(j) {
       const a = amigos.get(j.id);
-      if (a) a.corpo.malha.geometry = a.contorno.malha.geometry = traje(j);
+      if (!a) return;
+      a.formas = traje(j);
+      a.corpo.malha.geometry = a.contorno.malha.geometry = a.formas.perto;
     },
     atirar(id) {
       const a = amigos.get(id); // o mesmo tranco por bala: em rajada, a arma não chega a descer
@@ -287,7 +293,7 @@ export function criarAmigos({ scene, comNomes = true }) {
     },
     destruir() {
       for (const id of [...amigos.keys()]) remover(id);
-      for (const g of trajes.values()) g.dispose();
+      for (const { perto, longe } of trajes.values()) for (const g of [perto, longe]) g.dispose();
     },
   };
 }

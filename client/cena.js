@@ -761,6 +761,8 @@ export function criarCena({ renderer, imagens }) {
   return {
     scene,
     camera,
+    /** O chão que se vê, com os altos e baixos que o do servidor não tem. */
+    alturaVisual,
     /** Desenha o quadro, com todas as passadas. @param {number} dt */
     desenhar(dt) {
       uRaios.value = agora.raios * (pos.ligado.volume ? 0.7 : 1); // a luz no ar de verdade faz parte do trabalho
