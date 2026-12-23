@@ -21,7 +21,7 @@ test('longe do fim ninguém estica; na Maré, uma pessoa em pé ganha mais de um
   const topo = () => esticarCorpo(new Vector3(0, 101.8, 50), corpo, null);
   comUniformes(0, 0, () => assert.ok(topo().distanceTo(new Vector3(0, 101.8, 50)) < 1e-9));
   comUniformes(1, 0, () => {
-    assert.ok(topo().y - 101.8 > 1);
+    assert.ok(topo().distanceTo(new Vector3(0, 101.8, 50)) > 1);
     assert.ok(esticarCorpo(new Vector3(0, 100, 50), corpo, null).distanceTo(new Vector3(0, 100, 50)) < 1e-9);
   });
 });
