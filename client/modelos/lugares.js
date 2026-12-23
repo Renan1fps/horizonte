@@ -1,0 +1,328 @@
+// Nave, guincho e Núcleo.
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, CylinderGeometry, DoubleSide, InstancedMesh, Matrix4,
+  Mesh, PlaneGeometry, ShaderMaterial, Vector3,
+} from 'three';
+import { CONFIG } from '../../shared/config.js';
+import { altura } from '../../shared/terreno.js';
+import { AR, GLSL_AR } from '../shaders/atmosfera.js';
+import { anel, caixa, cilindro, criarTinta, esfera, juntar, malhaFixa, peca } from './pecas.js';
+
+const { nave: NAVE, guincho: GUINCHO, nucleo: NUCLEO } = CONFIG;
+const AMBAR = '#ff9f35';
+const CASCO = '#a89a80';
+const CASCO_ESCURO = '#6d6353';
+const REMENDO = '#8c4f30';
+const FERRO = '#33363a';
+
+/** Plano aditivo. `giraSo` gira só em volta do eixo vertical, como um facho. */
+function criarLuz({ largura, alto, giraSo = false, desenho, uniforms = {} }) {
+  const material = new ShaderMaterial({
+    uniforms: { ...AR, ...uniforms },
+    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv2; varying float vLonge;
+      void main() {
+        vUv2 = uv;
+        vec3 centro = (modelMatrix * vec4(0., 0., 0., 1.)).xyz;
+        vLonge = distance(centro, cameraPosition);
+        vec3 lado = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 sobe = ${giraSo ? 'vec3(0., 1., 0.)' : 'vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])'};
+        ${giraSo ? 'lado = normalize(vec3(lado.x, 0., lado.z));' : ''}
+        gl_Position = projectionMatrix * viewMatrix * vec4(centro + lado * position.x + sobe * position.y, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv2; varying float vLonge;
+      ${GLSL_AR}
+      ${Object.keys(uniforms).map((u) => `uniform float ${u};`).join('\n')}
+      void main() {
+        vec2 p = vUv2 * 2. - 1.;
+        vec3 c;
+        ${desenho}
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const malha = new Mesh(new PlaneGeometry(largura, alto), material);
+  malha.renderOrder = 22;
+  return malha;
+}
+
+function liberar(scene, ...malhas) {
+  for (const m of malhas) {
+    scene.remove(m);
+    m.geometry.dispose();
+    m.material.dispose();
+  }
+}
+
+/** Casco sobre pernas: anda-se embaixo dele, porque a nave não tem colisão nas regras. */
+export function criarNave({ scene }) {
+  const p = [];
+  const por = (g, c, em, resto) => p.push(peca(g, c, { em, ...resto }));
+  const CHAO = 3.5;
+
+  por(cilindro(2.5, 3.4, 0.7, 20), CASCO_ESCURO, [0, CHAO + 0.35, 0]);
+  por(cilindro(3.1, 3.4, 1.7, 20), CASCO, [0, CHAO + 1.5, 0]);
+  por(cilindro(1.7, 3.1, 1.3, 20), CASCO, [0, CHAO + 3, 0]);
+  por(cilindro(1.2, 1.7, 0.5, 16), CASCO_ESCURO, [0, CHAO + 3.9, 0]);
+  por(anel(3.42, 0.09, 40), FERRO, [0, CHAO + 0.72, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(anel(3.14, 0.07, 40), REMENDO, [0, CHAO + 2.34, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(anel(2.75, 0.05, 40), AMBAR, [0, CHAO + 0.03, 0], { gira: [Math.PI / 2, 0, 0], luz: 2.2 });
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.3;
+    const cor = i % 3 === 0 ? REMENDO : i % 3 === 1 ? CASCO_ESCURO : CASCO;
+    por(caixa(1.2 + (i % 2) * 0.5, 0.7 + (i % 3) * 0.28, 0.12, 0.03), cor,
+      [Math.sin(a) * 3.24, CHAO + 1.45 + (i % 2) * 0.25, Math.cos(a) * 3.24], { gira: [-0.17, a, 0] });
+  }
+  // A porta olha para o vale (+Z), com a luz que guia a volta.
+  por(caixa(1.7, 1.6, 0.3, 0.1), FERRO, [0, CHAO + 1.35, 3.25], { gira: [-0.17, 0, 0] });
+  por(caixa(1.2, 1.15, 0.2, 0.06), AMBAR, [0, CHAO + 1.33, 3.36], { gira: [-0.17, 0, 0], luz: 2.8 });
+  por(caixa(1.24, 0.07, 0.24, 0.02), FERRO, [0, CHAO + 1.33, 3.38], { gira: [-0.17, 0, 0] });
+
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    const [s, c] = [Math.sin(a), Math.cos(a)];
+    por(cilindro(0.16, 0.12, 4.3, 8), FERRO, [s * 3.75, 1.98, c * 3.75], { gira: [-c * 0.35, 0, s * 0.35] });
+    por(cilindro(0.09, 0.09, 2.6, 8), CASCO_ESCURO, [s * 3.0, 2.5, c * 3.0], { gira: [-c * 0.95, 0, s * 0.95] });
+    por(cilindro(0.35, 0.6, 0.2, 12), CASCO_ESCURO, [s * 4.5, 0.08, c * 4.5]);
+    // Bocais
+    por(cilindro(0.34, 0.55, 0.75, 14), FERRO, [s * 1.9, CHAO - 0.25, c * 1.9]);
+    por(cilindro(0.3, 0.3, 0.06, 14), REMENDO, [s * 1.9, CHAO - 0.5, c * 1.9], { luz: 0.6 });
+  }
+  // Coluna com a alavanca e o bico de ar.
+  por(cilindro(0.28, 0.34, CHAO, 12), CASCO_ESCURO, [0, CHAO / 2, 0]);
+  por(caixa(0.6, 0.8, 0.5, 0.06), FERRO, [0, 1.15, 0.22]);
+  por(cilindro(0.03, 0.03, 0.55, 8), CASCO, [0.12, 1.5, 0.5], { gira: [0.6, 0, 0] });
+  por(esfera(0.075, 10), '#ff5a2a', [0.12, 1.73, 0.66], { luz: 1 });
+  por(cilindro(0.13, 0.13, 0.7, 12), '#7cc4d8', [-0.36, 1.1, 0.28]);
+  por(anel(0.42, 0.045, 24), AMBAR, [0, 2.1, 0], { gira: [Math.PI / 2, 0, 0], luz: 2 });
+  // Mastro
+  por(cilindro(0.05, 0.12, 4.2, 8), FERRO, [0.5, CHAO + 6.1, -0.4]);
+  por(caixa(1.3, 0.05, 0.05, 0.01), FERRO, [0.5, CHAO + 7.3, -0.4]);
+  por(esfera(0.17, 12), AMBAR, [0.5, CHAO + 8.3, -0.4], { luz: 5 });
+
+  const chao = altura(NAVE.z);
+  const malha = malhaFixa(juntar(p), criarTinta('nave', { metal: 0.6, ferrugem: 0.7 }));
+  malha.position.set(NAVE.x, chao, NAVE.z);
+
+  const uForca = { value: 1 };
+  const farol = criarLuz({
+    largura: 26, alto: 26, uniforms: { uForca },
+    desenho: /* glsl */ `
+      float r = length(p);
+      float some = exp(-vLonge * .008); // a neblina come menos a luz do que as coisas
+      c = vec3(1., .56, .2) * (exp(-r * 26.) * 9. + exp(-r * 7.) * .55) * smoothstep(-20., 90., vLonge) * some * uForca * (1. - smoothstep(.6, 1., r));`,
+  });
+  const facho = criarLuz({
+    largura: 3, alto: 60, giraSo: true, uniforms: { uForca },
+    desenho: /* glsl */ `
+      float x = 1. - abs(p.x);
+      c = vec3(1., .55, .2) * x * x * x * .33 * pow(1. - vUv2.y, 1.4) * smoothstep(0., .03, vUv2.y)
+        * exp(-vLonge * .005) * smoothstep(8., 30., vLonge) * uForca;`,
+  });
+  scene.add(malha, farol, facho);
+
+  let subiu = 0;
+  let rapidez = 0;
+  let partindo = false;
+  function posicionar() {
+    malha.position.y = chao + subiu;
+    farol.position.set(NAVE.x + 0.5, chao + CHAO + 8.3 + subiu, NAVE.z - 0.4);
+    facho.position.set(NAVE.x + 0.5, chao + CHAO + 8.3 + subiu + 30, NAVE.z - 0.4);
+  }
+  posicionar();
+
+  return {
+    malha,
+    bocais: () => ({ x: NAVE.x, y: malha.position.y + CHAO - 0.6, z: NAVE.z, raio: 1.9 }),
+    decolar() {
+      partindo = true;
+    },
+    atualizar(dt, estado, relogio) {
+      const ligado = estado.motorRestaSeg !== null || partindo;
+      uForca.value = ligado ? 1.25 + 0.5 * Math.sin(relogio * 6) : 1;
+      if (partindo) {
+        rapidez += 7 * dt;
+        subiu += rapidez * dt;
+        malha.visible = farol.visible = facho.visible = subiu < 600;
+      }
+      posicionar();
+      if (ligado && !partindo) malha.position.x = NAVE.x + Math.sin(relogio * 61) * 0.012;
+      return ligado;
+    },
+    destruir: () => liberar(scene, malha, farol, facho),
+  };
+}
+
+export function criarGuincho({ scene }) {
+  const ferro = criarTinta('guincho', { metal: 0.6, ferrugem: 1 });
+  const CABO_ALTO = 4.6;
+
+  const torre = [];
+  const por = (lista, g, c, em, resto) => lista.push(peca(g, c, { em, ...resto }));
+  for (const s of [-1, 1]) {
+    por(torre, cilindro(0.09, 0.13, 5.6, 8), FERRO, [s * 1.75, 2.6, 0], { gira: [0, 0, s * 0.16] });
+    por(torre, caixa(0.7, 0.3, 0.8, 0.08), CASCO_ESCURO, [s * 2.2, 0.08, 0]);
+    por(torre, cilindro(0.05, 0.05, 2.2, 6), REMENDO, [s * 1.35, 4.2, 0], { gira: [0, 0, s * 0.95] });
+  }
+  por(torre, caixa(3.1, 0.24, 0.3, 0.05), REMENDO, [0, 5.2, 0]);
+  por(torre, cilindro(0.42, 0.42, 0.14, 20), FERRO, [0, CABO_ALTO + 0.38, 0], { gira: [Math.PI / 2, 0, Math.PI / 2] });
+  por(torre, anel(0.42, 0.05, 24), CASCO, [0, CABO_ALTO + 0.38, 0], { gira: [0, Math.PI / 2, 0] });
+  por(torre, esfera(0.11, 10), AMBAR, [0, 5.48, 0], { luz: 3 });
+  // Painel de quem opera
+  por(torre, caixa(0.4, 1.0, 0.35, 0.05), CASCO_ESCURO, [1.5, 0.5, 0.9]);
+  por(torre, cilindro(0.025, 0.025, 0.5, 6), CASCO, [1.5, 1.2, 0.9], { gira: [0.5, 0, 0] });
+  por(torre, esfera(0.06, 8), '#ff5a2a', [1.5, 1.43, 1.02], { luz: 1 });
+  const torres = new InstancedMesh(juntar(torre), ferro, 2);
+  [GUINCHO.zCima, GUINCHO.zBaixo].forEach((z, i) => {
+    torres.setMatrixAt(i, new Matrix4().makeTranslation(GUINCHO.x, altura(z), z));
+  });
+  torres.computeBoundingSphere();
+  torres.castShadow = torres.receiveShadow = true;
+
+  const de = new Vector3(GUINCHO.x, altura(GUINCHO.zCima) + CABO_ALTO, GUINCHO.zCima);
+  const ate = new Vector3(GUINCHO.x, altura(GUINCHO.zBaixo) + CABO_ALTO, GUINCHO.zBaixo);
+  const comprimento = de.distanceTo(ate);
+  const cabo = malhaFixa(juntar([-0.12, 0.12].map((x) =>
+    peca(new CylinderGeometry(0.022, 0.022, comprimento, 5, 1), '#1c1d20', { em: [x, 0, 0] }))), ferro);
+  cabo.position.copy(de).add(ate).multiplyScalar(0.5);
+  cabo.rotation.x = Math.atan2(ate.z - de.z, ate.y - de.y);
+
+  // Cabine aberta: quem desce vê o vale.
+  const c = [];
+  por(c, cilindro(1.35, 1.25, 0.16, 16), CASCO_ESCURO, [0, 0.02, 0]);
+  por(c, anel(1.32, 0.05, 28), CASCO, [0, 1.05, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(c, anel(1.32, 0.03, 28), FERRO, [0, 0.55, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(c, cilindro(0.5, 1.45, 0.4, 16), REMENDO, [0, 3.0, 0]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    por(c, cilindro(0.035, 0.035, 2.8, 6), FERRO, [Math.sin(a) * 1.3, 1.42, Math.cos(a) * 1.3]);
+  }
+  por(c, cilindro(0.06, 0.06, 1.5, 8), FERRO, [0, 3.85, 0]);
+  por(c, caixa(0.3, 0.3, 0.5, 0.06), FERRO, [0, CABO_ALTO, 0]);
+  por(c, cilindro(0.09, 0.09, 0.16, 10), AMBAR, [0, 2.72, 0], { luz: 3 });
+  const cabine = malhaFixa(juntar(c), ferro);
+  scene.add(torres, cabo, cabine);
+
+  return {
+    cabine,
+    atualizar(pos, relogio) {
+      const z = GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * pos;
+      const andando = pos > 0 && pos < 1;
+      cabine.position.set(GUINCHO.x, altura(z), z);
+      cabine.rotation.z = andando ? Math.sin(relogio * 2.1) * 0.02 : 0;
+    },
+    destruir() {
+      scene.remove(torres, cabo, cabine);
+      for (const m of [torres, cabo, cabine]) m.geometry.dispose();
+      torres.dispose();
+      ferro.dispose();
+    },
+  };
+}
+
+/** O círculo no chão mostra até onde o tempo do Núcleo alcança. */
+function criarBolha() {
+  const VOLTAS = 96;
+  const p = [];
+  const indices = [];
+  for (let i = 0; i <= VOLTAS; i++) {
+    const a = (i / VOLTAS) * Math.PI * 2;
+    for (const [r, t] of [[NUCLEO.raio - 1.1, 0], [NUCLEO.raio, 1]]) p.push(Math.sin(a) * r, t, Math.cos(a) * r);
+    if (i === VOLTAS) break;
+    const n = i * 2;
+    indices.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+  g.setIndex(indices);
+  const malha = new Mesh(g, new ShaderMaterial({
+    uniforms: AR, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    vertexShader: /* glsl */ `
+      varying float vBorda; varying vec3 vMundo;
+      ${GLSL_AR}
+      void main() {
+        vBorda = position.y;
+        vMundo = (modelMatrix * vec4(position.x, 0., position.z, 1.)).xyz;
+        vMundo.y = alturaDoVale(vMundo.z) + .05;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vMundo, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vBorda; varying vec3 vMundo;
+      ${GLSL_AR}
+      void main() {
+        float linha = smoothstep(.93, .97, vBorda) * 1.6 + pow(vBorda, 5.) * .4;
+        float onda = .7 + .6 * texture2D(uRuido, vMundo.xz * .05 + uVento * .03).g;
+        float d = distance(vMundo, cameraPosition);
+        gl_FragColor = vec4(vec3(.45, .75, 1.) * linha * onda * exp(-d * .02), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  malha.frustumCulled = false;
+  malha.renderOrder = 22;
+  return malha;
+}
+
+export function criarNucleo({ scene }) {
+  const p = [];
+  const por = (g, c, em, resto) => p.push(peca(g, c, { em, ...resto }));
+  por(esfera(0.24, 24), '#050507', [0, 0, 0]);
+  for (let i = 0; i < 3; i++) por(anel(0.33, 0.022, 32), i ? FERRO : CASCO, [0, 0, 0], { gira: [i * 1.05, i * 0.7, 0] });
+  for (const s of [-1, 1]) por(cilindro(0.07, 0.1, 0.12, 10), REMENDO, [0, s * 0.35, 0]);
+  const tinta = criarTinta('nucleo', { metal: 1, ferrugem: 0.3 });
+  const bola = malhaFixa(juntar(p), tinta);
+
+  const s = [];
+  const suporte = (g, c, em, resto) => s.push(peca(g, c, { em, ...resto }));
+  suporte(cilindro(0.9, 1.2, 0.35, 8), FERRO, [0, 0.15, 0]);
+  suporte(cilindro(0.35, 0.55, 0.5, 8), CASCO_ESCURO, [0, 0.55, 0]);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    suporte(caixa(0.12, 1.5, 0.2, 0.03), i % 2 ? CASCO : REMENDO,
+      [Math.sin(a) * 0.62, 0.95, Math.cos(a) * 0.62], { gira: [Math.cos(a) * 0.25, a, -Math.sin(a) * 0.25] });
+  }
+  const pedestal = malhaFixa(juntar(s), tinta);
+  pedestal.position.set(NUCLEO.x, altura(NUCLEO.z), NUCLEO.z);
+
+  const halo = criarLuz({
+    largura: 3.4, alto: 3.4,
+    desenho: /* glsl */ `
+      float r = length(p) * 1.7;
+      float raio = .235;
+      float braco = texture2D(uRuido, vec2(atan(p.y, p.x) / 6.2832 + uVento * .05, r * .3 - uVento * .06)).g;
+      c = vec3(.55, .8, 1.) * (exp(-pow((r - raio) / .02, 2.)) * 3. + .5 * exp(-max(r - raio, 0.) * 5.) * (.3 + braco * 1.4)) * .6
+        * step(raio * .9, r) * (1. - smoothstep(1.1, 1.65, r)) * exp(-vLonge * .012);`,
+  });
+  const bolha = criarBolha();
+  scene.add(bola, pedestal, halo, bolha);
+  const frente = new Vector3();
+
+  return {
+    bola,
+    bolha,
+    atualizar(visao, relogio) {
+      const { estado: { nucleo, jogadores }, meuId, camera } = visao;
+      const chao = altura(nucleo.z);
+      const portador = jogadores.find(({ id }) => id === nucleo.portador);
+      bola.position.set(nucleo.x, chao + (nucleo.ativo ? 0.45 : 1.25) + Math.sin(relogio * 1.3) * 0.04, nucleo.z);
+      if (portador) {
+        const minha = portador.id === meuId;
+        const rotY = minha ? camera.rotY : portador.rotY;
+        frente.set(-Math.sin(rotY), 0, -Math.cos(rotY));
+        if (minha) bola.position.set(camera.x, camera.y - 0.62, camera.z).addScaledVector(frente, 0.85);
+        else bola.position.set(portador.x, chao + 1.13, portador.z).addScaledVector(frente, 0.5);
+      }
+      bola.rotation.set(relogio * 0.3, relogio * 0.5, 0);
+      halo.position.copy(bola.position);
+      bolha.visible = nucleo.ativo;
+      bolha.position.set(nucleo.x, 0, nucleo.z);
+    },
+    destruir() {
+      liberar(scene, bola, pedestal, halo, bolha);
+    },
+  };
+}

@@ -1,0 +1,290 @@
+// A máquina: um instrumento de escuta que anda. Não tem olhos; a cabeça é uma flor de chapas que se
+// abre em volta de um tambor, e dois diapasões nas costas vibram com o chão.
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { altura } from '../../shared/terreno.js';
+import {
+  VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarCorpo, criarTinta, esfera, giroCurto, joelho, juntar, peca,
+} from './pecas.js';
+
+const ESMALTE = '#a8987a';
+const ESMALTE_VELHO = '#75664c';
+const GRAFITE = '#26282b';
+const COBRE = '#8a4f2c';
+const CABO = '#15161a';
+
+const CORPO = 0;
+const PESCOCO = 1;
+const CABECA = 2;
+const PETALAS = [3, 4, 5, 6, 7, 8];
+const PERNAS = [
+  { ossos: [9, 10, 11], lado: -1, frente: 1, grupo: 0 },
+  { ossos: [12, 13, 14], lado: 1, frente: 1, grupo: 1 },
+  { ossos: [15, 16, 17], lado: -1, frente: -1, grupo: 1 },
+  { ossos: [18, 19, 20], lado: 1, frente: -1, grupo: 0 },
+];
+const COXA = 1.3;
+const CANELA = 1.45;
+const PE = 0.14; // do tornozelo ao chão
+const PESCOCO_M = 0.95;
+
+const POSES = {
+  vagar: { alto: 1.85, avanca: 0, pescoco: 0.3, abre: 0.12, vira: 0.25 },
+  escutar: { alto: 1.95, avanca: 0, pescoco: 0.95, abre: 1, vira: 0.7 },
+  investigar: { alto: 1.72, avanca: 0.1, pescoco: 0.12, abre: 0.38, vira: 0.35 },
+  cacar: { alto: 1.32, avanca: 0.35, pescoco: -0.16, abre: 0, vira: 0 },
+  vigiar: { alto: 1.7, avanca: 0, pescoco: -0.35, abre: 0.6, vira: 0.12 },
+  atordoada: { alto: 0.62, avanca: 0, pescoco: -0.3, abre: 0.75, vira: 0 },
+};
+
+/** Chapa curva e pontuda, da base (origem) à ponta em -Y, com a face de fora em +Z. */
+function chapa(comprimento, largura, curva) {
+  const N = 9;
+  const M = 6;
+  const p = [];
+  const indices = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const meia = (largura / 2) * Math.sin(Math.PI * (0.18 + 0.82 * t)) ** 0.75 * (1 - t * 0.15);
+    for (let k = 0; k <= M; k++) {
+      const u = (k / M) * 2 - 1;
+      const barriga = Math.sin(t * Math.PI * 0.9) * curva - u * u * largura * 0.16;
+      p.push(u * meia, -t * comprimento, barriga);
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    for (let k = 0; k < M; k++) {
+      const n = i * (M + 1) + k;
+      indices.push(n, n + M + 1, n + 1, n + 1, n + M + 1, n + M + 2);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+function geometriaDaMaquina() {
+  const p = [];
+  const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
+
+  // Corpo: origem no meio dos quadris, frente em -Z.
+  por(CORPO, cilindro(0.3, 0.36, 2, 12), GRAFITE, [0, 0, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(CORPO, esfera(0.37, 14), GRAFITE, [0, 0, 1], { escala: [1, 1, 0.9] });
+  por(CORPO, esfera(0.34, 14), GRAFITE, [0, 0.02, -1]);
+  [[-0.86, 0.5], [-0.42, 0.58], [0.04, 0.6], [0.5, 0.55], [0.92, 0.45]].forEach(([z, r], i) => {
+    const g = cilindro(r, r * 1.06, 0.4, 16);
+    por(CORPO, g, i % 2 ? ESMALTE_VELHO : ESMALTE, [0, 0.04, z], { gira: [Math.PI / 2 - 0.12, 0, 0], escala: [1.02, 1, 0.82] });
+    por(CORPO, anel(r * 1.04, 0.022, 24), COBRE, [0, 0.04, z - 0.2], { escala: [1.02, 0.84, 1] });
+  });
+  por(CORPO, caixa(0.13, 0.13, 1.9, 0.04), GRAFITE, [0, 0.5, 0.02]);
+  for (const s of [-1, 1]) {
+    // Diapasões
+    por(CORPO, cilindro(0.028, 0.045, 0.95, 8), COBRE, [s * 0.15, 0.98, 0.42], { gira: [0.22, 0, -s * 0.1] });
+    por(CORPO, caixa(0.07, 0.16, 0.05, 0.02), ESMALTE, [s * 0.195, 1.46, 0.53], { gira: [0.22, 0, 0] });
+    // Cabos da barriga
+    for (let i = 0; i < 3; i++) {
+      por(CORPO, anel(0.3 + i * 0.05, 0.024, 18), CABO, [s * (0.12 + i * 0.05), -0.24, -0.5 + i * 0.5], { gira: [0, Math.PI / 2, 0], escala: [1.2, 0.75, 1] });
+    }
+  }
+  por(CORPO, caixa(0.34, 0.2, 0.5, 0.05), COBRE, [0, -0.4, 0.45]);
+  por(CORPO, cilindro(0.05, 0.05, 0.34, 8), '#ff8a2a', [0, 0.43, 1.12], { gira: [0, 0, Math.PI / 2], luz: 1.6 });
+
+  // Pescoço: da base à cabeça em -Y.
+  por(PESCOCO, cilindro(0.17, 0.13, PESCOCO_M, 10), GRAFITE, [0, -PESCOCO_M / 2, 0]);
+  for (let i = 0; i < 5; i++) por(PESCOCO, anel(0.17 - i * 0.008, 0.035, 14), i % 2 ? COBRE : ESMALTE_VELHO, [0, -0.12 - i * 0.18, 0], { gira: [Math.PI / 2, 0, 0] });
+  for (const s of [-1, 1]) por(PESCOCO, cilindro(0.025, 0.025, 0.9, 6), CABO, [s * 0.17, -0.45, 0.05]);
+
+  // Cabeça: o tambor olha para -Y.
+  por(CABECA, cilindro(0.2, 0.27, 0.26, 16), ESMALTE_VELHO, [0, 0.02, 0], { gira: [Math.PI, 0, 0] });
+  por(CABECA, anel(0.25, 0.04, 22), COBRE, [0, -0.12, 0], { gira: [Math.PI / 2, 0, 0] });
+  por(CABECA, cilindro(0.22, 0.22, 0.02, 22), '#3a2c22', [0, -0.14, 0]);
+  por(CABECA, anel(0.15, 0.012, 22), '#ff9a3c', [0, -0.155, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
+  por(CABECA, anel(0.08, 0.012, 18), '#ff9a3c', [0, -0.158, 0], { gira: [Math.PI / 2, 0, 0], luz: 1.5 });
+  por(CABECA, cilindro(0.004, 0.035, 0.3, 8), COBRE, [0, -0.3, 0], { gira: [Math.PI, 0, 0] });
+  PETALAS.forEach((osso, i) => {
+    por(osso, chapa(0.98, 0.44, 0.2), i % 2 ? ESMALTE : ESMALTE_VELHO, [0, 0, 0]);
+    por(osso, chapa(0.9, 0.34, 0.17), '#4b2d1e', [0, -0.02, -0.022]);
+    por(osso, cilindro(0.028, 0.012, 0.8, 6), GRAFITE, [0, -0.38, 0.13]);
+    por(osso, cilindro(0.045, 0.045, 0.2, 8), COBRE, [0, 0, 0], { gira: [0, 0, Math.PI / 2] });
+  });
+
+  // Pernas: cada osso desce em -Y, com a frente em +Z.
+  for (const { ossos: [coxa, canela, pe] } of PERNAS) {
+    por(coxa, esfera(0.21, 12), COBRE, [0, 0, 0]);
+    por(coxa, cilindro(0.11, 0.08, COXA, 8), GRAFITE, [0, -COXA / 2, 0]);
+    por(coxa, chapa(1.12, 0.4, 0.1), ESMALTE, [0, -0.05, 0.13]);
+    por(coxa, cilindro(0.035, 0.035, 0.9, 6), COBRE, [0, -0.6, -0.13]);
+    por(canela, esfera(0.14, 10), COBRE, [0, 0, 0]);
+    por(canela, cilindro(0.075, 0.05, CANELA, 8), GRAFITE, [0, -CANELA / 2, 0]);
+    por(canela, chapa(0.95, 0.26, 0.07), ESMALTE_VELHO, [0, -0.08, 0.08]);
+    por(canela, cilindro(0.022, 0.022, 0.8, 6), CABO, [0, -0.45, -0.08]);
+    por(pe, cilindro(0.09, 0.22, PE, 10), GRAFITE, [0, -PE / 2, 0]);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      por(pe, caixa(0.1, 0.07, 0.24, 0.02), ESMALTE_VELHO, [Math.sin(a) * 0.2, -PE + 0.035, Math.cos(a) * 0.2], { gira: [0, a, 0] });
+    }
+  }
+  return juntar(p, { articulada: true });
+}
+
+export function criarMaquinaVisivel({ scene }) {
+  const geometria = geometriaDaMaquina();
+  const tinta = criarTinta('maquina', { metal: 1, ferrugem: 1, lados: true, neblina: VER_LONGE });
+  const { malha, ossos } = criarCorpo(geometria, tinta, 21, 3.6);
+  scene.add(malha);
+
+  let antes = null;
+  let vx = 0;
+  let vz = 0;
+  let fase = 0;
+  let relogio = 0;
+  let pose = { ...POSES.vagar };
+  const pes = PERNAS.map(() => ({ chao: new Vector3(), saiu: new Vector3(), noAr: false, tornozelo: new Vector3() }));
+
+  const v = Array.from({ length: 9 }, () => new Vector3());
+  const frente = new Vector3();
+  const direita = new Vector3();
+  const cima = new Vector3();
+  const centro = new Vector3();
+
+  /** Onde o pé descansa, visto do corpo. */
+  function descanso(perna, x, z, rotY, abre, em) {
+    const s = Math.sin(rotY);
+    const c = Math.cos(rotY);
+    const lado = perna.lado * (0.72 + abre);
+    const longe = perna.frente * (1.05 + abre * 0.6);
+    em.set(x + c * lado - s * longe, 0, z - s * lado - c * longe);
+    em.y = altura(em.z);
+    return em;
+  }
+
+  function andar(dt, m, caida) {
+    const rapidez = Math.hypot(vx, vz);
+    // Passadas mais longas quando corre. Metade do ciclo o pé fica preso ao chão.
+    const passada = Math.min(1.9, 0.7 + rapidez * 0.2);
+    let torto = 0;
+    PERNAS.forEach((perna, i) => {
+      const d = descanso(perna, m.x, m.z, m.rotY, caida * 0.5, v[0]);
+      if (!pes[i].noAr) torto = Math.max(torto, d.distanceTo(pes[i].chao));
+    });
+    const parada = rapidez < 0.12;
+    const algumNoAr = pes.some((p) => p.noAr);
+    const ritmo = parada ? (torto > 0.28 || algumNoAr ? 1.1 : 0) : rapidez / (2 * passada);
+    // Se o corpo girou mais do que o passo previa, os pés se apressam.
+    fase = (fase + dt * ritmo * (torto > 1.35 ? 1.6 : 1)) % 1;
+
+    PERNAS.forEach((perna, i) => {
+      const pe = pes[i];
+      const f = (fase + perna.grupo * 0.5) % 1;
+      // Parada, termina o passo que começou e só dá outro se estiver torta.
+      const deveVoar = f >= 0.5 && ritmo > 0 && (!parada || pe.noAr || torto > 0.28);
+      if (deveVoar && !pe.noAr) pe.saiu.copy(pe.chao);
+      const pousa = descanso(perna, m.x, m.z, m.rotY, caida * 0.5, v[0]);
+      if (deveVoar) {
+        const t = (f - 0.5) * 2;
+        const resta = ritmo > 0 ? ((1 - t) * 0.5) / ritmo : 0;
+        // Cai à frente do descanso, para passar por ele no meio do apoio.
+        pousa.x += vx * resta + (parada ? 0 : (vx / rapidez) * passada * 0.5);
+        pousa.z += vz * resta + (parada ? 0 : (vz / rapidez) * passada * 0.5);
+        const suave = t * t * (3 - 2 * t);
+        pe.chao.lerpVectors(pe.saiu, pousa, suave);
+        pe.chao.y = altura(pe.chao.z) + Math.sin(t * Math.PI) * (0.22 + Math.min(rapidez, 6) * 0.06);
+      } else if (pe.noAr) pe.chao.y = altura(pe.chao.z);
+      pe.noAr = deveVoar;
+    });
+  }
+
+  return {
+    malha,
+    /** Para o teste: os pés no chão e quais estão no ar. */
+    pes,
+    atualizar(dt, m) {
+      const passo = Math.min(dt, 0.1);
+      relogio += dt;
+      const saltou = !antes || Math.hypot(m.x - antes.x, m.z - antes.z) > 4;
+      if (saltou) {
+        PERNAS.forEach((perna, i) => {
+          descanso(perna, m.x, m.z, m.rotY, 0, pes[i].chao);
+          pes[i].noAr = false;
+        });
+        vx = vz = 0;
+        if (!antes) pose = { ...POSES[m.estado] };
+      } else if (dt > 0) {
+        vx = aproximar(vx, (m.x - antes.x) / dt, 14, passo);
+        vz = aproximar(vz, (m.z - antes.z) / dt, 14, passo);
+      }
+      antes = { x: m.x, z: m.z };
+
+      const alvo = POSES[m.estado];
+      for (const k of Object.keys(alvo)) pose[k] = aproximar(pose[k], alvo[k], k === 'abre' ? 7 : 4.5, passo);
+      const caida = Math.min(1, Math.max(0, (1.3 - pose.alto) / 0.65));
+      if (!saltou) andar(passo, m, caida);
+
+      const treme = m.estado === 'atordoada' ? 1 : 0;
+      const tremor = (n) => treme * Math.sin(relogio * (47 + n * 9) + n * 2) * 0.022;
+      const respira = Math.sin(relogio * 1.6) * 0.02;
+      const inclinaChao = (altura(m.z + 1) - altura(m.z - 1)) / 2;
+
+      frente.set(-Math.sin(m.rotY), 0, -Math.cos(m.rotY));
+      frente.y = inclinaChao * frente.z - pose.avanca * 0.35;
+      frente.normalize();
+      direita.set(Math.cos(m.rotY), caida * 0.28, -Math.sin(m.rotY)).normalize();
+      cima.crossVectors(direita, frente).normalize();
+      const quica = Math.abs(Math.sin(fase * Math.PI * 2)) * Math.min(1, Math.hypot(vx, vz) / 3) * 0.06;
+      centro.set(m.x + tremor(1), altura(m.z) + pose.alto + respira * (1 - caida) + quica + tremor(2), m.z + tremor(3));
+
+      const atras = v[1].copy(frente).negate();
+      apontar(ossos[CORPO], centro, v[2].copy(centro).sub(cima), atras);
+
+      const giro = Math.sin(relogio * 0.9) * pose.vira;
+      const nuca = v[3].copy(centro).addScaledVector(frente, 1.12).addScaledVector(cima, 0.12);
+      const sobe = pose.pescoco;
+      const cabeca = v[4].copy(nuca)
+        .addScaledVector(frente, Math.cos(sobe) * PESCOCO_M)
+        .addScaledVector(cima, Math.sin(sobe) * PESCOCO_M)
+        .addScaledVector(direita, Math.sin(giro) * 0.35 + tremor(4) * 2);
+      apontar(ossos[PESCOCO], nuca, cabeca, cima);
+
+      // A cabeça nivela: escuta para a frente mesmo com o pescoço erguido.
+      const olha = v[5].copy(frente).multiplyScalar(Math.cos(giro)).addScaledVector(direita, Math.sin(giro));
+      olha.y += sobe * 0.18 + tremor(5) * 3;
+      olha.normalize();
+      apontar(ossos[CABECA], cabeca, v[6].copy(cabeca).add(olha), cima);
+      const ladoDaCabeca = v[6].crossVectors(olha, cima).normalize();
+      const topoDaCabeca = v[7].crossVectors(ladoDaCabeca, olha).normalize();
+      PETALAS.forEach((osso, i) => {
+        const a = (i / PETALAS.length) * Math.PI * 2 + Math.PI / 6;
+        const pulsa = pose.abre * (0.04 * Math.sin(relogio * 5 + i) + treme * 0.25 * Math.sin(relogio * 19 + i * 2.3));
+        const abre = -0.1 + pose.abre * 1.3 + pulsa;
+        const fora = v[8].copy(ladoDaCabeca).multiplyScalar(Math.cos(a)).addScaledVector(topoDaCabeca, Math.sin(a));
+        const raiz = v[0].copy(cabeca).addScaledVector(fora, 0.24).addScaledVector(olha, 0.12);
+        const ponta = v[2].copy(raiz).addScaledVector(olha, Math.cos(abre)).addScaledVector(fora, Math.sin(abre));
+        apontar(ossos[osso], raiz, ponta, fora);
+      });
+
+      PERNAS.forEach((perna, i) => {
+        const [coxa, canela, pe] = perna.ossos.map((n) => ossos[n]);
+        const quadril = v[0].copy(centro)
+          .addScaledVector(direita, perna.lado * 0.48).addScaledVector(frente, perna.frente * 0.78);
+        const tornozelo = pes[i].tornozelo.copy(pes[i].chao);
+        tornozelo.y += PE;
+        const polo = v[2].copy(direita).multiplyScalar(perna.lado * 0.7)
+          .addScaledVector(frente, perna.frente * 0.75);
+        polo.y += 0.9;
+        const meio = joelho(quadril, tornozelo, COXA, CANELA, polo, v[6]);
+        apontar(coxa, quadril, meio, polo);
+        apontar(canela, meio, tornozelo, polo);
+        pe.position.copy(tornozelo);
+        pe.rotation.set(0, giroCurto(m.rotY), 0);
+      });
+      malha.boundingSphere.center.copy(centro);
+    },
+    destruir() {
+      scene.remove(malha);
+      malha.skeleton.dispose();
+      geometria.dispose();
+      tinta.dispose();
+    },
+  };
+}
