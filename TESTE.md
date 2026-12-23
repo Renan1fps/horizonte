@@ -57,6 +57,7 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | A máquina morre fácil demais | `maquina.vida`, o valor do tamanho do grupo | aumentar 2 |
 | Matar a máquina parece impossível | `maquina.vida`, o mesmo valor | diminuir 2 |
 | Os sifões enchem a paciência | `sifao.vivos`, os dois números do tamanho do grupo | diminuir 1 em cada |
+| Sobra ou falta bala | `armas.<arma>.porPonto` e `municoes.pontos` | mudar 1 ponto, ou um quarto das balas |
 | Ninguém nota os sifões | `sifao.arPorSeg` | de 2,5 para 4 |
 | No fim, o buraco negro puxa pouco ou demais | `puxada.velocidade` | de 0,6 para até 1, ou para 0,3 |
 | O ar acaba antes de decidir algo | `ar.gastoPorMin` | de 5 para 4 |

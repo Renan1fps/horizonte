@@ -18,7 +18,7 @@ import { criarSifao } from './sifao.js';
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
 const {
-  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, nave: NAVE,
+  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, nave: NAVE,
   nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
@@ -31,6 +31,7 @@ const PULSO_SEG = 1; // guincho e motor
 const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
 const NASCE = { tentativas: 80, longeDaNave: 60, longeDaVista: 130, visao: 1 }; // metros, e rad para cada lado do olhar
+const TRECHOS = 6; // do vale, para os sifões
 const CORPO_SOME_A = 60; // m de todos, só se os corpos passarem do limite
 const CAPSULAS_POR_CAMADA = { Crista: 1, Fundo: 2 }; // o resto fica na Mata
 const AVISO_DE_SOM_SEG = 5; // sem ouvir esse barulho por este tempo, o próximo avisa de novo
@@ -61,7 +62,13 @@ function entradaNoCirculo(origem, passo, centro, raio) {
   return t >= 0 && t <= 1 ? t : null;
 }
 
-function sortearMundo(semente) {
+/** Um ponto em cada pedaço do vale, para nunca faltarem num trecho nem se juntarem noutro. */
+function espalharPorFaixas(novaSemente, quantos, zMin, zMax) {
+  const faixa = (zMax - zMin) / quantos;
+  return Array.from({ length: quantos }, (_, i) => espalhar(novaSemente(), 1, zMin + i * faixa, zMin + (i + 1) * faixa)[0]);
+}
+
+function sortearMundo(semente, quantos) {
   const sorteio = gerador(semente);
   const novaSemente = () => Math.floor(sorteio() * 2 ** 32);
   const [crista, mata, fundo] = CONFIG.camadas;
@@ -85,6 +92,7 @@ function sortearMundo(semente) {
     aleatorioDaMaquina: gerador(novaSemente()),
     aleatorioDosMonstros: gerador(novaSemente()),
     aleatorioDaMira: gerador(novaSemente()),
+    municoes: espalharPorFaixas(novaSemente, MUNICOES.pontos[quantos - 1], MUNICOES.zMin, MUNICOES.zMax).map((p, i) => ({ id: `b${i}`, ...p })),
   };
 }
 
@@ -97,8 +105,8 @@ export function criarPartida(
   { partidaId, semente, jogadores: inscritos },
   { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes } = {},
 ) {
-  const sorteado = sortearMundo(semente);
-  let { itens, capsulas } = sorteado;
+  const sorteado = sortearMundo(semente, inscritos.length);
+  let { itens, capsulas, municoes } = sorteado;
   let maquina = criarMaquina({ aleatorio: sorteado.aleatorioDaMaquina });
   const RUIDO_DA_POSTURA = ruidoDaPostura(inscritos.length);
 
@@ -143,7 +151,7 @@ export function criarPartida(
   const contagem = {
     juntoSeg: 0, separadoSeg: 0, viagensDoGuincho: 0, guinchoSeg: 0,
     recargas: 0, capsulas: 0, divisoes: 0, socorros: 0, quedasPorMaquina: 0, quedasPorAr: 0, mortes: 0,
-    maquinasMortas: 0, sifoesMortos: 0, arSugado: 0,
+    maquinasMortas: 0, sifoesMortos: 0, arSugado: 0, municoes: 0,
   };
 
   const jogadores = inscritos.map(({ id, nome, cor, aparencia, equipamento: { niveis, extras, arma } }, i) => ({
@@ -410,6 +418,21 @@ export function criarPartida(
     },
     coletar(false),
     pegarCapsula(false),
+    {
+      tipo: 'municao',
+      duracao: 0,
+      alvos: () => municoes,
+      texto: (_, j) => `Pegar munição (+${armaDe(j.arma).porPonto})`,
+      concluir(j, ponto) {
+        municoes = municoes.filter((b) => b !== ponto);
+        versao++;
+        j.reserva += armaDe(j.arma).porPonto;
+        contagem.municoes++;
+        fazerSom('coletar', ponto, RUIDO.coletar, j.id);
+        avisar('municao', ponto, j.id, { quantas: armaDe(j.arma).porPonto });
+        if (j.municao === 0) comecarRecarga(j);
+      },
+    },
     {
       // Um toque: leva quem está na cabine, ou chama a cabine que está na outra ponta.
       tipo: 'cabine',
@@ -752,7 +775,7 @@ export function criarPartida(
   // Morte e chegada dos monstros
 
   /** Um ponto longe de todos, fora da vista e da nave. Se nenhum serve, o mais longe que apareceu. */
-  function sortearNascimento(longe, zMin, zMax, raio) {
+  function sortearNascimento(longe, zMin, zMax, raio, exige = false) {
     const presentes = jogadores.filter((j) => conta(j) || j.estado === 'ausente');
     let melhor = null;
     let maior = -Infinity;
@@ -763,18 +786,32 @@ export function criarPartida(
       if (distancia(ponto, NAVE) < NASCE.longeDaNave) continue;
       const perto = Math.min(...presentes.map((j) => distancia(j, ponto)));
       const aVista = presentes.some((j) => {
-        if (distancia(j, ponto) > NASCE.longeDaVista) return false;
+        // No começo ninguém viu nada ainda, e a neblina cobre quem está a `longe`.
+        if (tSeg < 1 || distancia(j, ponto) > NASCE.longeDaVista) return false;
         const { x, z } = direcao(j.rotY);
         const d = distancia(j, ponto) || 1;
         return ((ponto.x - j.x) * x + (ponto.z - j.z) * z) / d > Math.cos(NASCE.visao);
       });
       if (perto >= longe && !aVista) return ponto;
-      if (perto > maior) {
+      if (!exige && perto > maior) {
         maior = perto;
         melhor = ponto;
       }
     }
     return melhor;
+  }
+
+  /** No pedaço do vale com menos sifões, se ele estiver longe de todos: assim há encontros na descida toda, e na volta também. */
+  function nascerEspalhado() {
+    const tamanho = (SIFAO.zMax - SIFAO.zMin) / TRECHOS;
+    const quantos = Array(TRECHOS).fill(0);
+    for (const { bicho } of sifoes) quantos[Math.min(TRECHOS - 1, Math.max(0, Math.floor((bicho.estado().z - SIFAO.zMin) / tamanho)))]++;
+    const ordem = quantos.map((n, i) => ({ i, peso: n + sorteio() * 0.9 })).sort((a, b) => a.peso - b.peso);
+    for (const { i } of ordem) {
+      const ponto = sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin + i * tamanho, SIFAO.zMin + (i + 1) * tamanho, SIFAO.folga, true);
+      if (ponto) return ponto;
+    }
+    return sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin, SIFAO.zMax, SIFAO.folga);
   }
 
   /** Às vezes ele chega em bando: ao lado de outro que esteja longe de todos. */
@@ -897,7 +934,12 @@ export function criarPartida(
       .sort((a, b) => a.ao - b.ao)[0];
     if (!tocado) return;
     const caminho = { x: dir.x * tocado.ao, z: dir.z * tocado.ao };
-    if (OBSTACULOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
+    const olho = altura(j.z) + j.salto.y + OLHOS[j.postura];
+    const barra = (t) => {
+      const quando = entradaNoCirculo(j, caminho, t, t.raio);
+      return quando !== null && olho + dir.y * tocado.ao * quando < (t.topo ?? Infinity);
+    };
+    if (OBSTACULOS.some(barra)) return;
     avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma, ...(solto() > 0 && { ergue: alturaSolta(tocado.sifao?.id ?? 'm0', tocado.sifao ? SOLTOS.sifaoErgue : SOLTOS.maquinaErgue) }) });
     if (tocado.sifao) ferirSifao(tocado.sifao, j.id, dano.sifao);
     else ferirMaquina(j.id, tirosNaMaquina ? VIDA_DA_MAQUINA / tirosNaMaquina : dano.maquina);
@@ -941,7 +983,7 @@ export function criarPartida(
     for (const _ of chegam) {
       if (sifoesNascidos >= totalDeSifoes) break;
       sifoesNascidos++;
-      const ponto = pertoDeOutro() ?? sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin, SIFAO.zMax, SIFAO.folga);
+      const ponto = pertoDeOutro() ?? nascerEspalhado();
       sifoes.push({ id: `s${proximoId++}`, bicho: criarSifao({ ...ponto, aleatorio: sorteio }), vida: SIFAO.vida });
     }
   }
@@ -1282,7 +1324,7 @@ export function criarPartida(
 
     /** @returns {import('../shared/contratos.js').Mundo} */
     mundo() {
-      return { versao, itens: [...itens], capsulas: [...capsulas], corpos: [...corpos], recargasDaNave };
+      return { versao, itens: [...itens], capsulas: [...capsulas], municoes: [...municoes], corpos: [...corpos], recargasDaNave };
     },
 
     /** @returns {import('../shared/contratos.js').Evento[]} */

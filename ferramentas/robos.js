@@ -18,7 +18,7 @@ const PENSAR_A_CADA = 5; // passos: 4 decisões por segundo, com o estado de at�
 const LIMITE_SEG = 60 * 60;
 
 // O que uma pessoa percebe. A máquina se ouve a 60 m, mas só se sabe onde está mais perto.
-const VE = { sucata: 20, cristal: 32, capsula: 20, maquina: 38, sifao: 22 };
+const VE = { sucata: 20, cristal: 32, capsula: 20, municao: 18, maquina: 38, sifao: 22 };
 const ERRO_A_CADA_SEG = 75; // em média, por robô
 const HESITA_SEG = 3;
 const OLHA_A_CADA_SEG = 25; // gente para, olha em volta e escuta: de 2 a 5 s, uns 14% do tempo
@@ -219,6 +219,19 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const c = maisPerto(m, mundo.capsulas, j.ar < 30 ? 30 : VE.capsula);
     if (!c) return false;
     usar(m, j, c, 'capsula');
+    return true;
+  }
+
+  /** Balas à vista: quanto menos sobra, mais longe se vai por elas. */
+  function cuidarDaMunicao(m, j) {
+    if (j.nucleo) return false;
+    const { municao, porPonto } = CONFIG.armas[j.arma];
+    const falta = j.municao + j.reserva < municao * 0.6;
+    const b = maisPerto(m, mundo.municoes, falta ? VE.municao : 8, (p) => !e.jogadores.some((o) => o.id !== m.id && o.estado === 'ativo' && o.reserva + porPonto < j.reserva && distancia(o, p) < 12));
+    if (!b) return false;
+    if (m.balas !== b.id) Object.assign(m, { balas: b.id, balasDesde: agora });
+    if (agora - m.balasDesde > 20) m.desistiu.set(b.id, agora + 60);
+    usar(m, j, b, 'municao');
     return true;
   }
 
@@ -502,6 +515,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       return;
     }
     if (cuidarDoAr(m, j)) return;
+    if (cuidarDaMunicao(m, j)) return;
     if (estrategia !== 'Mata' && m.fase === 'desce' && j.ar < 22 && !m.operador) m.fase = 'volta';
     if (m.fase === 'desce') {
       if (estrategia === 'Mata') varrerMata(m, j);

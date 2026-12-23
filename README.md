@@ -119,7 +119,7 @@ Os do link público ficam no servidor de lá e somem a cada publicação.
 
 ## Armas
 
-Na base, cada um escolhe a sua, sem custo: a **lançadora**, de 8 tiros pesados em pentes de 4; a **matraca**, automática, com 50 balas em pentes de 10; ou a **agulha**, de precisão e com luneta, com 4 balas em pentes de 2, em que duas matam a máquina e uma mata um sifão, em qualquer tamanho de grupo. O pente vazio troca sozinho, e `R` troca antes. Os números das três estão em `armas`, em `shared/config.js`. Para medir com robôs: `node ferramentas/robos.js <nome> --arma matraca`.
+Na base, cada um escolhe a sua, sem custo: a **lançadora**, de 8 tiros pesados em pentes de 4; a **matraca**, automática, com 50 balas em pentes de 10; ou a **agulha**, de precisão e com luneta, com 4 balas em pentes de 2, em que duas matam a máquina e uma mata um sifão, em qualquer tamanho de grupo. O pente vazio troca sozinho, e `R` troca antes. Pelo vale há caixas de munição, em lugares que mudam a cada partida: `E` põe as balas direto na reserva da arma na mão (`municoes` e `porPonto`). Os números das três estão em `armas`, em `shared/config.js`. Para medir com robôs: `node ferramentas/robos.js <nome> --arma matraca`.
 
 ## Gráficos
 

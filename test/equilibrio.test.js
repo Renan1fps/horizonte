@@ -64,6 +64,6 @@ test('pass list 28: passo, estado e envio dentro do limite com 4 robôs', (t) =>
     + `estado até ${maiorEstado} bytes; ${kbPorSeg.toFixed(1)} KB/s por cliente`);
   assert.ok(media <= 2);
   assert.ok(p99 <= 5);
-  assert.ok(maiorEstado <= 3 * 1024);
+  assert.ok(maiorEstado <= 3.5 * 1024);
   assert.ok(kbPorSeg <= 70);
 });

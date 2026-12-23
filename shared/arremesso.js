@@ -26,7 +26,7 @@ export function arremessar(mao, rotY, rotX) {
     let nz = z + vz * PASSO_SEG;
     const bate = Math.abs(nx) > VALE.meiaLargura || nz < 0 || nz > VALE.zMax
       || Math.hypot(nx - mao.x, nz - mao.z) > ISCA.alcance
-      || OBSTACULOS.some((t) => Math.hypot(t.x - nx, t.z - nz) < t.raio + QUICA);
+      || OBSTACULOS.some((t) => y < (t.topo ?? Infinity) && Math.hypot(t.x - nx, t.z - nz) < t.raio + QUICA);
     if (bate) {
       // Bateu num tronco ou chegou ao limite: cai ali mesmo.
       vx = vz = 0;
