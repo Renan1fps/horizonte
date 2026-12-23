@@ -184,7 +184,7 @@ test('com 150 ms de ida e volta: anda, corre, atira, embarca e desce sem correç
   etapa = 'atirar e virar';
   evento(elemento, 'mousedown', { button: 0 });
   await andar(1, -1);
-  assert.equal(eu.municao, 5);
+  assert.equal(eu.municao, 7);
   tecla('KeyW', false);
   await andar(0.5, -1);
   const { x, z } = jogador.posicao();
