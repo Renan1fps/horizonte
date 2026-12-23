@@ -234,6 +234,11 @@ export function criarRede({ aoMensagem, aoStatus }) {
       return misturarEstados(a, b, (alvo - a.tSeg) / (b.tSeg - a.tSeg));
     },
 
+    /** Extra: esta aba já entrou antes, e o servidor pode ter guardado o lugar. */
+    temLugar() {
+      return sessionStorage.getItem(CHAVE_DO_TOKEN) !== null;
+    },
+
     /** Ida e volta, em ms. */
     atrasoMs() {
       return atraso;

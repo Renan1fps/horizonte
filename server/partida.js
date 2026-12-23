@@ -843,6 +843,7 @@ export function criarPartida(
       const { juntoSeg, separadoSeg, viagensDoGuincho, guinchoSeg, ...resto } = contagem;
       return {
         semente,
+        cores: jogadores.map((j) => j.cor), // na ordem de Resultado.jogadores
         grupo: { juntoSeg: arredondar(juntoSeg), separadoSeg: arredondar(separadoSeg) },
         guincho: { viagens: viagensDoGuincho, seg: arredondar(guinchoSeg) },
         ...resto,

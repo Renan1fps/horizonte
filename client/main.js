@@ -1,6 +1,12 @@
-// ESQUELETO: a integração é da T12. Cria todos os módulos e desenha a cena vazia.
+// Junta os módulos: entrada, base, expedição, resumo e base de novo. Monta a Visao de cada quadro.
+//
+// Endereço: ?debug=1 liga o painel e as teclas de teste; ?foto=F1 a F6, com &min= para o minuto do
+// planeta, abre uma câmera fixa, sem interface e sem servidor; ?fps=30 baixa o limite de quadros.
 import { WebGLRenderer } from 'three';
-import { criarBase } from './base.js';
+import { CONFIG } from '../shared/config.js';
+import { aplicarResultado, cancelarExpedicao, iniciarExpedicao } from '../shared/economia.js';
+import { altura, centroDaTrilha } from '../shared/terreno.js';
+import { criarBase, lerPerfil, salvarPerfil } from './base.js';
 import { criarCena } from './cena.js';
 import { criarEntidades } from './entidades.js';
 import { criarHud } from './hud.js';
@@ -8,16 +14,24 @@ import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
 import { criarSom } from './som.js';
 
-const renderer = new WebGLRenderer({ antialias: true });
-document.querySelector('#cena').append(renderer.domElement);
+/** @typedef {import('../shared/contratos.js').Visao} Visao */
+/** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
-const rede = criarRede({ aoMensagem() {}, aoStatus() {} });
-const { scene, camera } = criarCena({ renderer });
-criarEntidades({ scene });
-criarJogador({ camera, elemento: renderer.domElement, enviar: rede.enviar });
-criarHud({ raiz: document.querySelector('#hud') });
-criarBase({ raiz: document.querySelector('#base'), aoEntrar() {}, aoPronto() {} });
-criarSom();
+const parametros = new URLSearchParams(location.search);
+const DEPURAR = parametros.get('debug') === '1';
+const FOTO = parametros.get('foto');
+
+const CHAVE_DO_NOME = 'horizonte.nome';
+const DT_MAXIMO = 0.1;
+const FPS_MAXIMO = 60; // num monitor de 144 Hz, desenhar mais só esquentaria a placa
+const EVENTOS_GUARDADOS = 60; // com a aba escondida não há quadros, e eles se acumulariam
+const DESPEDIDA_SEG = { decolagem: 4, mare: 2, 'todos-perdidos': 2 }; // da última cena até o resumo
+
+const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+document.querySelector('#cena').append(renderer.domElement);
+const cena = criarCena({ renderer });
+const { scene, camera } = cena;
+cena.qualidade('alta');
 
 function ajustarTamanho() {
   renderer.setSize(innerWidth, innerHeight);
@@ -27,5 +41,335 @@ function ajustarTamanho() {
 addEventListener('resize', ajustarTamanho);
 ajustarTamanho();
 
-// Os atualizar() entram na T12, quando houver uma Visao para entregar.
-renderer.setAnimationLoop(() => renderer.render(scene, camera));
+/** Chama quadro(dt, agora) no ritmo do monitor, até o limite de quadros por segundo. */
+function repetir(quadro) {
+  const pedido = Number(parametros.get('fps'));
+  const intervalo = 1000 / (pedido > 0 ? Math.min(pedido, FPS_MAXIMO) : FPS_MAXIMO);
+  const folga = 2; // o monitor não marca o tempo exato
+  let antes = performance.now();
+  let proximo = antes;
+  renderer.setAnimationLoop(() => {
+    const agora = performance.now();
+    if (agora < proximo - folga) return;
+    proximo = Math.max(proximo + intervalo, agora);
+    quadro(Math.min((agora - antes) / 1000, DT_MAXIMO), agora);
+    antes = agora;
+  });
+}
+
+const verDaCamera = () => ({
+  x: camera.position.x, y: camera.position.y, z: camera.position.z,
+  rotY: camera.rotation.y, rotX: camera.rotation.x,
+});
+
+if (FOTO) fotografar(FOTO, Number(parametros.get('min') ?? 5));
+else jogar();
+
+function jogar() {
+  const elemento = renderer.domElement;
+  const hud = criarHud({ raiz: document.querySelector('#hud') });
+  const raizDaBase = document.querySelector('#base');
+  const base = criarBase({ raiz: raizDaBase, aoEntrar, aoPronto });
+  const som = criarSom();
+  const rede = criarRede({ aoMensagem, aoStatus });
+  const raizDoHud = document.querySelector('#hud');
+  raizDoHud.hidden = true;
+
+  let nome = lerNome();
+  let meuId = null;
+  let sala = null;
+  let status = 'conectando';
+  // O pronto saiu, mas a sala ainda não confirmou: até lá, ela me mostrar sem ele não é perda.
+  let prontoNoAr = false;
+  /** @type {null | {partidaId:string, jogador:ReturnType<typeof criarJogador>,
+   *   entidades:ReturnType<typeof criarEntidades>, mundo:object|null, eventos:object[],
+   *   realinhar:boolean, visao:Visao|null, fim:null|{resultado:Resultado, restaSeg:number}}} */
+  let expedicao = null;
+
+  function lerNome() {
+    try {
+      return localStorage.getItem(CHAVE_DO_NOME) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  // Telas
+
+  function mostrarBase() {
+    if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores });
+  }
+
+  function mensagem(texto, botao, aoClicar) {
+    base.mostrar('mensagem', { texto, botao, aoClicar });
+  }
+
+  function tentarEntrar() {
+    mensagem('Entrando');
+    rede.enviar('entrar', { nome });
+  }
+
+  function aoEntrar(novo) {
+    som.iniciar();
+    nome = novo;
+    try {
+      localStorage.setItem(CHAVE_DO_NOME, nome);
+    } catch {
+      // Sem armazenamento, a pessoa digita o nome de novo na próxima vez.
+    }
+    tentarEntrar();
+  }
+
+  function aoPronto(extras) {
+    som.iniciar();
+    const inicio = iniciarExpedicao(lerPerfil(), extras);
+    if (!inicio) {
+      // Os pontos mudaram, por exemplo em outra aba. A base relê o perfil.
+      base.esconder();
+      mostrarBase();
+      return;
+    }
+    salvarPerfil(inicio.perfil);
+    prontoNoAr = true;
+    rede.enviar('pronto', { equipamento: inicio.equipamento });
+  }
+
+  // Expedição
+
+  function comecar(partidaId) {
+    if (expedicao?.partidaId === partidaId) {
+      // Voltou de uma queda da conexão: continua de onde o servidor guardou.
+      expedicao.realinhar = true;
+      return;
+    }
+    encerrar();
+    prontoNoAr = false;
+    base.esconder();
+    hud.reiniciar();
+    raizDoHud.hidden = false;
+    expedicao = {
+      partidaId,
+      jogador: criarJogador({ camera, elemento, enviar: rede.enviar }),
+      entidades: criarEntidades({ scene }),
+      mundo: null, eventos: [], realinhar: false, visao: null, fim: null,
+    };
+    hud.aviso('Clique na tela para controlar. Esc solta o mouse.');
+  }
+
+  function encerrar() {
+    if (!expedicao) return;
+    const { jogador, entidades } = expedicao;
+    expedicao = null;
+    jogador.destruir();
+    entidades.destruir();
+    som.silenciar();
+    raizDoHud.hidden = true;
+    renderer.clear();
+  }
+
+  function mostrarResumo(resultado) {
+    encerrar();
+    base.mostrar('resumo', { meuId, resultado });
+    mostrarBase(); // só entra quando a pessoa sair do resumo
+  }
+
+  /** @param {Resultado} resultado */
+  function terminar(resultado) {
+    salvarPerfil(aplicarResultado(lerPerfil(), resultado, meuId));
+    prontoNoAr = false;
+    if (expedicao?.visao) expedicao.fim = { resultado, restaSeg: DESPEDIDA_SEG[resultado.motivo] };
+    else mostrarResumo(resultado);
+  }
+
+  /** O servidor não conhece mais a expedição: os extras pagos voltam como pontos. */
+  function perderExpedicao() {
+    const perfil = lerPerfil();
+    if (perfil.emExpedicao) salvarPerfil(cancelarExpedicao(perfil));
+    if (!expedicao) return false;
+    encerrar();
+    mensagem('A expedição se perdeu com o servidor. Os extras que você comprou voltaram como pontos.', 'Voltar à base', mostrarBase);
+    return true;
+  }
+
+  // Rede
+
+  function aoStatus(novo, motivo) {
+    status = novo;
+    if (novo === 'recusado' && motivo === 'substituida') {
+      encerrar();
+      mensagem('O jogo foi aberto em outra aba, e o seu lugar agora é lá.');
+    } else if (novo === 'reconectando' && !expedicao && meuId && !raizDaBase.querySelector('.tela-resumo')) {
+      mensagem('Sem conexão com o servidor. Tentando de novo a cada 2 segundos.');
+    }
+  }
+
+  function aoSala(msg) {
+    sala = msg;
+    if (msg.fase === 'expedicao') return; // comecou vem logo atrás
+    const eu = msg.jogadores.find(({ id }) => id === meuId);
+    if (eu?.pronto) prontoNoAr = false;
+    else if (!prontoNoAr && !expedicao?.fim && perderExpedicao()) return;
+    if (!expedicao) mostrarBase();
+  }
+
+  function aoMensagem(msg) {
+    switch (msg.tipo) {
+      case 'bemvindo':
+        meuId = msg.id;
+        if (prontoNoAr) base.esconder(); // o pronto se perdeu no caminho
+        prontoNoAr = false;
+        break;
+      case 'recusado':
+        encerrar();
+        mensagem(msg.motivo === 'cheia'
+          ? `A sala já tem ${CONFIG.maxJogadores} pessoas.`
+          : 'O grupo já está no vale. Entre quando a expedição terminar.', 'Tentar de novo', tentarEntrar);
+        break;
+      case 'sala':
+        aoSala(msg);
+        break;
+      case 'comecou':
+        comecar(msg.partidaId);
+        break;
+      case 'mundo':
+        if (expedicao) expedicao.mundo = msg;
+        break;
+      case 'evento':
+        if (!expedicao) break;
+        expedicao.eventos.push(msg);
+        if (expedicao.eventos.length > EVENTOS_GUARDADOS) expedicao.eventos.shift();
+        break;
+      case 'estado': {
+        if (!expedicao?.realinhar) break;
+        expedicao.realinhar = false;
+        const eu = msg.jogadores.find(({ id }) => id === meuId);
+        if (eu) expedicao.jogador.corrigir(eu.x, eu.z);
+        break;
+      }
+      case 'corrigir':
+        expedicao?.jogador.corrigir(msg.x, msg.z);
+        break;
+      case 'fim': {
+        const { tipo, ...resultado } = msg;
+        terminar(resultado);
+        break;
+      }
+    }
+  }
+
+  // Quadro
+
+  function andar(dt, agora) {
+    const { jogador, entidades, mundo, fim } = expedicao;
+    const estado = rede.estadoEm(agora) ?? expedicao.visao?.estado;
+    const noServidor = estado?.jogadores.find(({ id }) => id === meuId);
+    if (!mundo || !noServidor) return;
+
+    /** @type {Visao} */
+    const visao = {
+      meuId, estado, mundo, eventos: expedicao.eventos.splice(0), eu: noServidor,
+      camera: verDaCamera(), distMaquina: Infinity,
+    };
+    // A câmera anda primeiro: todo o resto é desenhado e ouvido a partir dela.
+    jogador.atualizar(dt, visao);
+    visao.camera = verDaCamera();
+    if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
+      visao.eu = { ...noServidor, ...jogador.posicao() };
+    }
+    const ouvido = noServidor.estado === 'morto' ? visao.camera : visao.eu;
+    visao.distMaquina = Math.hypot(estado.maquina.x - ouvido.x, estado.maquina.z - ouvido.z);
+    expedicao.visao = visao;
+
+    cena.atualizar(dt, visao);
+    entidades.atualizar(dt, visao);
+    som.atualizar(dt, visao);
+    hud.conexao(status, rede.atrasoMs());
+    hud.atualizar(dt, visao);
+    renderer.render(scene, camera);
+
+    if (fim) {
+      fim.restaSeg -= dt;
+      if (fim.restaSeg <= 0) mostrarResumo(fim.resultado);
+    }
+  }
+
+  repetir((dt, agora) => {
+    if (expedicao) andar(dt, agora); // fora dela, as telas cobrem tudo
+  });
+
+  // Depois de recarregar a página, só um clique libera o som.
+  elemento.addEventListener('pointerdown', () => som.iniciar());
+
+  if (DEPURAR) {
+    const camada = (i) => () => ({ cmd: 'camada', arg: { id: meuId, camada: CONFIG.camadas[i].nome } });
+    const atalhos = {
+      Digit1: camada(0),
+      Digit2: camada(1),
+      Digit3: camada(2),
+      Digit4: () => ({ cmd: 'ar', arg: { id: meuId } }),
+      Digit5: () => ({ cmd: 'maquina', arg: { id: meuId } }),
+      Digit6: () => ({ cmd: 'motor' }),
+    };
+    addEventListener('keydown', (e) => {
+      if (expedicao && !e.repeat && atalhos[e.code]) rede.enviar('depurar', atalhos[e.code]());
+    });
+    globalThis.horizonte = { renderer, scene, camera, cena, som, rede, visao: () => expedicao?.visao ?? null };
+  }
+
+  // Compila os materiais enquanto a pessoa ainda está nas telas.
+  renderer.compileAsync(scene, camera);
+
+  // Recarregar a página volta ao mesmo lugar: rede.js guardou o token desta aba.
+  if (rede.temLugar() && nome) tentarEntrar();
+  else base.mostrar('entrada', { nome });
+}
+
+/** As câmeras da seção 11 da TECH-SPEC. dx é medido da trilha; rotY π olha para o Fundo. */
+function fotografar(qual, minuto) {
+  const { nucleo } = CONFIG;
+  const CAMERAS = {
+    F1: { z: 50, dx: 2, rotX: -0.13 },
+    F2: { z: 125, rotX: -0.03 },
+    F3: { z: 220, rotX: 0.02 },
+    F4: { z: 285, x: 9, rotX: -0.05 },
+    F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
+    F6: { z: 220, rotX: -0.01, maquina: { x: centroDaTrilha(245) + 1, z: 245, rotY: 0.5, estado: 'escutar' } },
+  };
+  const { z, dx = 0, x = centroDaTrilha(z) + dx, rotX, olhar, maquina } = CAMERAS[qual] ?? CAMERAS.F1;
+  const rotY = olhar ? Math.atan2(x - olhar.x, z - olhar.z) : Math.PI;
+  camera.rotation.order = 'YXZ';
+  camera.position.set(x, altura(z) + 1.65, z);
+  camera.rotation.set(rotX, rotY, 0);
+
+  const camada = CONFIG.camadas.findLast(({ zMin }) => z >= zMin);
+  const eu = {
+    id: 'foto', nome: '', cor: 0, x, z, rotY, rotX, postura: 'pe', camada: camada.nome,
+    ritmo: camada.ritmo, fator: 1, ar: 100, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 0,
+    municao: 0, iscas: 0, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
+  };
+  const visao = {
+    meuId: eu.id, eu, eventos: [], camera: verDaCamera(),
+    mundo: { versao: 1, itens: [], capsulas: [], recargasDaNave: 0 },
+    distMaquina: maquina ? Math.hypot(maquina.x - x, maquina.z - z) : CONFIG.vale.zMax,
+    estado: {
+      seq: 0, tSeg: 0, planetaMin: minuto, ritmo: 1, motorRestaSeg: null, jogadores: [eu], iscas: [],
+      maquina: maquina ?? { x: 0, z: 0, rotY: 0, estado: 'vagar' },
+      guincho: { pos: 0, operador: null, passageiros: [] },
+      nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
+    },
+  };
+  const entidades = criarEntidades({ scene });
+  // A luz e a neblina chegam ao lugar aos poucos: adianta 3 s antes da primeira imagem.
+  for (let i = 0; i < 30; i++) {
+    cena.atualizar(0.1, visao);
+    entidades.atualizar(0.1, visao);
+  }
+  // A imagem é parada: desenha uma vez, e de novo só se a janela mudar de tamanho.
+  const desenhar = () => renderer.render(scene, camera);
+  addEventListener('resize', desenhar);
+  desenhar();
+  requestAnimationFrame(() => {
+    document.documentElement.dataset.foto = 'pronta'; // para as capturas
+  });
+  if (DEPURAR) globalThis.horizonte = { renderer, scene, camera, cena, visao: () => visao };
+}
