@@ -12,8 +12,9 @@ import { criarAmbiente } from './ambiente.js';
 import { criarCeu, raioDoBuraco } from './ceu.js';
 import { NIVEIS } from './graficos.js';
 import { criarPos } from './pos.js';
+import { quantoDesfez, quantoEntorta } from './desfazer.js';
 import { criarPuxao, tremor } from './puxao.js';
-import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/atmosfera.js';
+import { AR, GLSL_RECORTE, criarMaterial, criarSombra } from './shaders/atmosfera.js';
 import { CASCA, CASCA_DO_GALHO, CHAO, PEDRA } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
 import {
@@ -64,7 +65,8 @@ function alturaVisual(x, z) {
   const fim = Math.max(0, z - vale.zMax - 3);
   const atras = Math.max(0, -z - 3);
   // No fim do vale a parede é baixa no meio, para o buraco negro aparecer.
-  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) * (1 + 0.4 * ondula(x * 1.1 + 9, z * 0.4)) + atras ** 1.15 * 0.3;
+  const dentes = 1 - Math.abs(ondula(x * 1.7 + 9, z * 0.9 + x * 0.3)) * 1.5; // cristas partidas, com gargantas entre elas
+  sobe += fim ** 1.1 * (0.045 + 0.23 * suave(5, 85, Math.abs(x)) * (0.55 + 0.75 * dentes) + 0.05 * suave(10, 30, Math.abs(x)) * ondula(x * 5, z * 3)) + atras ** 1.15 * 0.3;
   return base + Math.max(0, sobe) - (lado > 0 ? 0 : 0.02);
 }
 
@@ -185,18 +187,98 @@ function geometriaDoTronco() {
   return g;
 }
 
-/** Galhos e folhas de uma árvore de altura 1. `morta` só tem galhos. */
-function geometriasDaCopa(semente, morta = false) {
+/** Tronco de árvore morta, no mesmo tamanho: raízes à mostra, corpo irregular e ponta partida em lascas. */
+function geometriaDoTroncoMorto() {
+  const sorteio = gerador(211);
+  const malha = criarMalha();
+  const LADOS = 18;
+  const alturas = [-0.05, 0, 0.01, 0.024, 0.045, 0.08, 0.14, 0.22, 0.32, 0.43, 0.55, 0.67, 0.78, 0.86];
+  const lasca = Array.from({ length: LADOS }, (_, k) => (k % 3 === 0 ? 0.05 + sorteio() * 0.13 : sorteio() * 0.035));
+  const aneis = alturas.map((h, i) => {
+    const acima = Math.max(h, 0);
+    const ultimo = i === alturas.length - 1;
+    const anel = [];
+    for (let k = 0; k <= LADOS; k++) {
+      const a = (k / LADOS) * Math.PI * 2;
+      const raiz = Math.exp(-acima * 26) * (0.3 + 0.42 * Math.max(0, Math.cos(a * 5 + 1)) ** 2);
+      const gomo = 1 + 0.07 * Math.cos(a * 3 + h * 9) + 0.06 * Math.cos(a * 7 - h * 23) + 0.05 * Math.sin(h * 41);
+      const r = (1 - 0.72 * acima ** 0.75) * gomo + raiz;
+      const y = h + (ultimo ? lasca[k % LADOS] : 0);
+      const fino = ultimo && lasca[k % LADOS] > 0.045 ? 0.8 : 1;
+      anel.push(malha.ponto(
+        new Vector3(Math.cos(a) * r * fino + 0.3 * Math.sin(acima * 5) * acima, y, Math.sin(a) * r * fino + 0.2 * Math.sin(acima * 7) * acima),
+        new Vector3(Math.cos(a), 0, Math.sin(a)), k / LADOS, y,
+      ));
+    }
+    return anel;
+  });
+  for (let i = 0; i + 1 < aneis.length; i++) {
+    for (let k = 0; k < LADOS; k++) malha.quadro(aneis[i][k], aneis[i][k + 1], aneis[i + 1][k], aneis[i + 1][k + 1]);
+  }
+  // O miolo oco: desce por dentro das lascas.
+  const h = 0.8;
+  const fundo = malha.ponto(new Vector3(0.3 * Math.sin(h * 5) * h, h, 0.2 * Math.sin(h * 7) * h), new Vector3(0, 1, 0), 0.5, h);
+  const beira = aneis.at(-1);
+  for (let k = 0; k < LADOS; k++) malha.quadro(beira[k], beira[k + 1], fundo, fundo);
+  const g = malha.pronta();
+  g.computeVertexNormals();
+  const n = g.attributes.normal;
+  for (const anel of aneis) {
+    const soma = new Vector3().fromBufferAttribute(n, anel[0]).add(new Vector3().fromBufferAttribute(n, anel[LADOS])).normalize();
+    for (const k of [anel[0], anel[LADOS]]) n.setXYZ(k, soma.x, soma.y, soma.z);
+  }
+  return g;
+}
+
+/** Galhos secos, tortos e partidos, que se dividem em dois até ficarem finos. */
+function geometriaDosGalhosMortos(semente) {
+  const sorteio = gerador(semente);
+  const malha = criarMalha();
+  const crescer = (inicio, rumo, comprimento, grosso, nivel) => {
+    const passos = nivel === 0 ? 5 : 3;
+    const pontos = [inicio];
+    const raios = [grosso];
+    const pos = inicio.clone();
+    const dir = rumo.clone();
+    for (let i = 1; i <= passos; i++) {
+      dir.x += (sorteio() - 0.5) * 0.75;
+      dir.y += (sorteio() - 0.42) * 0.6;
+      dir.z += (sorteio() - 0.5) * 0.75;
+      dir.normalize();
+      pos.addScaledVector(dir, comprimento / passos);
+      pontos.push(pos.clone());
+      raios.push(grosso * (1 - 0.72 * (i / passos)));
+      if (nivel < 2 && i > 1 && sorteio() < 0.7) {
+        const lado = new Vector3(sorteio() - 0.5, sorteio() * 0.5, sorteio() - 0.5).normalize();
+        crescer(pos.clone(), dir.clone().lerp(lado, 0.6).normalize(), comprimento * (0.35 + sorteio() * 0.25), raios[i] * 0.75, nivel + 1);
+      }
+    }
+    malha.tubo(pontos, raios, [6, 4, 3][nivel]);
+  };
+  for (let i = 0; i < 9; i++) {
+    const h = 0.33 + (i / 9) * 0.5;
+    const a = i * 2.4 + sorteio() * 0.9;
+    const quebrado = sorteio() < 0.35 ? 0.4 : 1; // alguns só sobraram o toco
+    crescer(
+      new Vector3(0, h, 0), new Vector3(Math.cos(a), 0.12 + sorteio() * 0.5, Math.sin(a)).normalize(),
+      (0.27 - 0.15 * (i / 9)) * (0.75 + sorteio() * 0.5) * quebrado, 0.0135 * (1.2 - i / 12), 0,
+    );
+  }
+  return malha.pronta();
+}
+
+/** Galhos e folhas de uma árvore de altura 1. */
+function geometriasDaCopa(semente) {
   const sorteio = gerador(semente);
   const galhos = criarMalha();
   const folhas = criarMalha();
   const centro = new Vector3(0, 0.78, 0);
   const pontas = [];
-  const quantos = morta ? 9 : 13;
+  const quantos = 13;
   for (let i = 0; i < quantos; i++) {
-    const h = (morta ? 0.34 : 0.4) + (i / quantos) * 0.56;
+    const h = 0.4 + (i / quantos) * 0.56;
     const a = i * 2.4 + sorteio() * 0.8;
-    const alcance = (0.3 - 0.2 * (i / quantos)) * (0.75 + sorteio() * 0.5) * (morta ? 0.8 : 1);
+    const alcance = (0.3 - 0.2 * (i / quantos)) * (0.75 + sorteio() * 0.5);
     const inicio = new Vector3(0, h, 0);
     const meio = new Vector3(Math.cos(a) * alcance * 0.5, h + 0.035 + sorteio() * 0.03, Math.sin(a) * alcance * 0.5);
     const fim = new Vector3(
@@ -204,10 +286,6 @@ function geometriasDaCopa(semente, morta = false) {
     );
     const grosso = 0.011 * (1.25 - i / quantos);
     galhos.tubo([inicio, meio, fim], [grosso, grosso * 0.65, grosso * 0.15], 6);
-    if (morta) {
-      const desvio = new Vector3(Math.cos(a - 0.9), 0.5, Math.sin(a - 0.9)).multiplyScalar(alcance * 0.4);
-      galhos.tubo([meio, meio.clone().add(desvio)], [grosso * 0.5, grosso * 0.1], 4);
-    }
     pontas.push(fim, meio.clone().lerp(fim, 0.45));
   }
   pontas.push(new Vector3(0, 1, 0), new Vector3(0, 0.93, 0));
@@ -216,7 +294,7 @@ function geometriasDaCopa(semente, morta = false) {
   const cima = new Vector3();
   const giro = new Quaternion();
   const normal = new Vector3();
-  for (const ponta of morta ? [] : pontas) {
+  for (const ponta of pontas) {
     for (let c = 0; c < 5; c++) {
       const pos = ponta.clone().add(
         new Vector3(sorteio() - 0.5, (sorteio() - 0.5) * 0.55, sorteio() - 0.5).multiplyScalar(0.13),
@@ -234,7 +312,7 @@ function geometriasDaCopa(semente, morta = false) {
       folhas.quadro(...cantos);
     }
   }
-  return { galhos: galhos.pronta(), folhas: morta ? null : folhas.pronta() };
+  return { galhos: galhos.pronta(), folhas: folhas.pronta() };
 }
 
 /** Moita de frondes que sobem e caem, com 1 m de raio. */
@@ -308,7 +386,7 @@ function geometriaDaPedra(detalhe) {
 /** Onde fica cada coisa. A semente é fixa: todos veem o mesmo vale. */
 function plantar() {
   const sorteio = gerador(97);
-  const lista = { troncos: [], copas: [[], [], []], mortas: [], samambaias: [], capim: [], pedras: [] };
+  const lista = { troncos: [], troncosMortos: [], copas: [[], [], []], mortas: [], samambaias: [], capim: [], pedras: [] };
   const cor = new Color();
   const matriz = new Matrix4();
   const giro = new Quaternion();
@@ -325,8 +403,8 @@ function plantar() {
 
   function arvore(x, z, raio, alto) {
     const y = alturaVisual(x, z);
-    lista.troncos.push(pecas(x, y, z, raio, alto, raio));
     const camada = camadaEm(z);
+    lista[camada === 'Fundo' ? 'troncosMortos' : 'troncos'].push(pecas(x, y, z, raio, alto, raio));
     const largo = alto * (0.85 + sorteio() * 0.4) * (camada === 'Crista' ? 0.8 : 1);
     if (camada === 'Fundo') {
       lista.mortas.push(pecas(x, y, z, largo, alto, largo));
@@ -342,7 +420,7 @@ function plantar() {
   // Os que saíram do caminho do guincho ainda gastam o sorteio deles: o resto da floresta fica onde estava.
   const existem = new Set(TRONCOS);
   for (const t of PLANTIO) {
-    const antes = [lista.troncos, lista.mortas, ...lista.copas].map((l) => [l, l.length]);
+    const antes = [lista.troncos, lista.troncosMortos, lista.mortas, ...lista.copas].map((l) => [l, l.length]);
     arvore(t.x, t.z, t.raio, t.altura);
     if (!existem.has(t)) for (const [l, quantos] of antes) l.length = quantos;
   }
@@ -438,7 +516,7 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
     malha.receiveShadow = true;
     if (sombra) malha.customDepthMaterial = sombra;
     scene.add(malha);
-    malhas.push({ malha, alcance, todas: grupo.length });
+    malhas.push({ malha, alcance, todas: grupo.length, raio: malha.boundingSphere.radius });
   }
   return malhas;
 }
@@ -450,10 +528,10 @@ const CADA_RAMO = `
   vec3 virada = texture2D(uJeito, vMapUv).rgb * 2. - 1.; // cada folha pega a luz do seu jeito
   normal = normalize(normal + ramo * .4 + (viewMatrix * vec4(virada, 0.)).xyz * .75);`;
 
-function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda, jeito }) {
+function folhagem(nome, map, { alphaTest, vento, inclina, solta, atravessa, lado, volume, soNaBorda, jeito }) {
   return criarMaterial(
     { map, alphaTest, side: DoubleSide },
-    { nome, vento, inclina, folhagem: atravessa, soNaBorda,
+    { nome, vento, inclina, solta, folhagem: atravessa, soNaBorda,
       ...(jeito && { funcoes: 'uniform sampler2D uJeito;', uniforms: { uJeito: { value: jeito } } }),
       cor: `gRugoso = .6; ${soNaBorda ? DENTRO_DA_COPA : ''}
         ${GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2))}`,
@@ -471,27 +549,29 @@ function montarFloresta(scene, texturas, imagens) {
   // Tronco, galhos e folhas têm a mesma altura e a mesma curva: entortam juntos.
   const arvoreInclina = { forca: 0.11, altura: 'max(position.y, 0.) * max(position.y, 0.)' };
   const baixoInclina = { forca: 0.75, altura: 'position.y * position.y' };
-  const casca = criarMaterial({}, { ...CASCA, inclina: arvoreInclina, uniforms: { uCasca, uCascaRelevo } });
-  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, inclina: arvoreInclina, uniforms: { uCasca, uCascaRelevo } });
-  const pedra = criarMaterial({}, { ...PEDRA, uniforms: texturas });
+  const casca = criarMaterial({}, { ...CASCA, inclina: arvoreInclina, solta: true, uniforms: { uCasca, uCascaRelevo } });
+  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, inclina: arvoreInclina, solta: true, uniforms: { uCasca, uCascaRelevo } });
+  const pedra = criarMaterial({}, { ...PEDRA, solta: true, uniforms: texturas });
   const ventoDaCopa = { forca: 0.0035, altura: 'max(position.y - .3, 0.) * 2.' };
   const ventoBaixo = { forca: 0.045, altura: 'position.y * position.y' };
   const { cor: ramo, jeito } = texturasDoRamo(imagens.ramo);
   const samambaia = texturaDeSamambaia();
 
-  por(lista.troncos, geometriaDoTronco(), casca);
-  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, atravessa: 3.6, lado: 1024, volume: 0.12, soNaBorda: true, jeito });
-  const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.55);
+  const sombraSolta = { sombra: criarSombra({ solta: true }) };
+  por(lista.troncos, geometriaDoTronco(), casca, sombraSolta);
+  por(lista.troncosMortos, geometriaDoTroncoMorto(), casca, sombraSolta);
+  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, solta: true, atravessa: 3.6, lado: 1024, volume: 0.12, soNaBorda: true, jeito });
+  const sombraDaCopa = criarSombra({ map: ramo, vento: ventoDaCopa, alphaTest: 0.55, solta: true });
   lista.copas.forEach((pecas, i) => {
     const { galhos, folhas } = geometriasDaCopa(100 + i);
-    por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, cascaDoGalho);
+    por(pecas.map(({ z, matriz }) => ({ z, matriz })), galhos, cascaDoGalho, sombraSolta);
     por(pecas, folhas, verdes, { sombra: sombraDaCopa });
   });
-  por(lista.mortas, geometriasDaCopa(200, true).galhos, cascaDoGalho);
+  por(lista.mortas, geometriaDosGalhosMortos(200), cascaDoGalho, sombraSolta);
   por(
     lista.samambaias, geometriaDaSamambaia(),
     folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.3, lado: 256, volume: 0.12 }),
-    { sombra: criarSombraComVento(samambaia, ventoBaixo, 0.35), alcance: 0.8 },
+    { sombra: criarSombra({ map: samambaia, vento: ventoBaixo, alphaTest: 0.35 }), alcance: 0.8 },
   );
   const antesDoCapim = malhas.length;
   por(
@@ -575,7 +655,7 @@ export function criarCena({ renderer, imagens }) {
   const { malhas, capim } = montarFloresta(scene, texturas, imagens);
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
-  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), texturas, alturaEm: alturaVisual });
+  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), geometriaDoPedaco: geometriaDaPedra(1), texturas, alturaEm: alturaVisual });
   const ambiente = criarAmbiente({ renderer, scene, uniformes: ceu.uniformes });
   const pos = criarPos({ renderer, scene, camera, luz: ceu.luz });
 
@@ -604,9 +684,10 @@ export function criarCena({ renderer, imagens }) {
   /** O que a neblina já cobriu não é desenhado. */
   function esconderLonge() {
     const vista = Math.sqrt(3) / agora.densidade;
-    for (const { malha, alcance } of malhas) {
-      const { center, radius } = malha.boundingSphere;
-      malha.visible = center.distanceTo(camera.position) - radius < vista * alcance;
+    for (const { malha, alcance, raio } of malhas) {
+      const { center } = malha.boundingSphere;
+      malha.boundingSphere.radius = raio + 30 * AR.uDesfaz.value; // o que se soltou voa para longe do lugar
+      malha.visible = center.distanceTo(camera.position) - raio < vista * alcance;
     }
   }
 
@@ -667,10 +748,12 @@ export function criarCena({ renderer, imagens }) {
     },
     /** @param {number} dt @param {Visao} visao  chame depois de mover a câmera */
     atualizar(dt, visao) {
+      AR.uDesfaz.value = quantoDesfez(visao.estado.planetaMin);
       ceu.atualizar(dt, visao);
       ambiente.atualizar(dt, visao.estado.planetaMin, ceu.luzDoChao);
       tremer(dt);
-      puxao.atualizar(dt, camera, AR.uAtracao.value);
+      puxao.atualizar(dt, camera, AR.uAtracao.value, AR.uDesfaz.value);
+      pos.entortar(dt, quantoEntorta(AR.uDesfaz.value, tremeu.ligado));
       polen.uniforms.uFolga.value = Math.cos(raioDoBuraco(visao.estado.planetaMin) * 1.3);
       respirar(dt, visao.eu.fator);
       ceu.seguir(camera);
