@@ -148,7 +148,9 @@
 .hud .mira[data-mirando='sim'] { --abre: 11px; opacity: 1; }
 .hud .reserva { opacity: 0.75; }
 .hud .recarga { position: absolute; top: 2.6em; left: 0; transform: translateX(-50%); width: 7.5em; text-align: center; font-weight: 600; }
-.hud .recarga i { display: block; height: 4px; margin-top: 0.3em; background: linear-gradient(90deg, var(--ambar) calc(var(--parte, 0) * 100%), rgb(247 236 220 / 0.3) 0); }
+/* Cor lisa e escala, sem degradê: o primeiro degradê desenhado no meio da partida segurava o quadro por 90 ms. */
+.hud .recarga i { display: block; height: 4px; margin-top: 0.3em; background: rgb(247 236 220 / 0.3); }
+.hud .recarga i::after { content: ''; display: block; height: 100%; background: var(--ambar); transform: scaleX(var(--parte, 0)); transform-origin: left; }
 .hud .recarga.sem { color: var(--perigo); }
 /* A vista pela luneta: um círculo nítido, o resto preto, e dois fios finos que se cruzam no ponto. */
 .hud .luneta { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0 41vh, rgb(0 0 0 / 0.75) 43vh, #000 44.5vh); }

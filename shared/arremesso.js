@@ -1,6 +1,6 @@
 // O arremesso da isca, igual no cliente, que desenha o arco, e no servidor, que decide onde ela cai.
 import { CONFIG } from './config.js';
-import { TRONCOS, altura } from './terreno.js';
+import { OBSTACULOS, altura } from './terreno.js';
 
 const { isca: ISCA, vale: VALE } = CONFIG;
 const PASSO_SEG = 1 / 30;
@@ -26,7 +26,7 @@ export function arremessar(mao, rotY, rotX) {
     let nz = z + vz * PASSO_SEG;
     const bate = Math.abs(nx) > VALE.meiaLargura || nz < 0 || nz > VALE.zMax
       || Math.hypot(nx - mao.x, nz - mao.z) > ISCA.alcance
-      || TRONCOS.some((t) => Math.hypot(t.x - nx, t.z - nz) < t.raio + QUICA);
+      || OBSTACULOS.some((t) => Math.hypot(t.x - nx, t.z - nz) < t.raio + QUICA);
     if (bate) {
       // Bateu num tronco ou chegou ao limite: cai ali mesmo.
       vx = vz = 0;

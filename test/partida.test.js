@@ -906,6 +906,7 @@ test('a máquina morre, o corpo fica e outra chega longe, fora da vista', () => 
   const vida = CONFIG.maquina.vida[3];
   let dados = 0;
   for (const id of ['a', 'b', 'c']) {
+    if (dados === vida) break;
     if (id !== 'a') t.levar(id, { x: 0, z: nave.z + 20 });
     t.p.mirar(id, true);
     for (let i = 0; i < 6 && dados < vida; i++, dados++) {

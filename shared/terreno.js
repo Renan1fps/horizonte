@@ -143,9 +143,15 @@ const noTrajetoDoGuincho = ({ x, z, raio }) =>
 /** Os que existem: ninguém fica no caminho da cabine. @type {readonly Tronco[]} */
 export const TRONCOS = Object.freeze(PLANTIO.filter((t) => !noTrajetoDoGuincho(t)));
 
+/** O casco da nave caída, atrás do Núcleo. Não é tronco: quem desenha árvores não o vê. */
+export const CASCO = Object.freeze([-2.8, 0.7, 4.2].map((x) => Object.freeze({ x, z: 554, raio: 2.8 })));
+
+/** Tudo o que barra gente, bicho, tiro e isca. @type {readonly {x:number, z:number, raio:number}[]} */
+export const OBSTACULOS = Object.freeze([...TRONCOS, ...CASCO]);
+
 /**
- * Tira um círculo de dentro dos troncos e o mantém no vale. O centro pode ir de z 0 a z 560.
- * Até 1,3 m de raio, a folga entre troncos garante que só um empurra por vez.
+ * Tira um círculo de dentro dos troncos e do casco e o mantém no vale. O centro pode ir de z 0 a z 560.
+ * Até 1,3 m de raio, a folga entre troncos garante que só um empurra por vez; entre as partes do casco, as voltas resolvem.
  * @returns {{x:number, z:number}}
  */
 export function resolverColisao(x, z, raio) {
@@ -153,9 +159,9 @@ export function resolverColisao(x, z, raio) {
   let px = limitar(x, -xMax, xMax);
   let pz = limitar(z, 0, vale.zMax);
 
-  for (let volta = 0; volta < 8; volta++) {
+  for (let volta = 0; volta < 24; volta++) {
     let empurrou = false;
-    for (const t of TRONCOS) {
+    for (const t of OBSTACULOS) {
       const minimo = t.raio + raio;
       const dx = px - t.x;
       const dz = pz - t.z;

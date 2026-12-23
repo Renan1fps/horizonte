@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import {
-  PLANTIO, TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
+  CASCO, PLANTIO, TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
 } from '../shared/terreno.js';
 
 const { vale, nave, nucleo, guincho } = CONFIG;
@@ -40,7 +40,8 @@ test('a trilha é livre do início ao fim', () => {
   for (let z = 0; z <= vale.zMax; z += 0.25) {
     const x = centroDaTrilha(z);
     assert.ok(Math.abs(x) <= 8);
-    assert.deepEqual(resolverColisao(x, z, 0.4), { x, z });
+    // Depois do Núcleo, a nave caída fecha o caminho.
+    if (z < 550) assert.deepEqual(resolverColisao(x, z, 0.4), { x, z });
     for (const t of TRONCOS) {
       assert.ok(distancia({ x, z }, t) >= vale.trilhaLivre + t.raio - 0.01, `z ${z}`);
     }
@@ -117,4 +118,20 @@ test('gerador fica em [0,1) e repete com a mesma semente', () => {
     assert.ok(n >= 0 && n < 1);
     assert.equal(n, b());
   }
+});
+
+test('o casco da nave caída barra gente e bicho, sem tapar o Núcleo', () => {
+  for (const raio of [0.4, CONFIG.sifao.folga, CONFIG.maquina.raioCorpo]) {
+    for (let angulo = 0; angulo < Math.PI * 2; angulo += 0.1) {
+      // Vem de fora e insiste em passar pelo meio.
+      let p = resolverColisao(0.7 + Math.sin(angulo) * 12, 554 + Math.cos(angulo) * 12, raio);
+      for (let passo = 0; passo < 150; passo++) {
+        const falta = Math.hypot(0.7 - p.x, 554 - p.z);
+        p = resolverColisao(p.x + ((0.7 - p.x) / falta) * 0.2, p.z + ((554 - p.z) / falta) * 0.2, raio);
+        for (const c of CASCO) assert.ok(distancia(p, c) >= c.raio + raio - 0.02, `${p.x}, ${p.z}, raio ${raio}`);
+      }
+    }
+  }
+  assert.ok(distancia(resolverColisao(nucleo.x, nucleo.z, 0.4), nucleo) < 0.01);
+  assert.ok(!TRONCOS.some((t) => CASCO.includes(t)));
 });

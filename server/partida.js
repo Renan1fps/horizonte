@@ -6,7 +6,7 @@ import { CONFIG } from '../shared/config.js';
 import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { AVISOS_DA_MARE_MIN, calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
 import {
-  TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
+  OBSTACULOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
 } from '../shared/terreno.js';
 import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
@@ -896,7 +896,7 @@ export function criarPartida(
       .sort((a, b) => a.ao - b.ao)[0];
     if (!tocado) return;
     const caminho = { x: dir.x * tocado.ao, z: dir.z * tocado.ao };
-    if (TRONCOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
+    if (OBSTACULOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
     avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma, ...(solto() > 0 && { ergue: alturaSolta(tocado.sifao?.id ?? 'm0', tocado.sifao ? SOLTOS.sifaoErgue : SOLTOS.maquinaErgue) }) });
     if (tocado.sifao) ferirSifao(tocado.sifao, j.id, dano.sifao);
     else ferirMaquina(j.id, tirosNaMaquina ? VIDA_DA_MAQUINA / tirosNaMaquina : dano.maquina);
