@@ -10,6 +10,9 @@ export const SITUACOES = {
   'Camada Crista': { fica: (v) => { v.eu.camada = 'Crista'; } },
   'Camada Fundo': { fica: (v) => { v.eu.camada = 'Fundo'; } },
   'Meu passo': { uma: (v) => evento(v, 'passo', 'a', { postura: 'pe' }) },
+  'Andar na Crista': { fica: (v, d, s) => andar(v, 'Crista', s) },
+  'Andar na Mata': { fica: (v, d, s) => andar(v, 'Mata', s) },
+  'Andar no Fundo': { fica: (v, d, s) => andar(v, 'Fundo', s) },
   'Amigo correndo': { uma: (v) => evento(v, 'passo', 'b', { postura: 'correndo' }) },
   Tiro: { uma: (v) => evento(v, 'tiro', 'b') },
   Acerto: { uma: (v) => evento(v, 'acerto', 'b') },
@@ -23,11 +26,19 @@ export const SITUACOES = {
   'Motor, 60 s': { fica: (v, d, s) => { v.estado.motorRestaSeg = Math.max(0, 60 - s); Object.assign(v.camera, { y: altura(30) + 1.65, z: 30 }); } },
   Decolagem: { uma: (v) => { Object.assign(v.camera, { y: altura(30) + 1.65, z: 30 }); evento(v, 'decolou'); } },
   'Pouco ar': { fica: (v) => { v.eu.ar = 6; } },
-  'Maré chegando': { fica: (v, d, s) => { v.estado.planetaMin = Math.min(60, 52 + s * 0.4); } },
+  'Planeta sendo puxado': { fica: (v, d, s) => { v.estado.planetaMin = Math.min(60, 36 + s * 3); } },
 };
 
 function evento(v, nome, autor, dados = {}) {
   v.eventos.push({ nome, autor, x: 0, z: 200 + v.distancia, dados });
+}
+
+let ultimoPasso = -1;
+function andar(v, camada, s) {
+  v.eu.camada = camada;
+  const qual = Math.floor(s / 0.5);
+  if (qual !== ultimoPasso) evento(v, 'passo', 'a', { postura: 'pe' });
+  ultimoPasso = qual;
 }
 
 function maquina(v, d, estado, lado = 0) {

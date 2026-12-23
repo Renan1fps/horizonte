@@ -4,9 +4,11 @@ import {
   AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, HemisphereLight, Mesh,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
+import { forcaDaAtracao } from '../shared/atracao.js';
 import { CONFIG } from '../shared/config.js';
 import { gerador } from '../shared/terreno.js';
 import { AR, criarMaterial } from './shaders/atmosfera.js';
+import { texturaDosRaios } from './shaders/buraco.js';
 import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -14,7 +16,8 @@ import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 const GRAU = Math.PI / 180;
 const ELEVACAO = [24, 5]; // graus, aos 0 e aos 60 minutos do planeta: sempre à frente de quem desce
 const AZIMUTE = [-8, 6]; // em volta de +Z: a luz vem do Fundo, um pouco de lado
-const RAIO_APARENTE = 4.2 * GRAU;
+const RAIO_APARENTE = [4.2, 17]; // graus, sem atração e com toda ela
+const GIRO_SEG = 45; // uma troca completa das camadas do disco
 const SOMBRA = { lado: 2048, meia: 48, recuo: 150, alcance: 300, ancora: 6 };
 
 const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
@@ -33,6 +36,11 @@ export function direcaoDaLuz(planetaMin) {
     -Math.sin(elevacao),
     -Math.cos(azimute) * Math.cos(elevacao),
   );
+}
+
+/** Pura. Raio da sombra do buraco negro no céu, em radianos: cresce com a atração. */
+export function raioDoBuraco(planetaMin) {
+  return (RAIO_APARENTE[0] + (RAIO_APARENTE[1] - RAIO_APARENTE[0]) * forcaDaAtracao(planetaMin)) * GRAU;
 }
 
 // Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré.
@@ -72,8 +80,8 @@ function ruidoSuave(semente) {
 }
 
 // As de perto fecham o vale. A serra, maior e mais longe, só aparece do alto da Crista.
-const PERTO = { de: 620, ate: 3420, cresce: 1700, escala: 900, forca: 2.2, alto: 860, abertura: 0.3, meio: 0.12 };
-const SERRA = { de: 1400, ate: 4300, cresce: 1200, escala: 1150, forca: 1.9, alto: 2300, abertura: 0.3, meio: 0.2 };
+const PERTO = { de: 620, ate: 3420, cresce: 1700, escala: 900, forca: 2.2, alto: 860, abertura: 0.42, meio: 0.07 };
+const SERRA = { de: 1400, ate: 4300, cresce: 1200, escala: 1150, forca: 1.9, alto: 2300, abertura: 0.42, meio: 0.12 };
 
 /** Um anel de montanhas em volta do vale, com uma abertura por onde se vê o buraco negro. */
 function geometriaDasMontanhas({ de, ate, cresce, escala, forca, alto, abertura: largura, meio }) {
@@ -99,7 +107,8 @@ function geometriaDasMontanhas({ de, ate, cresce, escala, forca, alto, abertura:
       const z = 280 + Math.cos(angulo) * raio;
       const sobe = limitar((raio - de) / cresce, 0, 1) ** 1.15;
       const pico = cristas(x / escala + 9, z / escala + 4) ** forca;
-      const y = -60 + sobe * pico * alto * (meio + (1 - meio) * abertura);
+      const y = -60 + sobe * pico * alto * (meio + (1 - meio) * abertura)
+        + sobe * cristas(x / 170 + 3, z / 170) ** 2 * 60; // a abertura também é de rocha, não uma curva lisa
       posicoes.set([x, y, z], (a * ANEIS + r) * 3);
       if (r === ANEIS - 1) continue;
       const i = a * ANEIS + r;
@@ -116,7 +125,10 @@ function geometriaDasMontanhas({ de, ate, cresce, escala, forca, alto, abertura:
 
 /** @param {{scene: import('three').Scene}} opcoes */
 export function criarCeu({ scene }) {
-  const uniformes = { ...AR, uRaio: { value: RAIO_APARENTE }, uGiro: { value: 0 }, uDisco: { value: new Color() } };
+  const uniformes = {
+    ...AR, uRaio: { value: raioDoBuraco(0) }, uGiro: { value: 0 }, uDisco: { value: new Color() },
+    uRaios: { value: texturaDosRaios() }, uEspiral: { value: 0 },
+  };
   const ceu = new Mesh(
     new SphereGeometry(10, 32, 20),
     new ShaderMaterial({ ...CEU, uniforms: uniformes, depthWrite: false, side: 1 }),
@@ -158,6 +170,13 @@ export function criarCeu({ scene }) {
     direcao = direcaoDaLuz(planetaMin);
     const hora = horaEm(planetaMin);
     AR.uParaLuz.value.copy(direcao).negate();
+    AR.uAtracao.value = forcaDaAtracao(planetaMin);
+    // Ao crescer, ele sobe um pouco: a luz continua rasante, e a sombra não se esconde atrás do vale.
+    const raio = raioDoBuraco(planetaMin);
+    uniformes.uRaio.value = raio;
+    const sobe = Math.asin(-direcao.y) + (raio - RAIO_APARENTE[0] * GRAU) * 0.6;
+    const chao = Math.cos(sobe) / Math.hypot(direcao.x, direcao.z);
+    AR.uBuraco.value.set(-direcao.x * chao, Math.sin(sobe), -direcao.z * chao);
     AR.uLuzCor.value.setRGB(...hora.luz).multiplyScalar(hora.forca);
     AR.uNeblina.value.setRGB(...hora.neblina);
     AR.uEspalha.value.setRGB(...hora.espalha);
@@ -197,7 +216,8 @@ export function criarCeu({ scene }) {
       iluminar(visao.estado.planetaMin);
       // Quem está em cima vê as nuvens dispararem quando alguém desce.
       AR.uNuvens.value += dt * visao.eu.fator;
-      uniformes.uGiro.value += dt * 0.12;
+      uniformes.uGiro.value = (uniformes.uGiro.value + dt / GIRO_SEG) % 1;
+      uniformes.uEspiral.value = (uniformes.uEspiral.value + dt * 0.012 * AR.uAtracao.value) % 1;
     },
     /** @returns {Vector3} para onde a luz viaja agora */
     direcaoDaLuz() {

@@ -1,5 +1,6 @@
 // Céu, buraco negro e montanhas.
 import { GLSL_AR } from './atmosfera.js';
+import { GLSL_BURACO } from './buraco.js';
 
 export const CEU = {
   vertexShader: /* glsl */ `
@@ -13,10 +14,12 @@ export const CEU = {
   fragmentShader: /* glsl */ `
     #include <common>
     varying vec3 vDir;
-    uniform float uRaio;   // raio aparente da sombra do buraco negro, em radianos
-    uniform float uGiro;
-    uniform vec3 uDisco;   // cor do disco
+    uniform float uRaio;     // raio aparente da sombra do buraco negro, em radianos
+    uniform float uAtracao;  // quanto ele puxa o planeta, de 0 a 1
+    uniform float uEspiral;  // quanto as nuvens já caíram na direção dele
+    uniform vec3 uBuraco;    // para onde fica o centro dele
     ${GLSL_AR}
+    ${GLSL_BURACO}
 
     float nuvem(vec2 p) {
       float n = texture2D(uRuido, p).a * .62 + texture2D(uRuido, p * 2.7 + .3).a * .27
@@ -24,64 +27,75 @@ export const CEU = {
       return n;
     }
 
-    // Disco visto quase de lado, em (x, y) medidos em raios do buraco.
-    float disco(vec2 q, float r) {
-      float risco = textureLod(uRuido, vec2(r * .21, atan(q.y, q.x) / 6.2832 + uGiro / max(r, 1.) * .3), 0.).g; // sem mipmap: a volta do ângulo riscaria o céu
-      float borda = smoothstep(1.35, 1.75, r) * (1. - smoothstep(2.6, 5.2, r));
-      return borda * (.35 + 1.3 * risco) * 2.6 / r;
+    // Pontos fixos no céu; em volta do buraco a luz deles se curva em arcos.
+    float estrelas(vec3 d) {
+      vec2 p = vec2(atan(d.x, d.z) * 34., d.y * 38.);
+      vec2 casa = floor(p);
+      vec3 h = fract(sin(vec3(dot(casa, vec2(127.1, 311.7)), dot(casa, vec2(269.5, 183.3)), dot(casa, vec2(419.2, 371.9)))) * 43758.5453);
+      vec2 longe = fract(p) - .2 - .6 * h.xy;
+      vec2 w = clamp(vec2(length(dFdx(d)) + length(dFdy(d))) * 34. * .45, .02, .5);
+      return step(.8, h.z) * (h.z - .75) * 4. * exp(-dot(longe / w, longe / w)) * step(w.x, .3);
     }
 
     void main() {
       vec3 d = normalize(vDir);
-      vec3 eixoX = normalize(cross(vec3(0., 1., 0.), uParaLuz));
-      vec3 eixoY = cross(uParaLuz, eixoX);
-      float frente = dot(d, uParaLuz);
-      vec2 p = vec2(dot(d, eixoX), dot(d, eixoY)) / max(frente, .05) / tan(uRaio);
+      vec3 eixoX = normalize(cross(vec3(0., 1., 0.), uBuraco));
+      vec3 eixoY = cross(uBuraco, eixoX);
+      float frente = dot(d, uBuraco);
+      float abre = tan(uRaio);
+      vec2 p = vec2(dot(d, eixoX), dot(d, eixoY)) / max(frente, .05) / abre;
       float r = frente > .05 ? length(p) : 1e3;
+      float perto = 1. - smoothstep(20., 40., r);
 
       // A gravidade entorta o que está atrás.
-      vec3 dc = normalize(d - (eixoX * p.x + eixoY * p.y) * tan(uRaio) * min(1.6 / max(r * r, .2), 3.) * step(r, 40.));
+      vec3 dc = normalize(d - (eixoX * p.x + eixoY * p.y) * abre * min(1.6 / max(r * r, .2), 3.) * perto);
+      // E torce as nuvens em volta dele, cada vez mais.
+      float torce = uAtracao * 2.6 * exp(-r * abre * 1.7);
+      vec2 pt = mat2(cos(torce), sin(torce), -sin(torce), cos(torce)) * p;
+      vec3 dn = normalize(dc + (eixoX * (pt.x - p.x) + eixoY * (pt.y - p.y)) * abre * perto);
       float alto = max(dc.y, 0.);
 
       vec3 fundo = mix(corDoAr(d) * .85, uZenite * (1. - .3 * uMirante), smoothstep(0., mix(.55, .4, uMirante), alto));
-      float s = max(frente, 0.);
+      float s = max(dot(d, uParaLuz), 0.);
       fundo += uEspalha * .14 * pow(s, 8.);
 
-      vec2 plano = dc.xz / (alto + .16);
+      float altoN = max(dn.y, 0.);
+      vec2 plano = dn.xz / (altoN + .16);
       vec2 anda = vec2(.35, -1.) * uNuvens;
       float n = nuvem(plano * .055 + anda * .01);
       float n2 = nuvem(plano * .055 + anda * .01 + uParaLuz.xz * .02 + .004);
+      // Braços de nuvem que escorrem em espiral para dentro.
+      float volta = atan(p.y, p.x) / 6.283185, fundoLog = log(max(r, .3));
+      vec2 braco = vec2(volta * 2. + fundoLog * .55, fundoLog * .3 + uEspiral);
+      float b1 = textureLod(uRuido, braco, 0.).a * .7 + textureLod(uRuido, braco * vec2(2., 3.) + .4, 0.).a * .3;
+      float puxada = smoothstep(.12, .75, uAtracao) * exp(-r * abre * .9) * perto;
+      n = mix(n, b1 * 1.04, puxada * .8);
+      n2 = mix(n2, b1 * 1.04 - .03, puxada * .8);
       float cobre = smoothstep(.42, .64, n);
       float lado = clamp((n - n2) * 7. + .5, 0., 1.); // o lado voltado para a luz é claro
       vec3 nuvemCor = mix(uZenite * .55 + uNeblina * .16, uNeblina * .75 + uEspalha * .3 * mix(1., .25 + .75 * s * s, uMirante), lado);
       nuvemCor += uLuzCor * (.1 * pow(s, 10.) + .09 * uClarao * s * s * lado) * (1. - cobre * .6);
-      vec3 cor = mix(fundo, nuvemCor, cobre * .85 * smoothstep(.0, .12, alto));
+      vec3 cor = mix(fundo, nuvemCor, cobre * .85 * smoothstep(.0, .12, altoN));
 
-      // O buraco negro.
-      float vista = 1. - .55 * cobre * smoothstep(1.2, 5., r);
-      vec2 q = mat2(.966, .259, -.259, .966) * p;
-      vec2 chato = vec2(q.x, q.y / .16);
-      float rd = length(chato);
-      float dentro = 1. - smoothstep(.97, 1.03, r);
-      float corre = 1. + .55 * clamp(-q.x / 3., -1., 1.); // um lado vem na nossa direção
-      float arco = smoothstep(1.02, 1.12, r) * exp(-(r - 1.1) * 4.2) * (q.y > 0. ? 1. : .55);
-      float anel = exp(-pow((r - 1.05) / .035, 2.));
-      float faixa = disco(chato, rd) * (q.y > 0. ? 1. - dentro : 1.);
-      // Na Mata fechada há neblina na frente dele: sem isto, ele vira pontos pretos entre as folhas.
-      float encoberto = smoothstep(.4, .7, uFechado);
-      cor *= mix(1., .015, dentro * (1. - encoberto));
-      vec3 quente = mix(uDisco, vec3(1., .93, .8), .45);
-      vec3 luz = uDisco * (arco * 6. + faixa * 2.4) * corre + quente * anel * 9. * corre;
-      luz += uDisco * .5 * exp(-max(r - 1., 0.) * .5) * (1. - dentro);
-      // Perto do buraco o céu escurece, para o disco se destacar.
-      cor *= mix(1., .4, exp(-max(r - 1., 0.) * .8));
-      cor += luz * vista * step(r, 60.);
+      // Perto do buraco o céu escurece, para o disco se destacar, e as estrelas aparecem.
+      float escuro = exp(-max(r - 1., 0.) * mix(1.05, .32, smoothstep(0., .4, uAtracao)));
+      cor *= 1. - mix(.86, .95, smoothstep(0., .4, uAtracao)) * escuro;
+      cor += vec3(1., .9, .82) * estrelas(dc) * (1. - cobre) * (.1 + uAtracao) * smoothstep(.1, .35, dc.y + uAtracao * .2) * perto;
 
-      // Neblina baixa: na Mata cobre quase tudo.
+      if (r < 8.5) {
+        // Nuvens passam na frente das pontas do disco, não do centro.
+        cor = mix(cor, comBuraco(cor, p, r, mix(1.7, 1., smoothstep(0., .4, uAtracao))), (1. - smoothstep(6., 8.5, r)) * (1. - .5 * cobre * smoothstep(1.4, 5., r)));
+      }
+      cor += uDisco * mix(.3, .045, smoothstep(0., .4, uAtracao)) * exp(-max(r - 1., 0.) * .4) * smoothstep(1., 3., r + uAtracao * 4.) * smoothstep(.97, 1.08, r) * perto; // clarão no ar
+
+      // Neblina baixa. Na Mata ela cobre quase tudo, o buraco também: assim ele não vira pontos entre as folhas.
+      float mata = smoothstep(.4, .7, uFechado);
       float veu = exp(-max(d.y, 0.) * mix(16., 5., uFechado));
-      float some = clamp(veu * mix(.75, 1., uFechado), 0., 1.) * mix(1., .35, exp(-max(r - 1., 0.) * 1.3));
-      cor = mix(cor, corDoAr(d), some);
-      cor += claraoDoAlto(d) * (1. - dentro * (1. - encoberto));
+      float some = clamp(veu * mix(.75, 1., uFechado), 0., 1.) * mix(1., .3, exp(-max(r - 1., 0.) * 1.3));
+      some = max(some, smoothstep(.01, -.03, d.y)); // o que passa do horizonte some no ar
+      some = max(some, mata * mix(.85, .45, uAtracao) * perto);
+      cor = mix(min(cor, vec3(mix(12., .5, mata))), corDoAr(d), some);
+      cor += claraoDoAlto(d) * smoothstep(1., 6., r);
 
       gl_FragColor = vec4(cor, 1.);
       #include <tonemapping_fragment>

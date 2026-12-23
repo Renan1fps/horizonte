@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { criarSom, forcaDaMare, forcaDoMotor, iniciarNoGesto, nivelDosInsetos } from '../client/som.js';
+import { criarSom, forcaDoMotor, iniciarNoGesto, nivelDoRonco, nivelDosInsetos } from '../client/som.js';
 
 /** Contexto de áudio falso: conta os nós que ainda estão ligados em alguma coisa. */
 function contextoFalso() {
@@ -88,9 +88,13 @@ test('pass 22: insetos somem em 1,5 s abaixo de 40 m e voltam em 4 s', () => {
   assert.equal(nivel, 1);
 });
 
-test('motor e Maré crescem', () => {
+test('motor e ronco do planeta crescem', () => {
   assert.deepEqual([60, 30, 0].map(forcaDoMotor), [0, 0.5, 1]);
-  assert.deepEqual([0, 50, 55, 60, 70].map(forcaDaMare), [0, 0, 0.5, 1, 1]);
+  const longe = [0, 20, 35, 50, 60].map((min) => nivelDoRonco(min, 100));
+  assert.deepEqual(longe.slice(0, 2), [0, 0]);
+  assert.ok(longe[2] > 0 && longe[2] < longe[3] && longe[3] < 0.5);
+  assert.equal(longe[4], 1);
+  assert.ok(nivelDoRonco(60, 5) < 0.5, 'recua com a máquina perto');
 });
 
 test('nada toca antes de iniciar(), e o volume fica guardado', () => {
