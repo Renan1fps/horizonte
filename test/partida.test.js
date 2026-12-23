@@ -1215,3 +1215,11 @@ test('uma pedra barra o tiro na altura dela e deixa passar por cima', () => {
   const p = resolverColisao(pedra.x, pedra.z, 0.4);
   assert.ok(Math.hypot(p.x - pedra.x, p.z - pedra.z) >= pedra.raio + 0.39);
 });
+
+test('cada agulha num grupo de quatro tira duas caixas de munição; em grupo menor, nenhuma', () => {
+  const caixas = (quantos, arma) => montar(quantos, { arma }).p.mundo().municoes.length;
+  const { pontos } = CONFIG.municoes;
+  assert.equal(caixas(4, 'agulha'), pontos[3] - 8);
+  assert.equal(caixas(4, 'lancadora'), pontos[3]);
+  assert.equal(caixas(3, 'agulha'), pontos[2]);
+});

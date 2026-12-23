@@ -70,7 +70,8 @@ export const CONFIG = {
                  tirosNaMaquina: 2, dano: { sifao: 2 }, dispersao: { cintura: 0.12, mirando: 0 }, coice: 0.05 },
   },
   // Balas pelo chão, com 1 a 4 jogadores. Vão direto para a reserva; quantas, está em porPonto de cada arma.
-  municoes: { pontos: [8, 11, 14, 17], zMin: 75, zMax: 530 },
+  // Cada agulha no grupo tira algumas caixas: em quatro, com bala de sobra, ela deixava a partida fácil demais.
+  municoes: { pontos: [8, 11, 14, 17], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   maquina: {
