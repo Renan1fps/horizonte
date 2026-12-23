@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { criarSom, forcaDaMare, forcaDoMotor, nivelDosInsetos } from '../client/som.js';
+import { criarSom, forcaDaMare, forcaDoMotor, iniciarNoGesto, nivelDosInsetos } from '../client/som.js';
 
 /** Contexto de áudio falso: conta os nós que ainda estão ligados em alguma coisa. */
 function contextoFalso() {
@@ -108,6 +108,19 @@ test('nada toca antes de iniciar(), e o volume fica guardado', () => {
   som.iniciar();
   assert.equal(criou, 1);
   assert.equal(criarSom({ memoria: { getItem: () => 'x' } }).volume(), 0.8);
+});
+
+test('ao recarregar no meio da partida, clique ou tecla libera o som', () => {
+  for (const tipo of ['pointerdown', 'keydown']) {
+    let criou = 0;
+    const som = criarSom({ memoria: memoriaFalsa(), criarContexto: () => (criou++, contextoFalso()) });
+    const janela = new EventTarget();
+    iniciarNoGesto(janela, () => som.iniciar());
+    assert.equal(criou, 0);
+    janela.dispatchEvent(new Event(tipo));
+    janela.dispatchEvent(new Event(tipo));
+    assert.equal(criou, 1, tipo);
+  }
 });
 
 test('1.000 eventos não passam de 32 vozes nem deixam nós soltos', () => {
