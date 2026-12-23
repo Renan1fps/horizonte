@@ -1,19 +1,280 @@
-// ESQUELETO: a caçadora é da T06. Aqui só o formato de retorno.
+// A caçadora: cega, guiada pelo som. Sem rede, sem relógio do sistema e sem Math.random.
+// rotY segue a convenção de partida.js: 0 olha para -Z, π olha para +Z.
 import { CONFIG } from '../shared/config.js';
+import { camadaEm, multiplicadorDaFome } from '../shared/tempo.js';
+import { resolverColisao } from '../shared/terreno.js';
+
+/** @typedef {import('../shared/contratos.js').Ruido} Ruido */
+/** @typedef {import('../shared/contratos.js').JogadorEstado} JogadorEstado */
+
+const { maquina: M, arma: ARMA, nave: NAVE, vale: VALE, camadas: CAMADAS } = CONFIG;
+
+const VAGAR_ANTES_DE_ESCUTAR_SEG = 15;
+const SOM_COLADO = 10; // um som só, a até isto, já vira caçada
+const DISTANCIA_DE_VIGIA = 15;
+const DISTANCIA_NO_INICIO = 60;
+const DISTANCIA_ENTRE_PONTOS = 30;
+const CHANCE_DA_CAMADA_DO_SOM = 0.5;
+const GIRO = Math.PI; // rad/s
+const CHEGOU = 0.5;
+// Quem corre já saiu do ponto do último passo quando ela chega. O embalo cobre esse meio segundo.
+const EMBALO = M.cacar * CONFIG.ruido.intervaloPassoSeg;
+const RAIO_DA_NAVE = NAVE.raio + M.raioCorpo; // o corpo inteiro fica fora
+const PRESA = { andou: 0.3, seg: 1, desvioSeg: 1, desistirApos: 4 };
+const VELOCIDADE = { vagar: M.vagar, investigar: M.investigar, cacar: M.cacar, vigiar: M.investigar };
+
+const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const arredondar = (n) => Math.round(n * 1000) / 1000;
+const normalizar = (angulo) => Math.atan2(Math.sin(angulo), Math.cos(angulo));
+
+/** O ponto mais perto do pedido em que o corpo cabe: fora de troncos, da nave e das bordas. */
+function ondeCabe(x, z) {
+  const dx = x - NAVE.x;
+  const dz = z - NAVE.z;
+  const d = Math.hypot(dx, dz);
+  let ponto = { x, z };
+  if (d < RAIO_DA_NAVE) {
+    ponto = d === 0
+      ? { x, z: NAVE.z + RAIO_DA_NAVE }
+      : { x: NAVE.x + (dx / d) * RAIO_DA_NAVE, z: NAVE.z + (dz / d) * RAIO_DA_NAVE };
+  }
+  return resolverColisao(ponto.x, ponto.z, M.raioCorpo);
+}
 
 /** @param {{aleatorio: () => number}} opcoes */
 export function criarMaquina({ aleatorio }) {
+  const entre = (min, max) => min + (max - min) * aleatorio();
+  const lado = () => (aleatorio() * 2 - 1) * (VALE.meiaLargura - M.raioCorpo);
+  const sortearInicio = () => ondeCabe(lado(), entre(M.inicio.zMin, M.inicio.zMax));
+
+  let agora = 0;
+  let { x, z } = sortearInicio();
+  let rotY = entre(-Math.PI, Math.PI);
+  let estado = 'vagar';
+  let noEstadoSeg = 0;
+  let comecou = false;
+
+  let alvo = { x, z };
+  let camadaDoSom = null;
+  /** @type {Ruido[]} */
+  let recebidos = [];
+  let ouvidosEm = []; // horas dos sons que contam para a caçada
+  let acertosEm = [];
+  let ultimoSomEm = 0;
+  let noEmbalo = false; // caçando, já passou do ponto do último som
+
+  let desde = { x, z, seg: 0 }; // para perceber que está presa
+  let desvio = { seg: 0, sinal: 1 };
+  let vezesPresa = 0;
+
+  function mudar(novo) {
+    if (novo !== estado) noEstadoSeg = 0;
+    estado = novo;
+    desde = { x, z, seg: 0 };
+    desvio.seg = 0;
+    vezesPresa = 0;
+  }
+
+  function sortearPonto() {
+    const anterior = alvo;
+    let zMin = 0;
+    let zMax = VALE.zMax;
+    if (camadaDoSom !== null && aleatorio() < CHANCE_DA_CAMADA_DO_SOM) {
+      const i = CAMADAS.findIndex(({ nome }) => nome === camadaDoSom);
+      zMin = CAMADAS[i].zMin;
+      zMax = CAMADAS[i + 1]?.zMin ?? VALE.zMax;
+    }
+    do {
+      alvo = ondeCabe(lado(), entre(zMin, zMax));
+    } while (distancia(alvo, anterior) < DISTANCIA_ENTRE_PONTOS);
+  }
+
+  function vagar() {
+    sortearPonto();
+    mudar('vagar');
+  }
+
+  function escutar() {
+    mudar('escutar');
+    noEstadoSeg = 0;
+  }
+
+  function atordoar() {
+    acertosEm = [];
+    ouvidosEm = [];
+    mudar('atordoada');
+  }
+
+  /** Julga juntos os sons recebidos desde o passo anterior. */
+  function julgarSons(planetaMin) {
+    const sons = recebidos;
+    recebidos = [];
+    if (estado === 'atordoada' || estado === 'vigiar') return;
+
+    const fome = multiplicadorDaFome(planetaMin);
+    let melhor = null;
+    let maiorSobra = -Infinity;
+    for (const som of sons) {
+      const sobra = som.alcance * fome - distancia(som, { x, z });
+      if (sobra < 0) continue;
+      ouvidosEm.push(agora);
+      if (sobra > maiorSobra) {
+        melhor = som;
+        maiorSobra = sobra;
+      }
+    }
+    ouvidosEm = ouvidosEm.filter((em) => agora - em <= M.janelaSonsSeg);
+    if (!melhor) return;
+
+    ultimoSomEm = agora;
+    camadaDoSom = camadaEm(melhor.z);
+    alvo = ondeCabe(melhor.x, melhor.z);
+    noEmbalo = false;
+    if (distancia(alvo, { x, z }) <= CHEGOU) {
+      escutar(); // já está o mais perto que dá: na borda da nave, por exemplo
+    } else if (
+      estado === 'cacar' || ouvidosEm.length >= M.sonsParaCacar || distancia(melhor, { x, z }) <= SOM_COLADO
+    ) {
+      if (estado !== 'cacar') mudar('cacar');
+    } else if (estado !== 'investigar') {
+      mudar('investigar');
+    }
+  }
+
+  /** Vira e anda até o alvo. Devolve true ao chegar, ou se desistiu de contornar. */
+  function andar(dt) {
+    if (distancia(alvo, { x, z }) <= CHEGOU) return true;
+    let rumo = Math.atan2(-(alvo.x - x), -(alvo.z - z));
+    if (desvio.seg > 0) {
+      desvio.seg -= dt;
+      rumo += (desvio.sinal * Math.PI) / 2;
+    }
+    const falta = normalizar(rumo - rotY);
+    rotY = normalizar(rotY + Math.sign(falta) * Math.min(Math.abs(falta), GIRO * dt));
+
+    // Só avança para onde olha, e devagar enquanto vira: assim não gira em volta do alvo.
+    const alinhada = Math.max(0, Math.cos(normalizar(rumo - rotY)));
+    const passo = Math.min(VELOCIDADE[estado] * alinhada * dt, distancia(alvo, { x, z }));
+    ({ x, z } = ondeCabe(x - Math.sin(rotY) * passo, z - Math.cos(rotY) * passo));
+
+    if (alinhada < 0.5) {
+      desde = { x, z, seg: 0 };
+    } else {
+      desde.seg += dt;
+      if (desde.seg >= PRESA.seg) {
+        if (distancia(desde, { x, z }) < PRESA.andou) {
+          vezesPresa++;
+          desvio = { seg: PRESA.desvioSeg, sinal: vezesPresa % 2 === 1 ? desvio.sinal : -desvio.sinal };
+        }
+        desde = { x, z, seg: 0 };
+      }
+    }
+    return vezesPresa >= PRESA.desistirApos;
+  }
+
+  function atacar(jogadores) {
+    if (estado !== 'investigar' && estado !== 'cacar') return [];
+    let vitima = null;
+    let menor = M.raioAtaque;
+    for (const j of jogadores) {
+      const d = distancia(j, { x, z });
+      if (j.estado === 'ativo' && d <= menor) {
+        vitima = j;
+        menor = d;
+      }
+    }
+    if (!vitima) return [];
+    const d = menor || 1;
+    alvo = ondeCabe(
+      vitima.x + ((x - vitima.x) / d) * DISTANCIA_DE_VIGIA,
+      vitima.z + ((z - vitima.z) / d) * DISTANCIA_DE_VIGIA,
+    );
+    ouvidosEm = [];
+    mudar('vigiar');
+    return [vitima.id];
+  }
+
   return {
-    /** @param {import('../shared/contratos.js').Ruido} ruido */
-    ouvir(ruido) {},
-    acertar() {},
-    /** @returns {{derrubados: string[]}} */
-    passo(dt, { jogadores, planetaMin }) {
-      return { derrubados: [] };
+    /** @param {Ruido} ruido */
+    ouvir(ruido) {
+      recebidos.push(ruido);
     },
+
+    acertar() {
+      if (estado === 'atordoada') return;
+      acertosEm = acertosEm.filter((em) => agora - em <= ARMA.janelaSeg);
+      acertosEm.push(agora);
+      if (acertosEm.length >= ARMA.acertosParaAtordoar) atordoar();
+    },
+
+    /**
+     * @param {number} dt
+     * @param {{jogadores: Pick<JogadorEstado,'id'|'x'|'z'|'estado'>[], planetaMin:number}} mundo
+     * @returns {{derrubados: string[]}}
+     */
+    passo(dt, { jogadores, planetaMin }) {
+      if (!comecou) {
+        comecou = true;
+        for (let i = 0; i < 100 && jogadores.some((j) => distancia(j, { x, z }) < DISTANCIA_NO_INICIO); i++) {
+          ({ x, z } = sortearInicio());
+        }
+        alvo = { x, z };
+        vagar();
+      }
+      agora += dt;
+      noEstadoSeg += dt;
+      julgarSons(planetaMin);
+
+      switch (estado) {
+        case 'vagar':
+          if (noEstadoSeg >= VAGAR_ANTES_DE_ESCUTAR_SEG) escutar();
+          else if (andar(dt)) {
+            sortearPonto();
+            vezesPresa = 0;
+          }
+          break;
+        case 'escutar':
+          if (noEstadoSeg >= M.escutarSeg) vagar();
+          break;
+        case 'investigar':
+          if (andar(dt)) escutar();
+          break;
+        case 'cacar':
+          if (agora - ultimoSomEm >= M.cacarSeg) {
+            escutar();
+          } else if (andar(dt)) {
+            if (noEmbalo) {
+              escutar();
+            } else {
+              noEmbalo = true;
+              alvo = ondeCabe(x - Math.sin(rotY) * EMBALO, z - Math.cos(rotY) * EMBALO);
+            }
+          }
+          break;
+        case 'vigiar':
+          // Os 10 s contam a partir de quando ela para, longe do corpo.
+          if (!andar(dt)) noEstadoSeg = 0;
+          else if (noEstadoSeg >= M.vigiarSeg) vagar();
+          break;
+        case 'atordoada':
+          if (noEstadoSeg >= ARMA.atordoarSeg) escutar();
+          break;
+      }
+      return { derrubados: atacar(jogadores) };
+    },
+
     /** @returns {import('../shared/contratos.js').Estado['maquina']} */
     estado() {
-      return { x: 0, z: CONFIG.maquina.inicio.zMin, rotY: 0, estado: 'vagar' };
+      return { x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), estado };
+    },
+
+    /** Só para depuração e testes: leva a máquina a um ponto e recomeça a vagar dali. */
+    posicionar(novoX, novoZ) {
+      comecou = true;
+      ({ x, z } = ondeCabe(novoX, novoZ));
+      alvo = { x, z };
+      ouvidosEm = [];
+      vagar();
     },
   };
 }
