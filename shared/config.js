@@ -4,9 +4,11 @@ export const CONFIG = {
   camadas: [
     { nome: 'Crista', zMin: 0,   ritmo: 1 },
     { nome: 'Mata',   zMin: 110, ritmo: 2 },
-    { nome: 'Fundo',  zMin: 365, ritmo: 8 },
+    { nome: 'Fundo',  zMin: 365, ritmo: 4 },
   ],
-  mareMin: 60,
+  // A Maré, em minutos do planeta. Tudo que acompanha esse relógio é uma parte dele, de 0 a 1.
+  mareMin: 30,
+  avisosDaMare: [1 / 6, 1 / 20], // quanto falta, arredondado para minutos inteiros
 
   vale: {
     meiaLargura: 30, zMax: 560,
@@ -30,10 +32,10 @@ export const CONFIG = {
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
-           andando: [16, 18, 19.5, 20], coletar: 8, isca: 130, tiro: 240,
+           andando: [15.75, 16.5, 19.5, 20], coletar: 8, isca: 130, tiro: 240,
            guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 },
 
-  nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
+  nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 2, raio: 10, valor: 20 },
   itens: {
     sucata:  { valor: 1, quantidade: 24, zMin: 70,  zMax: 360 },
     cristal: { valor: 3, quantidade: 8,  zMin: 400, zMax: 550 },
@@ -63,7 +65,7 @@ export const CONFIG = {
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
     raioAtaque: 2, raioCorpo: 1.2, raioSilencio: 40,
-    fome: [{ ate: 20, mult: 0.8 }, { ate: 40, mult: 1 }, { ate: 60, mult: 1.3 }],
+    fome: [{ ate: 1 / 3, mult: 0.8 }, { ate: 2 / 3, mult: 1 }, { ate: 1, mult: 1.3 }], // partes da Maré
   },
 
   // Pequeno, surdo e atraído por quem respira: suga o ar de perto, até se fartar. Não derruba ninguém.
@@ -78,8 +80,8 @@ export const CONFIG = {
   },
   corposMax: 14,
 
-  // Do minuto 50 do planeta ao fim, em m/s na direção do Fundo. O passo mais lento é 1,5.
-  puxada: { comecaMin: 50, velocidade: 0.6 },
+  // No último sexto do tempo, em m/s na direção do Fundo. O passo mais lento é 1,5.
+  puxada: { comeca: 5 / 6, velocidade: 0.6 },
 
   perfil: {
     mochila: 6, municao: 8, iscas: 2, compraExtra: 3, extraMax: 5,

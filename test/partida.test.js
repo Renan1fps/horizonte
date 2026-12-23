@@ -110,11 +110,11 @@ test('pass list 10: 60 s com A no Fundo e B na Crista', () => {
   const t = montar(2);
   camada(t, 'a', 'Fundo');
   t.passar(60);
-  perto(t.p.estado().planetaMin, 8);
+  perto(t.p.estado().planetaMin, 4);
   perto(100 - t.j('a').ar, 5);
-  perto(100 - t.j('b').ar, 40);
+  perto(100 - t.j('b').ar, 20);
   perto(t.p.estado().tSeg, 60);
-  assert.deepEqual([t.j('a').fator, t.j('b').fator], [1, 8]);
+  assert.deepEqual([t.j('a').fator, t.j('b').fator], [1, 4]);
   assert.ok(t.eventos.some((e) => e.nome === 'mudouCamada' && e.dados.para === 'Fundo'));
 });
 
@@ -241,7 +241,7 @@ test('pulo: sobe, desce, faz barulho ao cair, e é mais alto e lento perto da Ma
     return { alto, seg: passos * DT };
   };
   const cedo = pular(0);
-  const tarde = pular(58);
+  const tarde = pular(29);
   perto(cedo.alto, 0.59, 0.05);
   perto(cedo.seg, 0.7, 0.08);
   assert.ok(tarde.alto > cedo.alto * 1.7, `${tarde.alto}`);
@@ -282,8 +282,8 @@ test('socorrer: 4 s, volta com pelo menos 15%, e o caído conta no ritmo sem gas
   assert.equal(t.j('a').estado, 'caido');
   const ar = t.j('a').ar;
   t.passar(20);
-  assert.equal(t.p.estado().ritmo, 8);
-  assert.equal(t.j('b').fator, 8);
+  assert.equal(t.p.estado().ritmo, 4);
+  assert.equal(t.j('b').fator, 4);
   assert.equal(t.j('a').ar, ar);
   camada(t, 'b', 'Fundo');
   t.passar(DT);
@@ -298,7 +298,7 @@ test('socorrer: 4 s, volta com pelo menos 15%, e o caído conta no ritmo sem gas
 test('falta de ar: anda devagar por 30 s, cai, e quem é socorrido volta com 15%', () => {
   const t = montar(2);
   camada(t, 'a', 'Fundo');
-  t.passar(150); // B gasta 40% por minuto
+  t.passar(300); // B gasta 20% por minuto
   assert.equal(t.j('b').ar, 0);
   assert.equal(t.j('b').estado, 'ativo');
   const { x, z } = t.j('b');
@@ -318,7 +318,7 @@ test('falta de ar: anda devagar por 30 s, cai, e quem é socorrido volta com 15%
 test('dividir ar: 5 s, passa 15%, só abaixo de 30% e com mais de 20%', () => {
   const t = montar(2);
   camada(t, 'a', 'Fundo');
-  t.passar(108); // B com 28%
+  t.passar(216); // B com 28%
   camada(t, 'a', 'Crista');
   camada(t, 'b', 'Crista');
   t.passar(DT);
@@ -330,7 +330,7 @@ test('dividir ar: 5 s, passa 15%, só abaixo de 30% e com mais de 20%', () => {
   perto(t.j('b').ar, b + 15, 0.6);
 });
 
-test('Núcleo: 12 s para tirar, soltar no meio zera, largado mantém ×4 e pegar é imediato', () => {
+test('Núcleo: 12 s para tirar, soltar no meio zera, largado mantém o ritmo e pegar é imediato', () => {
   const t = montar(2);
   t.levar('a', { x: 0, z: nucleo.z - 1.5 });
   t.segurar('a', 11);
@@ -355,7 +355,7 @@ test('Núcleo: 12 s para tirar, soltar no meio zera, largado mantém ×4 e pegar
   assert.equal(solto.portador, null);
   perto(Math.hypot(solto.x - t.j('a').x, solto.z - t.j('a').z), 1, 0.01);
   t.passar(1);
-  assert.equal(t.p.estado().ritmo, 4);
+  assert.equal(t.p.estado().ritmo, 2);
   t.segurar('a', DT);
   assert.equal(t.p.estado().nucleo.portador, 'a');
 });
@@ -391,7 +391,7 @@ test('prioridade: socorrer vem antes de dividir, e dividir antes da alavanca', (
   for (const id of ['a', 'b', 'c']) t.andar(id, { x: 0, z: nave.z + 1 });
   assert.equal(t.j('a').alvo.tipo, 'alavanca');
   camada(t, 'a', 'Fundo');
-  t.passar(108);
+  t.passar(216);
   camada(t, 'b', 'Fundo');
   t.p.depurar('ar', { id: 'b' });
   camada(t, 'a', 'Crista');
@@ -533,7 +533,7 @@ test('guincho vazio busca quem espera na outra ponta', () => {
 });
 
 test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
-  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 16], ['correndo', 5.5, 25]]) {
+  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 15.75], ['correndo', 5.5, 25]]) {
     const t = montar(1);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + velocidade * 4;
@@ -545,7 +545,7 @@ test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
 });
 
 test('o passo de quem anda é ouvido conforme o tamanho do grupo', () => {
-  for (const [quantos, alcance] of [[1, 16], [2, 18], [3, 19.5], [4, 20]]) {
+  for (const [quantos, alcance] of [[1, 15.75], [2, 16.5], [3, 19.5], [4, 20]]) {
     const t = montar(quantos);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + 4;
@@ -774,7 +774,7 @@ test('extras gastos não voltam', () => {
   assert.equal(t.p.resultado().jogadores[0].extrasDevolvidos, 3);
 });
 
-test('pass list 11: a Maré perde quem não saiu, com aviso a 10 e a 3 minutos', () => {
+test('pass list 11: a Maré perde quem não saiu, com aviso a 5 e a 2 minutos', () => {
   const t = montar(2);
   camada(t, 'a', 'Fundo');
   for (let i = 0; i < 8 && !t.p.resultado(); i++) {
@@ -783,10 +783,10 @@ test('pass list 11: a Maré perde quem não saiu, com aviso a 10 e a 3 minutos',
   }
   const r = t.p.resultado();
   assert.equal(r.motivo, 'mare');
-  perto(r.planetaMin, 60, 0.02);
+  perto(r.planetaMin, 30, 0.02);
   perto(r.duracaoSeg, 450, 0.1);
   assert.deepEqual(r.jogadores.map((j) => [j.extraido, j.ganho]), [[false, 0], [false, 0]]);
-  assert.deepEqual(t.eventos.filter((e) => e.nome === 'mareProxima').map((e) => e.dados.faltamMin), [10, 3]);
+  assert.deepEqual(t.eventos.filter((e) => e.nome === 'mareProxima').map((e) => e.dados.faltamMin), [5, 2]);
 });
 
 test('pass list 11: todos caídos acaba na hora', () => {
@@ -817,7 +817,7 @@ test('uma pessoa faz a expedição inteira, até decolar com o Núcleo', () => {
   assert.deepEqual([r.jogadores[0].extraido, r.jogadores[0].ganho], [true, 20]);
   const { segPorCamada } = r.jogadores[0];
   perto(Object.values(segPorCamada).reduce((a, b) => a + b), r.duracaoSeg, 0.1);
-  assert.ok(segPorCamada.Fundo > 100 && r.planetaMin < 45, JSON.stringify(r));
+  assert.ok(segPorCamada.Fundo > 100 && r.planetaMin < 22.5, JSON.stringify(r));
   const resumo = t.p.resumo();
   assert.ok(resumo.nucleoTiradoSeg > 100);
   assert.equal(resumo.recargas, 1);
@@ -948,15 +948,15 @@ test('mirando, anda na metade da velocidade, não corre e atira reto; sem mirar,
 
 test('a puxada só vem no fim, não faz barulho e é mais fraca que o passo mais lento', () => {
   const fora = { x: 0, z: 200 };
-  assert.equal(velocidadeDaPuxada(49, fora), 0);
-  assert.ok(velocidadeDaPuxada(55, fora) > 0 && velocidadeDaPuxada(55, fora) < velocidadeDaPuxada(59, fora));
-  const maximo = velocidadeDaPuxada(60, fora);
+  assert.equal(velocidadeDaPuxada(24.5, fora), 0);
+  assert.ok(velocidadeDaPuxada(27.5, fora) > 0 && velocidadeDaPuxada(27.5, fora) < velocidadeDaPuxada(29.5, fora));
+  const maximo = velocidadeDaPuxada(30, fora);
   assert.ok(maximo < Math.min(...Object.values(CONFIG.velocidade)) / 2);
-  assert.equal(velocidadeDaPuxada(60, nave), 0);
+  assert.equal(velocidadeDaPuxada(30, nave), 0);
 
   const t = montar(1);
   camada(t, 'a', 'Fundo');
-  for (let i = 0; t.p.estado().planetaMin < 58.5; i++) { t.passar(1); t.p.depurar('ar', { id: 'a' }); }
+  for (let i = 0; t.p.estado().planetaMin < 29.25; i++) { t.passar(1); t.p.depurar('ar', { id: 'a' }); }
   camada(t, 'a', 'Crista');
   t.passar(1);
   t.maquina.ouvidos.length = 0;

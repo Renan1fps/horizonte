@@ -2,8 +2,8 @@
 //
 //   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--filme] [--sem-balanco] [--baixa | --media]
 //
-// cenas: nomes separados por vírgula, com o minuto opcional: F1@5,F1@50,cristal. Sem nada, F1 a F6 aos
-// 5 e aos 50 minutos. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
+// cenas: nomes separados por vírgula, com o minuto opcional: F1@2.5,F1@25,cristal. Sem nada, F1 a F6 no
+// começo e perto do fim. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
 // pausa; --tecnicas mede também sem cada técnica; --filme grava 15 s de cada câmera, do minuto pedido até a
 // Maré; --sem-balanco é a tecla B desligada. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
 import { execFileSync, spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import WebSocket from 'ws';
+import { CONFIG } from '../shared/config.js';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -23,7 +24,7 @@ const PORTA_DO_CHROME = PORTA + 1;
 const TEMPERATURA_MAXIMA = 80;
 const PAUSA_MS = 2500;
 const MEDIR_SEG = 3;
-const PADRAO = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].flatMap((f) => [`${f}@5`, `${f}@50`]);
+const PADRAO = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].flatMap((f) => [`${f}@${CONFIG.mareMin / 12}`, `${f}@${CONFIG.mareMin * 5 / 6}`]);
 
 const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
 
@@ -416,13 +417,13 @@ async function fotografar(pasta, cenas, { medir, nivel, tecnicas, filme, semBala
     if (semBalanco) await chrome.rodar("localStorage.setItem('horizonte.balanco', '0')");
     for (const pedido of cenas) {
       conferirCalor();
-      const [nome, min = '30'] = pedido.split('@');
+      const [nome, min = String(CONFIG.mareMin / 2)] = pedido.split('@');
       const arquivo = `${nome}-min${min.padStart(2, '0')}${sufixo}`;
       await chrome.rodar(`montar('${nome}', ${Number(min)}, false)`);
       const { data } = await chrome.comando('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(pasta, `${arquivo}.png`), Buffer.from(data, 'base64'));
       if (filme) {
-        const url = await chrome.rodar(`filmar(15, ${Number(min)}, 60)`);
+        const url = await chrome.rodar(`filmar(15, ${Number(min)}, ${CONFIG.mareMin})`);
         await writeFile(join(pasta, `${arquivo}.${url.startsWith('data:video/mp4') ? 'mp4' : 'webm'}`), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
         await espera(PAUSA_MS);
       }

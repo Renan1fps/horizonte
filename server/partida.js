@@ -4,7 +4,7 @@
 // olha para +Z (o Fundo). rotX positivo olha para cima.
 import { CONFIG } from '../shared/config.js';
 import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
-import { calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
+import { AVISOS_DA_MARE_MIN, calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
 import {
   TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
 } from '../shared/terreno.js';
@@ -33,7 +33,6 @@ const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
 const NASCE = { tentativas: 80, longeDaNave: 60, longeDaVista: 130, visao: 1 }; // metros, e rad para cada lado do olhar
 const CORPO_SOME_A = 60; // m de todos, só se os corpos passarem do limite
-const AVISOS_DA_MARE_MIN = [10, 3]; // minutos do planeta que faltam
 const CAPSULAS_POR_CAMADA = { Crista: 1, Fundo: 2 }; // o resto fica na Mata
 const AVISO_DE_SOM_SEG = 5; // sem ouvir esse barulho por este tempo, o próximo avisa de novo
 

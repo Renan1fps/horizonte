@@ -119,8 +119,8 @@ Os do link público ficam no servidor de lá e somem a cada publicação.
 
 A tela de entrada e a base têm três níveis (Baixo, Médio e Alto) e a opção de desligar o desfoque de movimento. A escolha fica no navegador de cada um. Se o jogo engasgar, desça um nível.
 
-O caminho da imagem está em `client/pos.js`, a luz do céu em `client/ambiente.js` e os níveis em `client/graficos.js`. Para medir a placa: `node ferramentas/fotos.js <pasta> F3@5 --medir`, com `--baixa` ou `--media` para os outros níveis e `--tecnicas` para o custo de cada técnica.
+O caminho da imagem está em `client/pos.js`, a luz do céu em `client/ambiente.js` e os níveis em `client/graficos.js`. Para medir a placa: `node ferramentas/fotos.js <pasta> F3@2.5 --medir`, com `--baixa` ou `--media` para os outros níveis e `--tecnicas` para o custo de cada técnica.
 
-A partir dos 45 minutos do planeta o cenário se desfaz: a curva está em `client/desfazer.js`, as árvores que se soltam em `client/shaders/atmosfera.js` (`SOLTA`), os pedaços das paredes em `client/puxao.js` e a distorção da imagem em `client/shaders/pos.js` (`entortar`). É só aparência: o chão e as colisões não mudam. `--filme` grava 15 s até a Maré e `--sem-balanco` mostra a tecla B desligada.
+No último quarto do tempo até a Maré, o cenário se desfaz: a curva está em `client/desfazer.js`, as árvores que se soltam em `client/shaders/atmosfera.js` (`SOLTA`), os pedaços das paredes em `client/puxao.js` e a distorção da imagem em `client/shaders/pos.js` (`entortar`). É só aparência: o chão e as colisões não mudam. `--filme` grava 15 s até a Maré e `--sem-balanco` mostra a tecla B desligada.
 
 As texturas de casca, chão e folhas são fotos CC0, com origem e licença em `CREDITOS.md`. Quem as lê ao abrir é `client/imagens.js`; para refazer os arquivos, `node ferramentas/texturas.js <pasta com os originais>`. Somam 1,1 MB e ficam guardadas no navegador depois da primeira visita.

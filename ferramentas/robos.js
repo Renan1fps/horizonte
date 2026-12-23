@@ -48,14 +48,16 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
   const vivo = (j) => j.estado === 'ativo' || j.estado === 'caido';
   const outros = (j) => e.jogadores.filter((o) => o.id !== j.id && vivo(o));
   const planetaQueFalta = () => CONFIG.mareMin - e.planetaMin;
-  const ritmoComNucleo = () => Math.max(CONFIG.nucleo.ritmoMinimo, 2);
+  const FOLGA = CONFIG.mareMin / 60; // as folgas do plano foram escritas para uma Maré de 60 minutos
+  const [, { ritmo: RITMO_MATA }, { ritmo: RITMO_FUNDO }] = CONFIG.camadas;
+  const ritmoComNucleo = () => Math.max(CONFIG.nucleo.ritmoMinimo, RITMO_MATA);
 
   /** Minutos do planeta para levar o Núcleo de `z` à nave, a pé, contando o motor. */
   function custoDaVolta(z) {
     const v = VEL.nucleo * 60;
-    const noFundo = (Math.max(0, z - FUNDO) / v) * 8;
+    const noFundo = (Math.max(0, z - FUNDO) / v) * RITMO_FUNDO;
     const resto = ((Math.min(z, FUNDO) - NAVE.z) / v) * ritmoComNucleo();
-    return noFundo + resto + ritmoComNucleo() * 0.6 + 2;
+    return noFundo + resto + ritmoComNucleo() * 0.6 + 2 * FOLGA;
   }
 
   /** Vai por perto da trilha quando é longe e direto quando é perto. */
@@ -256,7 +258,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
   function naNave(m, j) {
     const vivos = e.jogadores.filter((o) => o.estado === 'ativo');
     const faltam = vivos.filter((o) => distancia(o, NAVE) > NAVE.raio + 3 && !o.naNave);
-    const desespero = planetaQueFalta() < e.ritmo * 1.2 + 1.5 || j.ar < 6;
+    const desespero = planetaQueFalta() < e.ritmo * 1.2 + 1.5 * FOLGA || j.ar < 6;
     if (distancia(m, NAVE) > 2.2 && !(e.motorRestaSeg !== null && distancia(m, NAVE) < NAVE.raio + 1)) {
       segurar(m, false);
       ir(m, NAVE);
@@ -273,7 +275,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const nucleoAqui = e.nucleo;
     if (nucleoAqui.ativo) {
       const comAlguem = nucleoAqui.portador !== null;
-      if (!comAlguem && !j.nucleo && planetaQueFalta() > custoDaVolta(nucleoAqui.z) - 3) {
+      if (!comAlguem && !j.nucleo && planetaQueFalta() > custoDaVolta(nucleoAqui.z) - 3 * FOLGA) {
         const eu = distancia(m, nucleoAqui);
         const amigo = e.jogadores.some((o) => o.id !== m.id && o.estado === 'ativo' && distancia(o, nucleoAqui) < eu - 0.3);
         if (!amigo) {
@@ -281,8 +283,8 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
           return;
         }
       }
-      if (comAlguem || planetaQueFalta() <= custoDaVolta(nucleoAqui.z) - 3) m.fase = 'volta';
-    } else if (planetaQueFalta() < custoDaVolta(NUCLEO.z) + 2) {
+      if (comAlguem || planetaQueFalta() <= custoDaVolta(nucleoAqui.z) - 3 * FOLGA) m.fase = 'volta';
+    } else if (planetaQueFalta() < custoDaVolta(NUCLEO.z) + 2 * FOLGA) {
       m.fase = 'volta'; // não dá mais tempo de tirar e voltar com ele
       return;
     }
@@ -301,7 +303,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       noFundo(m, j);
       return;
     }
-    if (planetaQueFalta() < custoDaVolta(NUCLEO.z) + ((NUCLEO.z - Math.max(FUNDO, m.z)) / VEL.andar / 60) * 8 + 2) {
+    if (planetaQueFalta() < custoDaVolta(NUCLEO.z) + ((NUCLEO.z - Math.max(FUNDO, m.z)) / VEL.andar / 60) * RITMO_FUNDO + 2 * FOLGA) {
       m.fase = 'volta';
       return;
     }
@@ -317,11 +319,11 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     }
     segurar(m, false);
     // O Núcleo caído no caminho volta a ser objetivo de quem passa.
-    if (e.nucleo.ativo && e.nucleo.portador === null && distancia(m, e.nucleo) < 40 && planetaQueFalta() > custoDaVolta(e.nucleo.z) - 3) {
+    if (e.nucleo.ativo && e.nucleo.portador === null && distancia(m, e.nucleo) < 40 && planetaQueFalta() > custoDaVolta(e.nucleo.z) - 3 * FOLGA) {
       usar(m, j, e.nucleo, 'pegarNucleo');
       return;
     }
-    const pressa = planetaQueFalta() < ((m.z - NAVE.z) / VEL.andar / 60) * e.ritmo + 5 || j.ar < 12;
+    const pressa = planetaQueFalta() < ((m.z - NAVE.z) / VEL.andar / 60) * e.ritmo + 5 * FOLGA || j.ar < 12;
     if (!pressa && coletar(m, j, 9)) return;
     const portador = e.jogadores.find((o) => o.nucleo);
     if (portador && !j.nucleo && !pressa && portador.z - m.z > 14) {
@@ -344,7 +346,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       m.fase = 'volta';
       return;
     }
-    if (planetaQueFalta() < 6 || (j.ar < 14 && e.guincho.passageiros.length === 0)) {
+    if (planetaQueFalta() < 6 * FOLGA || (j.ar < 14 && e.guincho.passageiros.length === 0)) {
       m.fase = 'volta';
       return;
     }
@@ -363,7 +365,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const prontos = (lista, lugar) => lista.length > 0 && lista.filter((o) => o.estado === 'ativo').every((o) => distancia(o, lugar) <= GUINCHO.raio);
     const andando = e.guincho.passageiros.length > 0 || (e.guincho.pos > 0 && e.guincho.pos < 1);
     const algumEsperando = embaixo.some((o) => o.estado === 'ativo' && !o.noGuincho && distancia(o, base) <= GUINCHO.raio);
-    segurar(m, j.alvo?.tipo === 'guincho' && (andando || (!m.levou ? prontos(emCima, topo) : prontos(embaixo, base) || (algumEsperando && planetaQueFalta() < 18))));
+    segurar(m, j.alvo?.tipo === 'guincho' && (andando || (!m.levou ? prontos(emCima, topo) : prontos(embaixo, base) || (algumEsperando && planetaQueFalta() < 18 * FOLGA))));
   }
 
   function descerPeloGuincho(m, j) {
@@ -380,7 +382,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       descerJuntos(m, j);
       return;
     }
-    if (planetaQueFalta() < 30) {
+    if (planetaQueFalta() < 30 * FOLGA) {
       m.fase = 'volta';
       return;
     }
@@ -409,7 +411,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     if (!serve || m.cansouDeEsperar) return subirSemOperador(m, j);
     segurar(m, false);
     if (distancia(m, base) > 2.2) {
-      if (!(planetaQueFalta() > 16 && coletar(m, j, 8))) ir(m, base);
+      if (!(planetaQueFalta() > 16 * FOLGA && coletar(m, j, 8))) ir(m, base);
       return true;
     }
     parar(m);
@@ -425,8 +427,8 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const faixa = (CONFIG.itens.sucata.zMax - de) / n;
     const PASSO = 14;
     const pontos = Math.ceil(faixa / PASSO);
-    const volta = ((m.z - NAVE.z) / VEL.andar / 60) * 2;
-    if (j.mochila.length >= j.espacos || m.pontoDaBusca >= pontos || planetaQueFalta() < volta + 6 || j.ar < volta * 2.5 + 14) {
+    const aPe = (m.z - NAVE.z) / VEL.andar / 60;
+    if (j.mochila.length >= j.espacos || m.pontoDaBusca >= pontos || planetaQueFalta() < aPe * RITMO_MATA + 6 * FOLGA || j.ar < aPe * 5 + 14) {
       m.fase = 'volta';
       return;
     }

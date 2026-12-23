@@ -68,7 +68,7 @@ const verDaCamera = () => ({
   rotY: camera.rotation.y, rotX: camera.rotation.x,
 });
 
-if (FOTO) fotografar(FOTO, Number(parametros.get('min') ?? 5));
+if (FOTO) fotografar(FOTO, Number(parametros.get('min') ?? CONFIG.mareMin / 12));
 else jogar();
 
 function jogar() {

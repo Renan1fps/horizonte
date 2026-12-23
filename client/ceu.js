@@ -13,7 +13,7 @@ import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
 const GRAU = Math.PI / 180;
-const ELEVACAO = [24, 5]; // graus, aos 0 e aos 60 minutos do planeta: sempre à frente de quem desce
+const ELEVACAO = [24, 5]; // graus, no começo e na Maré: sempre à frente de quem desce
 const AZIMUTE = [-8, 6]; // em volta de +Z: a luz vem do Fundo, um pouco de lado
 const RAIO_APARENTE = [4.2, 17]; // graus, sem atração e com toda ela
 const GIRO_SEG = 45; // uma troca completa das camadas do disco
@@ -22,7 +22,7 @@ const SOMBRA = { lado: 2048, meia: 48, recuo: 150, alcance: 300, ancora: 6 };
 const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
 
 /**
- * Pura. Elevação de 24° em 0 a 5° em 60 minutos do planeta.
+ * Pura. Elevação de 24° no começo a 5° na Maré.
  * @param {number} planetaMin
  * @returns {Vector3} unitário, de cima para baixo
  */
@@ -42,23 +42,23 @@ export function raioDoBuraco(planetaMin) {
   return (RAIO_APARENTE[0] + (RAIO_APARENTE[1] - RAIO_APARENTE[0]) * forcaDaAtracao(planetaMin)) * GRAU;
 }
 
-// Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré.
+// Cores lineares ao longo da expedição: dourado no alto, vermelho com a Maré. `em` é a parte do tempo.
 const HORAS = [
-  { min: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.37, 0.285, 0.175], espalha: [1.2, 0.76, 0.33], clarao: 0.25,
+  { em: 0, luz: [1, 0.8, 0.5], forca: 5.4, neblina: [0.37, 0.285, 0.175], espalha: [1.2, 0.76, 0.33], clarao: 0.25,
     zenite: [0.11, 0.165, 0.27], frio: [0.15, 0.185, 0.25], disco: [1, 0.68, 0.32], chao: [0.26, 0.18, 0.1], ambiente: 1.4 },
-  { min: 30, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.34, 0.25, 0.17], espalha: [1.18, 0.6, 0.24], clarao: 0.12,
+  { em: 1 / 2, luz: [1, 0.66, 0.33], forca: 5, neblina: [0.34, 0.25, 0.17], espalha: [1.18, 0.6, 0.24], clarao: 0.12,
     zenite: [0.13, 0.15, 0.23], frio: [0.15, 0.16, 0.21], disco: [1, 0.54, 0.2], chao: [0.24, 0.15, 0.09], ambiente: 1.3 },
-  { min: 50, luz: [1, 0.35, 0.14], forca: 4.6, neblina: [0.19, 0.098, 0.085], espalha: [1.06, 0.32, 0.11], clarao: 0,
+  { em: 5 / 6, luz: [1, 0.35, 0.14], forca: 4.6, neblina: [0.19, 0.098, 0.085], espalha: [1.06, 0.32, 0.11], clarao: 0,
     zenite: [0.06, 0.045, 0.09], frio: [0.09, 0.075, 0.12], disco: [1, 0.36, 0.11], chao: [0.18, 0.09, 0.065], ambiente: 1.5 },
-  { min: 60, luz: [1, 0.26, 0.11], forca: 3.6, neblina: [0.11, 0.052, 0.058], espalha: [0.92, 0.2, 0.07], clarao: 0,
+  { em: 1, luz: [1, 0.26, 0.11], forca: 3.6, neblina: [0.11, 0.052, 0.058], espalha: [0.92, 0.2, 0.07], clarao: 0,
     zenite: [0.028, 0.022, 0.055], frio: [0.055, 0.048, 0.095], disco: [1, 0.27, 0.07], chao: [0.13, 0.06, 0.06], ambiente: 1.4 },
 ];
 
 function horaEm(planetaMin) {
-  const depois = Math.max(1, HORAS.findIndex(({ min }) => planetaMin <= min));
-  const b = planetaMin > 60 ? HORAS.at(-1) : HORAS[depois];
+  const agora = limitar(planetaMin / CONFIG.mareMin, 0, 1);
+  const b = HORAS[Math.max(1, HORAS.findIndex(({ em }) => agora <= em))];
   const a = HORAS[HORAS.indexOf(b) - 1];
-  const t = limitar((planetaMin - a.min) / (b.min - a.min), 0, 1);
+  const t = limitar((agora - a.em) / (b.em - a.em), 0, 1);
   const entre = (x, y) => (Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * t) : x + (y - x) * t);
   return Object.fromEntries(Object.keys(a).map((chave) => [chave, entre(a[chave], b[chave])]));
 }

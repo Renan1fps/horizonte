@@ -58,7 +58,7 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | No fim, o buraco negro puxa pouco ou demais | `puxada.velocidade` | de 0,6 para até 1, ou para 0,3 |
 | O ar acaba antes de decidir algo | `ar.gastoPorMin` | de 5 para 4 |
 | Ninguém se preocupa com o ar | `ar.gastoPorMin` | de 5 para 6 |
-| A Maré chega cedo demais | `camadas`, o `ritmo` do Fundo | de 8 para 6; muda o jogo inteiro, deixem por último |
+| A Maré chega cedo demais | `mareMin` | de 30 para 35; muda o jogo inteiro, deixem por último |
 | Ficar em cima é chato | `guincho.viagemDeDentroSeg` | aumentar, para o operador fazer mais falta |
 | Ninguém busca o Núcleo | `nucleo.valor` | de 20 para 30 |
 | Esperar o motor cansa | `nave.motorSeg` | de 60 para 45 |

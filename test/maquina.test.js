@@ -12,7 +12,7 @@ const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 /** O Fundo tem poucos troncos: bom lugar para medir sem desvios. */
 const LUGAR = { x: 0, z: 480 };
 
-function montar({ semente = 1, em = LUGAR, jogadores = [], planetaMin = 30 } = {}) {
+function montar({ semente = 1, em = LUGAR, jogadores = [], planetaMin = 15 } = {}) {
   const m = criarMaquina({ aleatorio: gerador(semente) });
   if (em) m.posicionar(em.x, em.z);
   const t = {
@@ -40,7 +40,7 @@ const pessoa = (id, lugar, estado = 'ativo') => ({ id, x: lugar.x, z: lugar.z, e
 
 test('pass list 14: segue o som de maior alcance × fome − distância', () => {
   // Com fome 1: 20 − 12 = 8 contra 40 − 25 = 15. Com fome 0,8: 16 − 12 = 4 contra 32 − 30 = 2.
-  for (const [planetaMin, vence, dLonge] of [[30, 'longe', 25], [10, 'perto', 30]]) {
+  for (const [planetaMin, vence, dLonge] of [[15, 'longe', 25], [5, 'perto', 30]]) {
     const t = montar({ planetaMin });
     const { x, z } = t.m.estado();
     const perto = { x: x - 12, z };
@@ -55,7 +55,7 @@ test('pass list 14: segue o som de maior alcance × fome − distância', () => 
 });
 
 test('só ouve dentro de alcance × fome', () => {
-  for (const [planetaMin, d, ouve] of [[30, 19.9, true], [30, 20.1, false], [10, 16.1, false], [50, 25.9, true]]) {
+  for (const [planetaMin, d, ouve] of [[15, 19.9, true], [15, 20.1, false], [5, 16.1, false], [25, 25.9, true]]) {
     const t = montar({ planetaMin });
     t.som(aDistancia(t.m, d), 20);
     t.passar(DT);
@@ -312,7 +312,7 @@ test(`${SIMULACOES} simulações de 20 min: nunca fica presa, nem entra em tronc
       if (sorteio() < DT / 8) {
         s.som({ x: sorteio() * 60 - 30, z: sorteio() * 560 }, [6, 25, 40, 60, 1000][Math.floor(sorteio() * 5)]);
       }
-      s.planetaMin = seg / 20;
+      s.planetaMin = seg / 40;
       s.passar(DT);
       const agora = s.m.estado();
       if (PARADA.has(agora.estado) || distancia(agora, ancora) > 1) {

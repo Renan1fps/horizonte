@@ -4,12 +4,13 @@ import {
   Color, CubeCamera, HalfFloatType, LinearFilter, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry,
   WebGLCubeRenderTarget,
 } from 'three';
+import { CONFIG } from '../shared/config.js';
 import { AR } from './shaders/atmosfera.js';
 import { CEU } from './shaders/ceu.js';
 
 const LADO = 256;
-const MUDOU_MIN = 0.4; // minutos do planeta entre dois mapas
-const ESPERA_SEG = 1.5; // e no máximo um mapa a cada isto, mesmo com o tempo em ×8
+const MUDOU_MIN = CONFIG.mareMin / 150; // minutos do planeta entre dois mapas
+const ESPERA_SEG = 1.5; // e no máximo um mapa a cada isto, mesmo com o tempo correndo no Fundo
 
 /** @param {{renderer: import('three').WebGLRenderer, scene: Scene, uniformes: object}} opcoes  uniformes do céu */
 export function criarAmbiente({ renderer, scene, uniformes }) {

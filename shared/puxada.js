@@ -4,7 +4,7 @@ import { forcaDaAtracao } from './atracao.js';
 import { CONFIG } from './config.js';
 
 const { puxada: PUXADA, nave: NAVE } = CONFIG;
-const NO_COMECO = forcaDaAtracao(PUXADA.comecaMin);
+const NO_COMECO = forcaDaAtracao(PUXADA.comeca * CONFIG.mareMin);
 const ABRIGO = NAVE.raio + 2.5; // até o pé da rampa, o casco protege
 
 /** @returns {number} m/s em +Z, de 0 a PUXADA.velocidade */

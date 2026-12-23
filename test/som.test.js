@@ -90,11 +90,11 @@ test('pass 22: insetos somem em 1,5 s abaixo de 40 m e voltam em 4 s', () => {
 
 test('motor e ronco do planeta crescem', () => {
   assert.deepEqual([60, 30, 0].map(forcaDoMotor), [0, 0.5, 1]);
-  const longe = [0, 20, 35, 50, 60].map((min) => nivelDoRonco(min, 100));
+  const longe = [0, 10, 17.5, 25, 30].map((min) => nivelDoRonco(min, 100));
   assert.deepEqual(longe.slice(0, 2), [0, 0]);
   assert.ok(longe[2] > 0 && longe[2] < longe[3] && longe[3] < 0.5);
   assert.equal(longe[4], 1);
-  assert.ok(nivelDoRonco(60, 5) < 0.5, 'recua com a máquina perto');
+  assert.ok(nivelDoRonco(30, 5) < 0.5, 'recua com a máquina perto');
 });
 
 test('nada toca antes de iniciar(), e o volume fica guardado', () => {
@@ -145,7 +145,7 @@ test('1.000 eventos não passam de 32 vozes nem deixam nós soltos', () => {
     }));
     visao.estado.maquina = { x: 0, z: 210 + i * 0.1, rotY: 0, estado: estados[Math.floor(i / 5) % 6] };
     visao.estado.motorRestaSeg = 60 - i * 0.5;
-    visao.estado.planetaMin = 50 + i * 0.1;
+    visao.estado.planetaMin = 25 + i * 0.05;
     visao.estado.guincho.pos = i / 100;
     visao.estado.iscas = [{ id: `k${i % 9}`, x: 2, z: 205, restaSeg: 8 - (i % 8) }];
     visao.eu.ar = 20 - i * 0.2;
@@ -183,7 +183,7 @@ test('fora do alcance da regra, o som não toca', () => {
     som.atualizar(0.016, visao);
     return som.quantasVozes() > antes;
   };
-  for (const [postura, alcance] of [['agachado', 2], ['pe', 18], ['correndo', 25]]) {
+  for (const [postura, alcance] of [['agachado', 2], ['pe', 16.5], ['correndo', 25]]) {
     const passo = (d) => ({ nome: 'passo', autor: 'b', x: 0, z: 200 + d, dados: { postura } });
     assert.ok(tocou(passo(alcance - 0.5)), postura);
     assert.ok(!tocou(passo(alcance + 0.5)), postura);

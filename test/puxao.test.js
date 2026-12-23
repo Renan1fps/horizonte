@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { raioDoBuraco } from '../client/ceu.js';
 import { tremor } from '../client/puxao.js';
 import { B_CRITICO, seguirRaio } from '../client/shaders/buraco.js';
+import { CONFIG } from '../shared/config.js';
 
 const LINHAS = 256;
 
@@ -20,9 +21,9 @@ test('longe do buraco, a luz se curva como Einstein previu: 4/b', () => {
 });
 
 test('o buraco negro cresce o tempo todo, e quase tudo no fim', () => {
-  for (let m = 1; m <= 60; m++) assert.ok(raioDoBuraco(m) > raioDoBuraco(m - 1));
-  assert.ok(raioDoBuraco(20) / raioDoBuraco(0) < 1.1);
-  assert.ok(raioDoBuraco(60) / raioDoBuraco(0) > 3.5);
+  for (let m = 1; m <= CONFIG.mareMin; m++) assert.ok(raioDoBuraco(m) > raioDoBuraco(m - 1));
+  assert.ok(raioDoBuraco(CONFIG.mareMin / 3) / raioDoBuraco(0) < 1.1);
+  assert.ok(raioDoBuraco(CONFIG.mareMin) / raioDoBuraco(0) > 3.5);
 });
 
 test('o tremor não existe no começo e nunca passa de 0,2 grau', () => {

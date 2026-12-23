@@ -63,5 +63,8 @@ export function gastoDeAr(fator, nivelTanque, dt) {
 /** Cada faixa vale até o seu limite, inclusive. Depois da última, vale a última. */
 export function multiplicadorDaFome(planetaMin) {
   const { fome } = CONFIG.maquina;
-  return (fome.find(({ ate }) => planetaMin <= ate) ?? fome.at(-1)).mult;
+  return (fome.find(({ ate }) => planetaMin <= ate * CONFIG.mareMin) ?? fome.at(-1)).mult;
 }
+
+/** Minutos do planeta que faltam em cada aviso da Maré: o primeiro e o urgente. */
+export const AVISOS_DA_MARE_MIN = CONFIG.avisosDaMare.map((parte) => Math.round(parte * CONFIG.mareMin));

@@ -22,7 +22,7 @@ export const AR = {
   uMirante: { value: 0 }, // 1 no alto da Crista, 0 no resto do vale
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
   uAtracao: { value: 0 }, // quanto o buraco negro puxa o planeta, de 0 a 1
-  uDesfaz: { value: 0 }, // quanto o cenário já se desfez, de 0 (aos 44 min do planeta) a 1 (na Maré)
+  uDesfaz: { value: 0 }, // quanto o cenário já se desfez, de 0 a 1 (na Maré)
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },

@@ -1,5 +1,6 @@
 // Interface da expedição: ar, Maré, amigos, mochila, ação, avisos e conexão. Só lê a Visao.
 import { CONFIG } from '../shared/config.js';
+import { AVISOS_DA_MARE_MIN } from '../shared/tempo.js';
 import { altura } from '../shared/terreno.js';
 import './hud.css';
 
@@ -8,8 +9,7 @@ import './hud.css';
 /** @typedef {import('../shared/contratos.js').Estado} Estado */
 
 const AR_BAIXO = 20; // daqui para baixo, as bordas escurecem
-const MARE_PERTO = 10;
-const MARE_URGENTE = 3;
+const [MARE_PERTO, MARE_URGENTE] = AVISOS_DA_MARE_MIN;
 const AVISO_SEG = 4;
 const PAUSA_SEG = 0.35; // entre dois avisos
 const SIMBOLOS = ['circulo', 'triangulo', 'quadrado', 'losango']; // os mesmos do traje, em modelos/amigo.js

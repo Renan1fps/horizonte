@@ -56,16 +56,16 @@ function visao(eu = {}, estado = {}, eventos = []) {
 test('textos de ar, Maré e fator em 10 estados', () => {
   const casos = [
     // ar, fator, restaSeg, planetaMin, ritmo -> número, ×N, situação do ar, relógio, situação da Maré
-    [100, 1, 0, 0, 1, '100', '', 'normal', '60:00', 'normal'],
-    [79.2, 1, 0, 12.5, 2, '80', '', 'normal', '47:30', 'normal'],
-    [64, 8, 0, 20, 8, '64', '×8', 'pagando', '40:00', 'normal'],
-    [50, 4, 0, 33.01, 8, '50', '×4', 'pagando', '27:00', 'normal'],
-    [20, 2, 0, 49.99, 2, '20', '×2', 'pagando', '10:01', 'normal'],
-    [19.4, 1, 0, 50, 1, '20', '', 'baixo', '10:00', 'perto'],
-    [5, 8, 0, 56.9, 8, '5', '×8', 'baixo', '03:06', 'perto'],
-    [0.2, 1, 0, 57, 1, '1', '', 'baixo', '03:00', 'urgente'],
-    [0, 1, 22.3, 59.99, 1, '0', '', 'vazio', '00:01', 'urgente'],
-    [0, 8, 4, 61, 8, '0', '×8', 'vazio', '00:00', 'urgente'],
+    [100, 1, 0, 0, 1, '100', '', 'normal', '30:00', 'normal'],
+    [79.2, 1, 0, 12.5, 2, '80', '', 'normal', '17:30', 'normal'],
+    [64, 8, 0, 5, 4, '64', '×8', 'pagando', '25:00', 'normal'],
+    [50, 4, 0, 17.01, 4, '50', '×4', 'pagando', '13:00', 'normal'],
+    [20, 2, 0, 24.99, 2, '20', '×2', 'pagando', '05:01', 'normal'],
+    [19.4, 1, 0, 25, 1, '20', '', 'baixo', '05:00', 'perto'],
+    [5, 8, 0, 27.9, 4, '5', '×8', 'baixo', '02:06', 'perto'],
+    [0.2, 1, 0, 28, 1, '1', '', 'baixo', '02:00', 'urgente'],
+    [0, 1, 22.3, 29.99, 1, '0', '', 'vazio', '00:01', 'urgente'],
+    [0, 8, 4, 31, 4, '0', '×8', 'vazio', '00:00', 'urgente'],
   ];
   for (const [ar, fator, restaSeg, planetaMin, ritmo, numero, vezes, situacao, relogio, mare] of casos) {
     const a = lerAr(jogador('a', { ar, fator, restaSeg }));
@@ -74,7 +74,7 @@ test('textos de ar, Maré e fator em 10 estados', () => {
     assert.deepEqual([m.relogio, m.situacao, m.vezes], [relogio, mare, `×${ritmo}`], `Maré ${planetaMin}`);
   }
   assert.match(lerAr(jogador('a', { ar: 0, restaSeg: 22.3 })).nota, /23 s/);
-  assert.equal(lerMare({ planetaMin: 0, ritmo: 8 }).ritmo, 'Cada minuto seu são 8 do planeta');
+  assert.equal(lerMare({ planetaMin: 0, ritmo: 4 }).ritmo, 'Cada minuto seu são 4 do planeta');
 });
 
 test('amigos, valor e motivo da queda', () => {
@@ -118,12 +118,12 @@ test('avisos: um por vez, na ordem, e os de primeira vez não repetem', () => {
   assert.equal(naTela(), '');
   hud.atualizar(0.5, visao({ fator: 4 }));
   assert.equal(naTela(), 'Você está mais alto. Seu ar paga a diferença.');
-  hud.atualizar(4.1, visao({ fator: 4 }, {}, [desceu, { nome: 'mareProxima', dados: { faltamMin: 10 } }]));
+  hud.atualizar(4.1, visao({ fator: 4 }, {}, [desceu, { nome: 'mareProxima', dados: { faltamMin: 5 } }]));
   hud.atualizar(1, visao({ fator: 4 }));
-  assert.equal(naTela(), 'Maré em 10 minutos do planeta.');
-  hud.atualizar(5, visao({ fator: 4 }, {}, [{ nome: 'mareProxima', dados: { faltamMin: 3 } }]));
+  assert.equal(naTela(), 'Maré em 5 minutos do planeta.');
+  hud.atualizar(5, visao({ fator: 4 }, {}, [{ nome: 'mareProxima', dados: { faltamMin: 2 } }]));
   hud.atualizar(1, visao({ fator: 4 }));
-  assert.match(naTela(), /^Maré em 3 minutos/);
+  assert.match(naTela(), /^Maré em 2 minutos/);
 });
 
 test('com o motor ligado, a tela diz o que fazer e avisa quem já está a bordo', () => {
