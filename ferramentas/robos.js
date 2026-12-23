@@ -20,6 +20,8 @@ const LIMITE_SEG = 60 * 60;
 const VE = { sucata: 20, cristal: 32, capsula: 20, maquina: 38 };
 const ERRO_A_CADA_SEG = 75; // em média, por robô
 const HESITA_SEG = 3;
+const OLHA_A_CADA_SEG = 25; // gente para, olha em volta e escuta: de 2 a 5 s, uns 14% do tempo
+const OLHA_SEG = [2, 5];
 const REACAO_SEG = 0.6; // entre perceber o perigo e agir
 const ERRO_DE_MIRA = 0.05; // rad, desvio de cada tiro
 const DESVIO_NA_DESCIDA = 13; // m da trilha até onde vale buscar um item no caminho
@@ -400,6 +402,12 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     if (j.noGuincho) {
       parar(m);
       m.segurando = false;
+      // Cabine parada sem ninguém operando: espera um pouco e desce no G.
+      if (e.guincho.operador !== null) m.cabineParada = null;
+      else if (agora - (m.cabineParada ??= agora) > 6) {
+        m.cabineParada = null;
+        partida.largar(m.id);
+      }
       return;
     }
     if (agora < m.hesitaAte) {
@@ -410,9 +418,16 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       if (sorteio() < 0.5) m.hesitaAte = agora + HESITA_SEG;
       else m.correAte = agora + 2.5;
     }
+    if (e.motorRestaSeg === null && sorteio() < (PENSAR_A_CADA * DT) / OLHA_A_CADA_SEG) {
+      m.olhaAte = agora + OLHA_SEG[0] + sorteio() * (OLHA_SEG[1] - OLHA_SEG[0]);
+    }
     const naNaveJa = m.fase === 'volta' && m.z < NAVE.z + 6;
     if (!naNaveJa && fugirDaMaquina(m, j)) return;
     if (socorrer(m, j)) return;
+    if (agora < (m.olhaAte ?? 0) && !m.segurando) {
+      parar(m);
+      return;
+    }
     if (cuidarDoAr(m, j)) return;
     if (estrategia !== 'Mata' && m.fase === 'desce' && j.ar < 22 && !m.operador) m.fase = 'volta';
     if (m.fase === 'desce') {
