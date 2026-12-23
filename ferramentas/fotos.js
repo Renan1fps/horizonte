@@ -63,7 +63,11 @@ const CENAS = {
   'F1-todos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true, amigos: true, eu: { arma: 'matraca', municao: 50 } },
   // O mesmo, com os bichos já sem chão, como o servidor manda no último minuto.
   'F1-solto': { z: 50, dx: 2, rotX: -0.13, m: bicho('atordoada', 64, 3, 0.1, 0), bichos: true, amigos: true, solto: 1, eu: { arma: 'matraca', municao: 50 } },
+  'pedras-beira': { z: 55.3, x: 21.2, rotX: -0.75 },
+  'pedras-beira-2': { z: 55.4, x: -9.1, rotX: -0.75 },
   F2: { z: 125, rotX: -0.03 },
+  // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
+  'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
   F3: { z: 220, rotX: 0.02 },
   F4: { z: 285, x: 9, rotX: -0.05 },
   F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
@@ -110,7 +114,7 @@ const CENAS = {
 };
 
 const amigo = (id, cor, z, dx) => ({
-  id, nome: ['Rui', 'Lia', 'Téo', 'Bia'][cor], cor, x: T(z, dx), z, rotY: 0.4, rotX: 0, postura: 'pe',
+  id, nome: ['Rui', 'Lia', 'Téo', 'Bia'][cor], cor, aparencia: { corpo: cor, capacete: cor + 1, cor: cor * 2, detalhe: cor }, x: T(z, dx), z, rotY: 0.4, rotX: 0, postura: 'pe',
   camada: 'Mata', ritmo: 1, fator: 1, ar: 80, estado: 'ativo', restaSeg: 0, mochila: [], espacos: 6,
   municao: 6, iscas: 2, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
 });
@@ -127,7 +131,7 @@ const desenhar = () => {
 };
 const desenharQuadro = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
 
-const SIFOES_VIVOS = 9;
+const SIFOES_VIVOS = 14;
 let entidades = null;
 let visao = null;
 let versao = 0;
@@ -180,13 +184,15 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const corpos = s.bichos ? Array.from({ length: CONFIG.corposMax }, (_, i) => (
     { id: 'c' + versao + '-' + i, tipo: i % 4 === 3 ? 'maquina' : 'sifao', em: -99, ...naFrente(i, CONFIG.corposMax, 5, 1) })) : [];
   const sifoes = s.bichos ? Array.from({ length: SIFOES_VIVOS }, (_, i) => (
-    { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) })) : [];
+    { id: 's' + i, estado: s.solto ? 'ferido' : i === 1 ? 'sugar' : 'vagar', solto: s.solto, ergue: (s.solto ?? 0) * (2 + i % 3), cheio: 0.5, alvo: 'eu', ...naFrente(i, SIFOES_VIVOS, 6, 2) }))
+    : (s.fila ?? []).map((d, i) => ({ id: 's' + i, estado: 'vagar', x: x + (i % 2 ? 1 : -1) * d * 0.12 * (1 + i % 3), z: z + d, rotY: 0.6 + i }));
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
     naveSubiu: s.subiu ?? 0,
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY, rotX: s.rotX },
     mundo: {
       versao: ++versao, recargasDaNave: 2, corpos,
+      municoes: s.bichos ? Array.from({ length: Math.max(...CONFIG.municoes.pontos) }, (_, i) => ({ id: 'm' + versao + '-' + i, ...naFrente(i, 17, 4, 2) })) : [],
       itens: coisas.filter(({ tipo }) => tipo !== 'capsula'), capsulas: coisas.filter(({ tipo }) => tipo === 'capsula'),
     },
     estado: {

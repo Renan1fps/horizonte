@@ -1,106 +1,24 @@
 // Os outros jogadores: traje pesado de pano remendado, capacete fechado e mochila com lampião.
 import {
-  CanvasTexture, CircleGeometry, Quaternion, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, Vector4,
+  CanvasTexture, Quaternion, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, Vector4,
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { AR, CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
 import { quantoSolta } from '../voo.js';
 import { validarArma } from '../../shared/economia.js';
-import { PECAS_DA_ARMA } from './arma.js';
+import { aparenciaPossivel } from '../aparencia.js';
 import { esticarCorpo } from './estica.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
+import { VER_LONGE, apontar, aproximar, criarContorno, criarCorpo, criarTinta, joelho, trocarPorDistancia } from './pecas.js';
 import {
-  VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarContorno, criarCorpo, criarTinta, esfera, joelho,
-  juntar, peca, reta,
-} from './pecas.js';
+  ANTE_D, ANTE_E, ARMA, BRACO, BRACO_D, BRACO_E, CABECA, CANELA, CANELA_D, CANELA_E, CORES, COXA, COXA_D, COXA_E, GIRO,
+  LADOS, TRONCO, geometriaDoTraje,
+} from './traje.js';
 
-/** Uma cor e uma forma por jogador. As cores são as de base.css. */
-export const CORES = ['#f2a33a', '#7cc4d8', '#a9cf7a', '#e79ab0'];
-const LADOS = [24, 3, 4, 4]; // círculo, triângulo, quadrado, losango
-const GIRO = [0, Math.PI / 2, Math.PI / 4, 0];
-
-const PANO = '#6b6250';
-const PANO_ESCURO = '#3d3a33';
-const COURO = '#4a3322';
-const METAL = '#55585a';
-const VISOR = '#0b0f12';
-
-const [TRONCO, CABECA, BRACO_E, ANTE_E, BRACO_D, ANTE_D, COXA_E, CANELA_E, COXA_D, CANELA_D, ARMA] = Array(11).keys();
-const COXA = 0.45;
-const CANELA = 0.45;
-const BRACO = 0.31;
 const TAG_ATE = 30;
 const ACENO_SEG = 1.6;
-
-const simbolo = (cor, raio) => {
-  const g = new CircleGeometry(raio, LADOS[cor]);
-  g.rotateZ(GIRO[cor]);
-  return g;
-};
-
-function geometriaDoTraje(cor, arma) {
-  const tinta = CORES[cor];
-  const p = [];
-  const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
-
-  // Tronco: origem no quadril, frente em -Z.
-  por(TRONCO, caixa(0.42, 0.3, 0.3, 0.1), PANO_ESCURO, [0, 0.04, 0]);
-  por(TRONCO, caixa(0.5, 0.44, 0.34, 0.13), PANO, [0, 0.36, 0]);
-  por(TRONCO, caixa(0.36, 0.2, 0.08, 0.03), COURO, [0, 0.4, -0.18]);
-  por(TRONCO, simbolo(cor, 0.065), tinta, [0, 0.41, -0.226], { gira: [0, Math.PI, 0] });
-  por(TRONCO, anel(0.17, 0.055, 18), METAL, [0, 0.6, 0], { gira: [Math.PI / 2, 0, 0] });
-  por(TRONCO, caixa(0.52, 0.07, 0.36, 0.03), COURO, [0, 0.13, 0]);
-  for (const s of [-1, 1]) {
-    por(TRONCO, caixa(0.13, 0.13, 0.1, 0.03), COURO, [s * 0.2, 0.1, -0.17]);
-    por(TRONCO, caixa(0.055, 0.5, 0.03, 0.01), COURO, [s * 0.15, 0.36, -0.175], { gira: [0, 0, s * 0.12] });
-  }
-  // Mochila: a cor da pessoa ocupa a parte de trás, que é a que mais se vê.
-  por(TRONCO, caixa(0.44, 0.56, 0.2, 0.07), COURO, [0, 0.36, 0.27]);
-  por(TRONCO, caixa(0.46, 0.28, 0.16, 0.06), tinta, [0, 0.53, 0.33]);
-  por(TRONCO, caixa(0.36, 0.16, 0.12, 0.04), PANO, [0, 0.2, 0.39]);
-  por(TRONCO, simbolo(cor, 0.1), '#efe6d2', [0, 0.53, 0.413]);
-  por(TRONCO, cilindro(0.085, 0.085, 0.56, 12), tinta, [0, 0.74, 0.25], { gira: [0, 0, Math.PI / 2] });
-  for (const s of [-1, 1]) {
-    por(TRONCO, cilindro(0.055, 0.055, 0.42, 10), METAL, [s * 0.27, 0.34, 0.26]);
-    por(TRONCO, esfera(0.055, 8), METAL, [s * 0.27, 0.55, 0.26]);
-  }
-  por(TRONCO, cilindro(0.008, 0.012, 0.5, 5), METAL, [-0.2, 0.98, 0.32]);
-  por(TRONCO, esfera(0.028, 8), tinta, [-0.2, 1.24, 0.32], { luz: 3 });
-  por(TRONCO, cilindro(0.045, 0.045, 0.1, 10), '#ffab4a', [0.25, 0.08, 0.36], { luz: 2.5 });
-  por(TRONCO, cilindro(0.055, 0.055, 0.03, 10), METAL, [0.25, 0.145, 0.36]);
-
-  // Cabeça: origem no pescoço.
-  por(CABECA, esfera(0.2, 20), PANO, [0, 0.17, 0.01], { escala: [1, 1.04, 1.08] });
-  por(CABECA, esfera(0.165, 18), VISOR, [0, 0.17, -0.075], { escala: [1, 0.72, 0.95] });
-  por(CABECA, anel(0.15, 0.022, 22), METAL, [0, 0.17, -0.135], { escala: [1.05, 0.8, 1] });
-  por(CABECA, caixa(0.09, 0.05, 0.36, 0.02), tinta, [0, 0.375, 0.02]);
-  for (const s of [-1, 1]) por(CABECA, cilindro(0.06, 0.07, 0.06, 12), METAL, [s * 0.205, 0.16, 0.02], { gira: [0, 0, Math.PI / 2] });
-  por(CABECA, caixa(0.07, 0.03, 0.03, 0.01), '#ffc873', [0.12, 0.33, -0.14], { luz: 2 });
-  por(CABECA, cilindro(0.045, 0.055, 0.1, 10), COURO, [0, 0.03, -0.2], { gira: [1.2, 0, 0] });
-
-  // Membros: origem na junta de cima, descendo em -Y.
-  for (const [braco, ante, s] of [[BRACO_E, ANTE_E, -1], [BRACO_D, ANTE_D, 1]]) {
-    por(braco, esfera(0.115, 12), tinta, [s * 0.01, 0, 0], { escala: [1, 0.85, 1] });
-    por(braco, cilindro(0.085, 0.075, BRACO, 10), PANO, [0, -BRACO / 2, 0]);
-    por(ante, esfera(0.075, 10), COURO, [0, 0, 0]);
-    por(ante, cilindro(0.075, 0.06, 0.24, 10), PANO_ESCURO, [0, -0.13, 0]);
-    por(ante, cilindro(0.082, 0.082, 0.05, 10), METAL, [0, -0.2, 0]);
-    por(ante, caixa(0.09, 0.13, 0.09, 0.035), COURO, [0, -0.3, 0]);
-  }
-  // O osso da arma tem a frente em +Z; o cano nasce virado para -Z. Um pouco maior, para se ler de longe.
-  for (const g of PECAS_DA_ARMA[arma](ARMA)) p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
-  for (const [coxa, canela] of [[COXA_E, CANELA_E], [COXA_D, CANELA_D]]) {
-    por(coxa, cilindro(0.115, 0.095, COXA, 10), PANO, [0, -COXA / 2, 0]);
-    por(coxa, caixa(0.05, 0.16, 0.14, 0.02), COURO, [0, -0.2, 0.09]);
-    por(canela, esfera(0.09, 10), COURO, [0, 0, 0.02]);
-    por(canela, cilindro(0.09, 0.085, CANELA - 0.06, 10), PANO_ESCURO, [0, -0.2, 0]);
-    por(canela, caixa(0.15, 0.14, 0.19, 0.05), '#2b241d', [0, -CANELA + 0.04, 0]);
-    por(canela, caixa(0.14, 0.09, 0.16, 0.04), '#2b241d', [0, -CANELA + 0.02, 0.12]);
-    por(canela, reta(0.155, 0.02, 0.2), tinta, [0, -CANELA + 0.12, 0]);
-  }
-  return juntar(p, { articulada: true });
-}
+const DE_LONGE = 0.5; // dos lados de cada peça
 
 const POSES = {
   pe: { alto: 0.88, inclina: 0.06, passada: 0.75, ergue: 0.1, bracos: 0.45 },
@@ -162,27 +80,33 @@ function etiqueta() {
 const ordemDaCamada = (nome) => CONFIG.camadas.findIndex((c) => c.nome === nome);
 const LEGENDA = { caido: 'caiu', ausente: 'sem conexão' };
 
-/** Geometrias e material valem para todos; cada amigo tem só o esqueleto. */
-export function criarAmigos({ scene }) {
+/**
+ * Geometrias e material valem para todos; cada amigo tem só o esqueleto.
+ * @param {{scene: import('three').Scene, comNomes?: boolean}} opcoes
+ */
+export function criarAmigos({ scene, comNomes = true }) {
   const trajes = new Map();
   const amigos = new Map();
 
-  const traje = (cor, arma) => {
-    const chave = `${cor} ${arma}`;
-    if (!trajes.has(chave)) trajes.set(chave, geometriaDoTraje(cor, arma));
+  const traje = (j) => {
+    const arma = validarArma(j.arma);
+    const veste = aparenciaPossivel(j.aparencia);
+    const chave = [j.cor, arma, ...Object.values(veste)].join(' ');
+    if (!trajes.has(chave)) trajes.set(chave, { perto: geometriaDoTraje(j.cor, arma, veste), longe: geometriaDoTraje(j.cor, arma, veste, DE_LONGE) });
     return trajes.get(chave);
   };
 
   function criar(j) {
     const uCorpo = { value: new Vector4() }; // cada um estica a partir dos próprios pés
-    const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.3, claro: 0.35, neblina: VER_LONGE, uniforms: { uCorpo } });
-    const corpo = criarCorpo(traje(j.cor, validarArma(j.arma)), tinta, 11, 1.9);
+    const tinta = criarTinta('traje', { puxa: VIVO, metal: 0.4, ferrugem: 0.5, claro: 0.3, detalhe: 2.6, relevo: 0.0012, neblina: VER_LONGE, uniforms: { uCorpo } });
+    const formas = traje(j);
+    const corpo = criarCorpo(formas.perto, tinta, 11, 1.9);
     const contorno = criarContorno(corpo);
-    const tag = etiqueta();
+    const tag = comNomes ? etiqueta() : null;
     scene.add(corpo.malha, contorno.malha);
     if (tag) scene.add(tag.sprite);
     return {
-      corpo, contorno, tag, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, coice: 0, ...POSES.pe,
+      corpo, contorno, tag, formas, x: j.x, z: j.z, vx: 0, vz: 0, fase: 0, tomba: 0, aceno: 0, coice: 0, ...POSES.pe,
     };
   }
 
@@ -330,6 +254,8 @@ export function criarAmigos({ scene }) {
         vistos.add(j.id);
         if (!amigos.has(j.id)) amigos.set(j.id, criar(j));
         const a = amigos.get(j.id);
+        trocarPorDistancia(a.corpo.malha, a.formas, j, camera);
+        a.contorno.malha.geometry = a.corpo.malha.geometry;
         posar(a, j, dt, estado.nucleo.portador === j.id);
 
         const diferenca = ordemDaCamada(j.camada) - ordemDaCamada(eu.camada);
@@ -350,6 +276,13 @@ export function criarAmigos({ scene }) {
       }
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
     },
+    /** Trocou de roupa: a mesma pessoa, no mesmo lugar, com outra forma. */
+    vestir(j) {
+      const a = amigos.get(j.id);
+      if (!a) return;
+      a.formas = traje(j);
+      a.corpo.malha.geometry = a.contorno.malha.geometry = a.formas.perto;
+    },
     atirar(id) {
       const a = amigos.get(id); // o mesmo tranco por bala: em rajada, a arma não chega a descer
       if (a) a.coice = 1;
@@ -360,7 +293,7 @@ export function criarAmigos({ scene }) {
     },
     destruir() {
       for (const id of [...amigos.keys()]) remover(id);
-      for (const g of trajes.values()) g.dispose();
+      for (const { perto, longe } of trajes.values()) for (const g of [perto, longe]) g.dispose();
     },
   };
 }

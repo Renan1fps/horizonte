@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { validarArma } from '../../shared/economia.js';
+import { PANOS, aparenciaPossivel } from '../aparencia.js';
 import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
@@ -19,13 +20,14 @@ const CHAPA_VELHA = '#5d5747';
 const PARAFUSO = '#6b6963';
 const COBRE = '#8a4f2c';
 const COURO = '#573a24';
-const PANO_DA_MANGA = '#756e56';
 const REMENDO = '#7d5a40';
 const FITA = '#8d8064';
 const LINHA = '#c9b68c';
 const AMBAR = '#ffab4a';
 const OXIDO = '#6e3f2b';
 const MADEIRA = '#5a3b22';
+const BORRACHA = '#222426';
+const LATAO = '#8a6a35';
 
 /** O que as duas armas têm igual, porque a mão e o contador ficam no mesmo lugar. */
 function pecasDoCaboEMostrador(por) {
@@ -94,7 +96,7 @@ function pecasDaLancadora(osso = 0) {
 
   // Fio que alimenta o mostrador, preso por presilhas
   const fio = [[0.043, 0.03, -0.24], [0.047, 0.045, -0.19], [0.0445, 0.036, -0.12], [0.046, 0.05, -0.04], [0.043, 0.045, 0.05]];
-  fio.slice(1).forEach((ate, i) => solta(haste(fio[i], ate, 0.0042, 0.0042, 7), '#1a1512', { tipo: COURO }));
+  fio.slice(1).forEach((ate, i) => solta(haste(fio[i], ate, 0.0042, 0.0042, 7), '#1a1512', { tipo: COUROS }));
   for (const [x, y, z] of fio.slice(1, 4)) por(caixa(0.008, 0.014, 0.009, 0.002), PARAFUSO, [x, y, z]);
 
   // Mira: um poste com brasa e duas abas
@@ -204,8 +206,11 @@ function manga(alto, raio, raioNoFim, { a0 = 0, a1 = Math.PI * 2, y0 = 0, y1 = a
   return soldada;
 }
 
-/** Braço com manga remendada e punho de couro, do pulso para trás. `vira` gira o remendo para a vista. */
-function pecasDoBraco(pulso, cotovelo, { vira, gordo = 1 }) {
+/**
+ * Braço com a manga do traje escolhido e punho de couro, do pulso para trás. `vira` gira o remendo para a vista.
+ * @param {import('../aparencia.js').Aparencia} veste
+ */
+function pecasDoBraco(pulso, cotovelo, veste, { vira, gordo = 1 }) {
   const p = [];
   const alto = Math.hypot(...pulso.map((v, i) => cotovelo[i] - v));
   const por = (g, c, resto) => p.push(peca(deitar(g, pulso, cotovelo), c, resto));
@@ -217,12 +222,39 @@ function pecasDoBraco(pulso, cotovelo, { vira, gordo = 1 }) {
   por(caixa(0.022, 0.022, 0.006, 0.002).translate(0, 0.02, r0 * 1.09).rotateY(vira - 0.5), PARAFUSO);
   por(caixa(0.013, 0.011, 0.008, 0.001).translate(0, 0.02, r0 * 1.09).rotateY(vira - 0.5), '#1a120c');
   const forma = (corte) => manga(alto, r0, r1, corte).translate(0, 0.03, 0);
-  por(forma(), PANO_DA_MANGA, { tipo: PANO });
+  por(forma(), PANOS[veste.cor][0], { tipo: PANO });
+  const raioEm = (y) => r0 + (r1 - r0) * (y / alto);
+  if (veste.corpo === 1) {
+    // Blindado: duas chapas que seguem o braço, presas por rebites.
+    for (const [y, comprido] of [[0.125, 0.12], [0.262, 0.13]]) {
+      const raio = raioEm(y) * 1.13 + 0.004;
+      por(caixa(raio * 1.5, comprido, 0.012, 0.005).translate(0, y + 0.03, raio).rotateY(vira), CHAPA);
+      for (const s of [-1, 1]) {
+        por(caixa(raio * 0.75, comprido * 0.96, 0.01, 0.004).translate(0, y + 0.03, raio * 1.02).rotateY(vira + s * 0.92), CHAPA_VELHA);
+        for (const c of [-1, 1]) por(cilindro(0.0042, 0.0042, 0.005, 8).rotateX(Math.PI / 2).translate(s * raio * 0.6, y + 0.03 + c * comprido * 0.4, raio + 0.007).rotateY(vira), PARAFUSO);
+      }
+    }
+    return p;
+  }
+  if (veste.corpo === 2) {
+    // Andarilho: corda enrolada no antebraço.
+    for (let i = 0; i < 8; i++) {
+      const y = 0.075 + i * 0.0125;
+      por(anel(raioEm(y) * 1.12, 0.0062, 26).rotateX(Math.PI / 2 + 0.14 * Math.sin(i * 2.3)).translate(0, y + 0.03, 0), FITA, { tipo: PANO });
+    }
+    return p;
+  }
+  if (veste.corpo === 3) {
+    // Mergulhador: gomos de borracha e uma braçadeira de latão.
+    for (let i = 0; i < 9; i++) por(anel(raioEm(0.08 + i * 0.019) * 1.05, 0.0085, 26).rotateX(Math.PI / 2).translate(0, 0.11 + i * 0.019, 0), BORRACHA, { tipo: COUROS });
+    por(cilindro(raioEm(0.055) * 1.2, raioEm(0.05) * 1.2, 0.022, 26).translate(0, 0.08, 0), LATAO);
+    return p;
+  }
   // Remendo costurado
   const r = { a0: vira - 0.52, a1: vira + 0.52, y0: 0.115, y1: 0.2 };
   por(forma({ ...r, folga: 0.0022 }), REMENDO, { tipo: PANO });
   const ponto = (a, y, deitada) => {
-    const raio = (r0 + (r1 - r0) * (y / alto)) * 1.03 + 0.0045;
+    const raio = raioEm(y) * 1.03 + 0.0045;
     por(caixa(deitada ? 0.0022 : 0.009, deitada ? 0.009 : 0.0022, 0.003, 0.0008).translate(0, y + 0.03, raio).rotateY(a), LINHA, { tipo: PANO });
   };
   for (let i = 0; i < 6; i++) {
@@ -246,7 +278,7 @@ function pecasDoDedo(juntas, raio) {
   return p;
 }
 
-function geometriaNaMao(arma) {
+function geometriaNaMao(arma, veste) {
   const p = PECAS_DA_ARMA[arma]();
   const couro = (g, em, resto) => p.push(peca(g, COURO, { em, tipo: COUROS, ...resto }));
 
@@ -259,7 +291,7 @@ function geometriaNaMao(arma) {
     p.push(...pecasDoDedo([[0.034, y, z + 0.022], [0.034, y - 0.002, z - 0.012], [0.006, y - 0.004, z - 0.03], [-0.026, y - 0.003, z - 0.012], [-0.027, y - 0.001, z + 0.012]], 0.0122 - i * 0.0006));
   }
   p.push(...pecasDoDedo([[0.018, -0.012, 0.072], [-0.02, 0.003, 0.058], [-0.034, 0.008, 0.02]], 0.0128));
-  p.push(...pecasDoBraco([0.04, -0.105, 0.085], [0.15, -0.36, 0.42], { vira: 2.6 }));
+  p.push(...pecasDoBraco([0.04, -0.105, 0.085], [0.15, -0.36, 0.42], veste, { vira: 2.6 }));
 
   // Mão esquerda por baixo da camisa do cano.
   couro(esfera(0.042, 20), [-0.008, 0.008, -0.325], { escala: [0.98, 0.62, 1.2] });
@@ -271,12 +303,12 @@ function geometriaNaMao(arma) {
   p.push(...pecasDoDedo([[-0.034, 0.008, -0.292], [-0.044, 0.04, -0.318], [-0.037, 0.074, -0.345]], 0.0132));
   // Costura das costas da luva
   for (let i = 0; i < 7; i++) p.push(peca(caixa(0.006, 0.0016, 0.0022, 0.0006), LINHA, { em: [-0.0405 + Math.abs(i - 3) * 0.0006, -0.004 + i * 0.003, -0.30 - i * 0.009], gira: [0, 0, 1.2], tipo: PANO }));
-  p.push(...pecasDoBraco([-0.043, -0.022, -0.27], [-0.3, -0.4, 0.13], { vira: 2.5, gordo: 1.05 }));
+  p.push(...pecasDoBraco([-0.043, -0.022, -0.27], [-0.3, -0.4, 0.13], veste, { vira: 2.5, gordo: 1.05 }));
   return juntar(p);
 }
 
 /** A mão direita por baixo da isca, com os dedos em volta. O centro dela fica na origem, e `raio` é o dela. */
-export function geometriaDaMaoComIsca(raio) {
+export function geometriaDaMaoComIsca(raio, veste) {
   const couro = (g, em, resto) => peca(g, COURO, { em, tipo: COUROS, ...resto });
   const r = raio + 0.011;
   const p = [
@@ -291,7 +323,7 @@ export function geometriaDaMaoComIsca(raio) {
     p.push(...pecasDoDedo([-1.15, -0.45, 0.2, 0.75 - Math.abs(i - 1.2) * 0.14].map(ponto), 0.0122));
   }
   p.push(...pecasDoDedo([[-0.022, -r * 0.86, 0.03], [-r * 0.86, -r * 0.42, 0.022], [-r * 0.98, r * 0.2, 0.006]], 0.0134));
-  p.push(...pecasDoBraco([0.028, -r - 0.022, 0.078], [0.15, -0.36, 0.42], { vira: 2.6 }));
+  p.push(...pecasDoBraco([0.028, -r - 0.022, 0.078], [0.15, -0.36, 0.42], veste, { vira: 2.6 }));
   return juntar(p);
 }
 
@@ -369,8 +401,11 @@ const CLARAO_SEG = 0.07;
 /** A arma na mão da própria pessoa. */
 export function criarArmaNaMao({ scene }) {
   const uClaraoDoTiro = { value: 0 };
-  const geometrias = {}; // arma -> geometria, feita quando a pessoa aparece com ela
-  const vestir = (arma) => (geometrias[arma] ??= geometriaNaMao(arma));
+  const geometrias = {}; // arma e manga -> geometria, feita quando a pessoa aparece com ela
+  const vestir = (arma, aparencia) => {
+    const veste = aparenciaPossivel(aparencia);
+    return (geometrias[`${arma} ${veste.corpo} ${veste.cor}`] ??= geometriaNaMao(arma, veste));
+  };
   const tinta = criarTinta('arma', {
     metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb', puxa: NA_MAO,
     funcoes: 'uniform float uClaraoDoTiro;', uniforms: { uClaraoDoTiro },
@@ -427,7 +462,7 @@ export function criarArmaNaMao({ scene }) {
     /** @param {import('../../shared/contratos.js').Visao} visao */
     atualizar(dt, { eu, camera, mirando = false, iscaNaMao = false }) {
       const passo = Math.min(dt, 0.05);
-      malha.geometry = vestir(validarArma(eu.arma));
+      malha.geometry = vestir(validarArma(eu.arma), eu.aparencia);
       const caindo = AR.uEngole.value > 0; // aí as mãos aparecem sempre: é por elas que se vê o próprio corpo esticar
       const naMao = caindo || eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
       AR.uFirme.value = mira;
