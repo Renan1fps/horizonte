@@ -737,6 +737,27 @@ export function criarCena({ renderer, imagens }) {
     renderer.shadowMap.needsUpdate = true;
   }
 
+  // Isca, clarão, amigos e bichos nascem escondidos, e a placa só prepara o material de uma coisa na
+  // primeira vez que a desenha: travava até um terço de segundo no meio do jogo. Tudo aparece uma vez,
+  // num quadro que ninguém vê, logo antes do primeiro.
+  let estreia = false;
+  function aquecer(dt) {
+    estreia = false;
+    const mudou = [];
+    scene.traverse((o) => {
+      const corta = Object.getOwnPropertyDescriptor(o, 'frustumCulled')?.writable === true;
+      mudou.push([o, o.visible, corta && o.frustumCulled]);
+      o.visible = true;
+      if (corta) o.frustumCulled = false;
+    });
+    pos.desenhar(dt);
+    for (const [o, visivel, cortava] of mudou) {
+      o.visible = visivel;
+      if (cortava) o.frustumCulled = true;
+    }
+    pos.cortar();
+  }
+
   return {
     scene,
     camera,
@@ -744,10 +765,14 @@ export function criarCena({ renderer, imagens }) {
     desenhar(dt) {
       uRaios.value = agora.raios * (pos.ligado.volume ? 0.7 : 1); // a luz no ar de verdade faz parte do trabalho
       pos.luzNoAr.value = 0.24 * agora.raios;
+      if (estreia) aquecer(dt);
       pos.desenhar(dt);
     },
     /** Avisa que a câmera pulou: o quadro anterior não serve de base. */
-    cortar: pos.cortar,
+    cortar() {
+      estreia = true;
+      pos.cortar();
+    },
     /** Compila os materiais como serão usados, sem travar a página. */
     compilar() {
       renderer.setRenderTarget(pos.alvo);
