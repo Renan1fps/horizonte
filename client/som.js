@@ -46,6 +46,15 @@ function lerVolume(memoria) {
   }
 }
 
+/**
+ * O navegador só libera o som num gesto. Qualquer clique ou tecla serve, em qualquer tela: quem
+ * recarrega no meio da partida volta sem passar pelos botões.
+ * @param {EventTarget} alvo @param {() => void} iniciar
+ */
+export function iniciarNoGesto(alvo, iniciar) {
+  for (const tipo of ['pointerdown', 'keydown']) alvo.addEventListener(tipo, () => iniciar(), true);
+}
+
 /** @param {{criarContexto?: () => AudioContext, memoria?: Storage}} [trocas] só em teste */
 export function criarSom({
   criarContexto = () => new AudioContext(),
