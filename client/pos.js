@@ -1,7 +1,7 @@
 // Do desenho da cena até o monitor. Ordem: cena em HDR, velocidade do que se mexe, oclusão e sombra de contato
 // (usadas pelo quadro seguinte), luz no ar, antisserrilhado temporal, desfoque, bloom e curva de cinema.
 import {
-  Color, DataTexture, DepthTexture, FloatType, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending,
+  Color, DataTexture, DepthTexture, FloatType, Frustum, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending,
   BufferAttribute, BufferGeometry, CustomBlending, OneMinusSrcAlphaFactor, RGBAFormat, Scene, ShaderMaterial,
   SkinnedMesh, SrcAlphaFactor, UnsignedIntType, Vector2, Vector3, Vector4, WebGLRenderTarget,
 } from 'three';
@@ -109,6 +109,7 @@ export function criarPos({ renderer, scene, camera, luz }) {
   const telaDeAntes = { value: new Matrix4() };
   const dubles = new Map();
   let quadro = 0;
+  const vista = new Frustum();
 
   function dubleDe(malha) {
     let duble = dubles.get(malha);
@@ -145,8 +146,9 @@ export function criarPos({ renderer, scene, camera, luz }) {
 
   function desenharMovidos() {
     const vistos = [];
+    vista.setFromProjectionMatrix(mundoParaTela);
     scene.traverseVisible((o) => {
-      if (!o.userData.anda) return;
+      if (!o.userData.anda || (o.frustumCulled && !vista.intersectsObject(o))) return;
       const duble = dubleDe(o);
       const { copia, ossos, mundo, visto } = duble;
       copia.matrixWorld.copy(o.matrixWorld);

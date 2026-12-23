@@ -124,7 +124,7 @@ function criarManchas() {
         vec3 c = vLuz.rgb * (exp(-r * r * 9.) + .22 * exp(-r * 3.)) * grao;
         float raioDaSombra = vLuz.r > .1 ? 5. : 1.4; // sob o cristal, só junto da base
         float s = vLuz.a * exp(-r * r * raioDaSombra * raioDaSombra * 1.6);
-        gl_FragColor = vec4(c * some * acaba, s * some * acaba);
+        gl_FragColor = vec4(c * some * acaba * .45, s * some * acaba * .45);
         #include <colorspace_fragment>
       }`,
   }), MANCHAS);

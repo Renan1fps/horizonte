@@ -132,8 +132,16 @@ function gerarTroncos() {
   return Object.freeze(troncos.map(Object.freeze));
 }
 
-/** @type {readonly Tronco[]} */
-export const TRONCOS = gerarTroncos();
+/** Tudo o que foi sorteado, até o que saiu do caminho do guincho: quem espalha coisas usa esta lista,
+ * e assim o resto do mapa não muda de lugar. @type {readonly Tronco[]} */
+export const PLANTIO = gerarTroncos();
+
+const LARGO_DA_CABINE = 1.5; // m do cabo à aba do telhado
+const noTrajetoDoGuincho = ({ x, z, raio }) =>
+  z > guincho.zCima - raio && z < guincho.zBaixo + raio && Math.abs(x - guincho.x) < raio + LARGO_DA_CABINE;
+
+/** Os que existem: ninguém fica no caminho da cabine. @type {readonly Tronco[]} */
+export const TRONCOS = Object.freeze(PLANTIO.filter((t) => !noTrajetoDoGuincho(t)));
 
 /**
  * Tira um círculo de dentro dos troncos e o mantém no vale. O centro pode ir de z 0 a z 560.
@@ -177,7 +185,7 @@ export function espalhar(semente, quantidade, zMin, zMax) {
     const x = (aleatorio() * 2 - 1) * (vale.meiaLargura - FOLGA_DO_PONTO);
     const z = zMin + (zMax - zMin) * aleatorio();
     const cabe =
-      TRONCOS.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + FOLGA_DO_PONTO) &&
+      PLANTIO.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + FOLGA_DO_PONTO) &&
       pontos.every((p) => Math.hypot(x - p.x, z - p.z) >= DISTANCIA_ENTRE_PONTOS);
     if (cabe) pontos.push({ x, z });
   }

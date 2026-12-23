@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import {
-  TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
+  PLANTIO, TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
 } from '../shared/terreno.js';
 
 const { vale, nave, nucleo, guincho } = CONFIG;
@@ -49,13 +49,22 @@ test('a trilha é livre do início ao fim', () => {
   assert.ok(Math.abs(centroDaTrilha(nucleo.z)) < 1e-9);
 });
 
+test('nenhum tronco fica no caminho da cabine do guincho, e os outros continuam onde estavam', () => {
+  const CABINE = 1.46; // m, a aba do telhado
+  for (let z = guincho.zCima; z <= guincho.zBaixo; z += 0.25) {
+    for (const t of TRONCOS) assert.ok(distancia(t, { x: guincho.x, z }) >= t.raio + CABINE, `tronco em ${t.x}, ${t.z}`);
+  }
+  assert.equal(PLANTIO.length - TRONCOS.length, 9);
+  assert.ok(TRONCOS.every((t) => PLANTIO.includes(t)));
+});
+
 test('os troncos deixam livres a nave, o Núcleo e o guincho, e se concentram na Mata', () => {
   const livres = [nave, nucleo, { x: guincho.x, z: guincho.zCima }, { x: guincho.x, z: guincho.zBaixo }];
   for (const t of TRONCOS) {
     for (const l of livres) assert.ok(distancia(t, l) >= 6 + t.raio);
     assert.ok(t.raio >= vale.troncos.raioMin && t.raio <= vale.troncos.raioMax);
   }
-  assert.equal(TRONCOS.length, vale.troncos.quantidade);
+  assert.equal(PLANTIO.length, vale.troncos.quantidade);
   const por = Object.groupBy(TRONCOS, (t) => camadaEm(t.z));
   assert.ok(por.Mata.length / 255 > por.Crista.length / 110);
   assert.ok(por.Crista.length / 110 > por.Fundo.length / 195);

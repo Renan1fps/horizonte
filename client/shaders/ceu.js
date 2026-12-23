@@ -119,7 +119,7 @@ export const MONTANHAS = {
     vec4 a = texture2D(uRuido, vMundo.xz * .0011), b = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .0035);
     Rocha larga = rochaEm(vMundo, n, .0024), fina = rochaEm(vMundo, n, .011);
     gVariacao = larga.variacao * .5 + fina.variacao * .25;
-    n = normalize(n - (gVariacao - n * dot(gVariacao, n)) * .7); // a neve assenta nos degraus, não na forma lisa
+    n = normalize(n - (gVariacao - n * dot(gVariacao, n)) * .3); // a neve assenta nos degraus, não na forma lisa
     gFresta = larga.fresta * mix(1., fina.fresta, .7);
     vec3 rocha = mix(vec3(.085, .09, .1), vec3(.21, .205, .2), larga.cor.r * .6 + b.a * .4) * mix(.75, 1.15, fina.cor.r);
     float mato = smoothstep(.62, .85, n.y + (a.a - .5) * .5) * (1. - smoothstep(120., 330., vMundo.y));

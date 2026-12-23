@@ -7,7 +7,7 @@ import {
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
-import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
+import { PLANTIO, TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
 import { criarAmbiente } from './ambiente.js';
 import { criarCeu, raioDoBuraco } from './ceu.js';
 import { NIVEIS } from './graficos.js';
@@ -339,7 +339,13 @@ function plantar() {
     lista.copas[Math.floor(sorteio() * 3)].push(pecas(x, y, z, largo, alto, largo, cores));
   }
 
-  for (const t of TRONCOS) arvore(t.x, t.z, t.raio, t.altura);
+  // Os que saíram do caminho do guincho ainda gastam o sorteio deles: o resto da floresta fica onde estava.
+  const existem = new Set(TRONCOS);
+  for (const t of PLANTIO) {
+    const antes = [lista.troncos, lista.mortas, ...lista.copas].map((l) => [l, l.length]);
+    arvore(t.x, t.z, t.raio, t.altura);
+    if (!existem.has(t)) for (const [l, quantos] of antes) l.length = quantos;
+  }
 
   // Fora do corredor ninguém anda: a floresta continua pelas paredes, sem entrar nas regras.
   const deFora = [];
@@ -357,7 +363,7 @@ function plantar() {
     Math.abs(x - centroDaTrilha(limitar(z, 0, 560))) > folga + 1.3 &&
     [CONFIG.nave, CONFIG.nucleo].every((l) => Math.hypot(x - l.x, z - l.z) > 6) &&
     [CONFIG.guincho.zCima, CONFIG.guincho.zBaixo].every((gz) => Math.hypot(x - CONFIG.guincho.x, z - gz) > 3.5) &&
-    !TRONCOS.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
+    !PLANTIO.some((t) => Math.abs(z - t.z) < 3 && Math.hypot(x - t.x, z - t.z) < t.raio + folga * 0.6);
   const mancha = (x, z) => 0.5 + 0.5 * ondula(x * 2.2 + 40, z * 2.2);
 
   for (let n = 0; n < 11000; n++) {
@@ -437,10 +443,17 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
   return malhas;
 }
 
+// Por dentro e por baixo, a copa recebe pouco céu; e cada ramo tem a inclinação dele.
+const DENTRO_DA_COPA = 'gFresta = mix(.22, 1., smoothstep(.05, .27, length((vLocal - vec3(0., .74, 0.)) * vec3(1., 1.15, 1.))));';
+const CADA_RAMO = 'vec3 ramo = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal + ramo * .55);';
+
 function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda }) {
   return criarMaterial(
     { map, alphaTest, side: DoubleSide },
-    { nome, vento, inclina, folhagem: atravessa, soNaBorda, cor: 'gRugoso = .6;' + GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
+    { nome, vento, inclina, folhagem: atravessa, soNaBorda,
+      cor: `gRugoso = .6; ${soNaBorda ? DENTRO_DA_COPA : ''}
+        ${GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2))}`,
+      normal: soNaBorda ? CADA_RAMO : '' },
   );
 }
 
@@ -484,7 +497,7 @@ function montarFloresta(scene, texturas) {
     { projeta: false, alcance: 0.55 },
   );
   const capim = malhas.slice(antesDoCapim);
-  por(lista.pedras, geometriaDaPedra(5), pedra);
+  por(lista.pedras, geometriaDaPedra(3), pedra, { alcance: 1.05 });
   return { malhas, capim };
 }
 
@@ -557,7 +570,6 @@ export function criarCena({ renderer }) {
   );
   chao.receiveShadow = true;
   scene.add(chao);
-  scene.environmentIntensity = 1.7;
   const { malhas, capim } = montarFloresta(scene, texturas);
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
@@ -607,6 +619,8 @@ export function criarCena({ renderer }) {
     agora.densidade += (densidadePara(alvo.vista) - agora.densidade) * t;
     for (const chave of ['fechado', 'raios', 'polen', 'claro', 'serra']) agora[chave] += (alvo[chave] - agora[chave]) * t;
 
+    // Com o céu vermelho e escuro, os olhos se acostumam: a sombra não vira um borrão preto.
+    scene.environmentIntensity = 1.7 + 0.9 * AR.uAtracao.value;
     AR.uDensidade.value = agora.densidade;
     AR.uFechado.value = agora.fechado;
     AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro

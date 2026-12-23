@@ -1,10 +1,10 @@
 // Fotos e medidas das câmeras fixas, na build de produção e com 4 jogadores.
 //
-//   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--baixa]
+//   node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--baixa | --media]
 //
 // cenas: nomes separados por vírgula, com o minuto opcional: F1@5,F1@50,cristal. Sem nada, F1 a F6 aos
 // 5 e aos 50 minutos. --medir mede chamadas, triângulos e tempo de quadro, uma câmera por vez e com
-// pausa. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
+// pausa; --tecnicas mede também sem cada técnica. Usa o Chrome já instalado, numa janela invisível, e para se a placa passar de 80 °C.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -85,6 +85,8 @@ const CENAS = {
   copas: { z: 226, rotX: 0.5 },
   ceu: { z: 50, dx: 2, rotX: 0.24 },
   'ceu-fundo': { z: 450, dx: -8, rotX: 0.32, olhar: nucleo },
+  giro: { ...naMata(bicho('cacar', 230, -4, 1.45, 6.5)), gira: 0.012 },
+  'corre-parado': { ...naMata(bicho('cacar', 230, -4, 1.45, 6.5)), gira: 1e-6 },
   tronco: { z: 220, rotX: 0.05, olhar: { x: T(220) + 9, z: 224 } },
   cristal: { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 1.4, 0.3], ['cristal', 12, 3], ['cristal', 25, -5]], alvo: 0, hud: true },
   'cristal-perto': { z: 450, dx: -8, rotX: -0.5, itens: [['cristal', 2, 0.2]] },
@@ -99,7 +101,17 @@ const amigo = (id, cor, z, dx) => ({
   municao: 6, iscas: 2, nucleo: false, noGuincho: false, alvo: null, progresso: 0,
 });
 
-const desenhar = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
+// Com \`gira\`, a câmera gira a cada quadro e a máquina corre: mostra o rastro e o custo do movimento.
+let gira = 0;
+const desenhar = () => {
+  if (gira) {
+    camera.rotation.y += gira;
+    visao.estado.maquina.x -= 0.11;
+    entidades.atualizar(1 / 60, visao);
+  }
+  desenharQuadro();
+};
+const desenharQuadro = () => (cena.desenhar ? cena.desenhar(1 / 60) : renderer.render(scene, camera));
 
 let entidades = null;
 let visao = null;
@@ -166,6 +178,8 @@ window.montar = (nome, min, comAmigos) => {
   camera.updateProjectionMatrix();
   hud.atualizar(0.016, visao);
   cena.cortar?.();
+  gira = s.gira ?? 0;
+  if (gira) camera.rotation.y -= gira * 40;
   for (let i = 0; i < (cena.desenhar ? 40 : 1); i++) desenhar(); // o antisserrilhado junta vários quadros
 };
 
@@ -191,7 +205,7 @@ const meio = (lista, parte) => lista.toSorted((a, b) => a - b)[Math.min(lista.le
  * Tempo entre quadros do navegador, com o mesmo ritmo do jogo, e o custo de cada um: CPU é o trabalho de
  * JavaScript; "total" espera a placa terminar, lendo um ponto da tela.
  */
-window.medir = (seg) => new Promise((pronto) => {
+window.medir = (seg, vezes = 1) => new Promise((pronto) => {
   const gl = renderer.getContext();
   const ponto = new Uint8Array(4);
   const cpu = [];
@@ -203,7 +217,7 @@ window.medir = (seg) => new Promise((pronto) => {
   let antes = null;
   const naHora = criarRitmo(60);
   const fim = performance.now() + seg * 1000;
-  let aquecer = 70;
+  let aquecer = vezes > 1 ? 20 : 70;
   const quadro = (agora) => {
     if (agora >= fim) {
       pronto({
@@ -220,7 +234,7 @@ window.medir = (seg) => new Promise((pronto) => {
     entidades.atualizar(1 / 60, visao);
     const pergunta = relogio && gl.createQuery();
     if (pergunta) gl.beginQuery(relogio.TIME_ELAPSED_EXT, pergunta);
-    desenhar();
+    for (let i = 0; i < vezes; i++) desenhar();
     if (pergunta) {
       gl.endQuery(relogio.TIME_ELAPSED_EXT);
       perguntas.push(pergunta);
@@ -230,7 +244,7 @@ window.medir = (seg) => new Promise((pronto) => {
     const c = performance.now();
     while (perguntas.length && gl.getQueryParameter(perguntas[0], gl.QUERY_RESULT_AVAILABLE)) {
       const q = perguntas.shift();
-      if (aquecer <= 0 && !gl.getParameter(relogio.GPU_DISJOINT_EXT)) placa.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      if (aquecer <= 0 && !gl.getParameter(relogio.GPU_DISJOINT_EXT)) placa.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 / vezes);
       gl.deleteQuery(q);
     }
     if (aquecer-- > 0) { antes = agora; return; }
@@ -351,11 +365,12 @@ async function abrirChrome() {
   };
 }
 
-async function fotografar(pasta, cenas, { medir, baixa }) {
+async function fotografar(pasta, cenas, { medir, nivel, tecnicas }) {
   await mkdir(pasta, { recursive: true });
   const servidor = await servir(await compilar());
   const chrome = await abrirChrome();
   const medidas = [];
+  const sufixo = nivel === 'alta' ? '' : `-${nivel}`;
   let maxima = 0;
   const conferirCalor = () => {
     const graus = temperaturaDaPlaca();
@@ -367,11 +382,11 @@ async function fotografar(pasta, cenas, { medir, baixa }) {
     await chrome.comando('Page.navigate', { url: `http://127.0.0.1:${PORTA}/` });
     for (let i = 0; i < 100 && !(await chrome.rodar('window.pronto === true')); i++) await espera(200);
     console.log('placa:', await chrome.rodar('placa()'));
-    if (baixa) await chrome.rodar("qualidade('baixa')");
+    await chrome.rodar(`qualidade('${nivel}')`);
     for (const pedido of cenas) {
       conferirCalor();
       const [nome, min = '30'] = pedido.split('@');
-      const arquivo = `${nome}-min${min.padStart(2, '0')}${baixa ? '-baixa' : ''}`;
+      const arquivo = `${nome}-min${min.padStart(2, '0')}${sufixo}`;
       await chrome.rodar(`montar('${nome}', ${Number(min)}, false)`);
       const { data } = await chrome.comando('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(pasta, `${arquivo}.png`), Buffer.from(data, 'base64'));
@@ -381,6 +396,19 @@ async function fotografar(pasta, cenas, { medir, baixa }) {
         medidas.push(medida);
         conferirCalor();
         await espera(PAUSA_MS);
+      }
+      if (tecnicas) {
+        // Com pouco trabalho a placa baixa o ritmo, e o custo de uma técnica some no erro. Seis desenhos por
+        // quadro a mantêm no ritmo cheio; o tempo já sai dividido por seis.
+        // Cada técnica desligada sozinha, com o resto ligado. A primeira linha é tudo ligado.
+        const QUAIS = ['tudo ligado', 'sombra', 'oclusao, contato, reflexos', 'contato', 'reflexos', 'volume', 'serrilhado', 'desfoque', 'bloom'];
+        for (const qual of QUAIS) {
+          conferirCalor();
+          await chrome.rodar(`qualidade('alta', { desfoque: true }); tecnicas({ ${qual === 'tudo ligado' ? '' : qual.split(', ').map((q) => `${q}: ${q === 'sombra' ? 0 : false}`)} })`);
+          medidas.push({ cena: `${arquivo} sem ${qual}`.replace('sem tudo', 'com tudo'), ...await chrome.rodar('contar()'), ...await chrome.rodar('medir(1.6, 6)') });
+          await espera(1500);
+        }
+        await chrome.rodar("qualidade('alta')");
       }
       console.log('pronta:', arquivo);
     }
@@ -394,7 +422,7 @@ async function fotografar(pasta, cenas, { medir, baixa }) {
         'entre quadros (ms)': curto(t.entreMeio), 'p95 (ms)': curto(t.entreP95), 'CPU média (ms)': curto(t.cpuMedia),
         'só a placa (ms)': curto(t.placaMeio), 'só a placa p95 (ms)': curto(t.placaP95), 'CPU + placa (ms)': curto(t.totalMeio), 'CPU + placa p95 (ms)': curto(t.totalP95),
       })));
-      await writeFile(join(pasta, `medidas${baixa ? '-baixa' : ''}.json`), `${JSON.stringify(medidas, null, 2)}\n`);
+      await writeFile(join(pasta, `medidas${sufixo}.json`), `${JSON.stringify(medidas, null, 2)}\n`);
     }
     console.log('console da página:', chrome.avisos.size ? [...chrome.avisos].join('\n') : 'limpo');
     console.log('placa, máxima lida:', maxima || 'sem leitura', '°C');
@@ -422,10 +450,11 @@ const argumentos = process.argv.slice(2);
 if (import.meta.filename === process.argv[1]) {
   const [pasta, cenas] = argumentos.filter((a) => !a.startsWith('--'));
   if (!pasta) {
-    console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--baixa]');
+    console.log('Uso: node ferramentas/fotos.js <pasta> [cenas] [--medir] [--tecnicas] [--baixa | --media]');
     process.exit(1);
   }
   await comTrava(() => fotografar(pasta, cenas?.split(',') ?? PADRAO, {
-    medir: argumentos.includes('--medir'), baixa: argumentos.includes('--baixa'),
+    medir: argumentos.includes('--medir'), tecnicas: argumentos.includes('--tecnicas'),
+    nivel: ['baixa', 'media'].find((n) => argumentos.includes(`--${n}`)) ?? 'alta',
   }));
 }

@@ -247,6 +247,8 @@ export function criarMaterial(parametros, partes) {
       { ${partes.reflexo ?? ''} }`);
     f = trocar(f, '#include <lights_fragment_end>', `#include <lights_fragment_end>\n${LUZ_QUE_CHEGA}`);
     if (partes.folhagem) {
+      // Um nível mais nítido que o da distância: o antisserrilhado junta os quadros e a folha não vira mancha.
+      f = trocar(f, '#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -1.);');
       // A luz que atravessa a folha chega por trás, onde a conta do espelho não vale e estoura.
       f = trocar(f, '#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular = vec3(0.);\nreflectedLight.indirectSpecular *= .5;');
       f = trocar(f, '#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');

@@ -79,8 +79,8 @@ function ruidoSuave(semente) {
 }
 
 // As de perto fecham o vale. A serra, maior e mais longe, só aparece do alto da Crista.
-const PERTO = { voltas: 480, aneis: 60, oitavas: 5, de: 620, ate: 3420, cresce: 1700, escala: 900, forca: 2.2, alto: 860, abertura: 0.42, meio: 0.07 };
-const SERRA = { voltas: 400, aneis: 44, oitavas: 5, de: 1400, ate: 4300, cresce: 1200, escala: 1150, forca: 1.9, alto: 2300, abertura: 0.42, meio: 0.12 };
+const PERTO = { voltas: 330, aneis: 45, oitavas: 5, de: 620, ate: 3420, cresce: 1700, escala: 900, forca: 2.2, alto: 860, abertura: 0.42, meio: 0.07 };
+const SERRA = { voltas: 300, aneis: 42, oitavas: 5, de: 1400, ate: 4300, cresce: 1200, escala: 1150, forca: 1.9, alto: 2300, abertura: 0.42, meio: 0.12 };
 
 /** Um anel de montanhas em volta do vale, com uma abertura por onde se vê o buraco negro. */
 function geometriaDasMontanhas({ voltas: VOLTAS, aneis: ANEIS, oitavas, de, ate, cresce, escala, forca, alto, abertura: largura, meio }) {
