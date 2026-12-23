@@ -1,5 +1,6 @@
 // Telas de entrada, base, resumo e mensagem. Mostra o perfil e avisa main.js; não fala com o servidor.
 import { CONFIG } from '../shared/config.js';
+import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
 import { comprarMelhoria, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
 import './base.css';
 
@@ -93,21 +94,25 @@ export function salvarPerfil(perfil) {
 
 /**
  * Dados de cada tela em `mostrar(tela, dados)`:
- * - `entrada`: `{ nome?, codigo? }`. Com `codigo`, mesmo vazio, a tela pede o código da sala
- * - `base`: `{ meuId, jogadores }`, com os jogadores da mensagem `sala`. Relê o perfil a cada vez.
+ * - `entrada`: `{ nome?, codigo?, erro? }`. Com `codigo`, entrar nessa sala vira a ação principal
+ * - `base`: `{ meuId, jogadores, codigo }`, com os jogadores da mensagem `sala` e o código do
+ *   convite. Relê o perfil a cada vez.
  *   Com o resumo aberto, espera a pessoa clicar em "Voltar à base".
  * - `resumo`: `{ meuId, resultado }`
  * - `mensagem`: `{ texto, botao?, aoClicar? }`
  *
  * @param {Object} opcoes
  * @param {HTMLElement} opcoes.raiz
- * @param {(nome: string, codigo?: string) => void} opcoes.aoEntrar
+ * @param {(nome: string) => void} opcoes.aoCriar
+ * @param {(nome: string, codigo: string) => void} opcoes.aoEntrar
  * @param {(extras: {municao:number, iscas:number}) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
+ * @param {() => void} opcoes.aoSair  sair da sala, só na base
  */
-export function criarBase({ raiz, aoEntrar, aoPronto }) {
+export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair }) {
   let telaAtual = null;
-  let dadosDaBase = { meuId: null, jogadores: [] };
+  let dadosDaBase = { meuId: null, jogadores: [], codigo: '' };
+  let conviteCopiado = false;
   let extras = { municao: 0, iscas: 0 };
   let pronto = false;
   let prontoNaSala = false;
@@ -124,34 +129,58 @@ export function criarBase({ raiz, aoEntrar, aoPronto }) {
     alvo?.focus({ preventScroll: true });
   }
 
-  function desenharEntrada({ nome = '', codigo }) {
-    const pedeCodigo = codigo !== undefined;
+  function desenharEntrada({ nome = '', codigo = '', erro = '' }) {
+    const convidado = codigo !== '';
     const campo = el('input', {
-      id: 'b-nome', name: 'nome', maxlength: 16, required: true, autocomplete: 'off',
-      spellcheck: 'false', value: nome, 'data-foco': pedeCodigo ? null : true,
+      id: 'b-nome', maxlength: 16, autocomplete: 'off', spellcheck: 'false', value: nome,
+      'aria-describedby': 'b-erro', 'data-foco': !nome || !convidado,
     });
-    const campoDoCodigo = pedeCodigo && el('input', {
-      id: 'b-codigo', name: 'codigo', maxlength: 64, required: true, autocomplete: 'off',
-      spellcheck: 'false', value: codigo, 'data-foco': true, 'aria-describedby': 'b-codigo-nota',
+    const campoDoCodigo = el('input', {
+      id: 'b-codigo', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false',
+      placeholder: '000 000', value: convidado ? mostrarCodigo(codigo) : '',
+      'aria-describedby': 'b-erro',
     });
-    const formulario = el('form', {
-      class: 'entrar',
-      onsubmit(e) {
-        e.preventDefault();
-        const limpo = campo.value.trim();
-        if (limpo) aoEntrar(limpo, campoDoCodigo ? campoDoCodigo.value.trim() : undefined);
-        else campo.focus();
-      },
-    },
-    ...(pedeCodigo ? [
-      el('label', { for: 'b-codigo' }, 'Código da sala'),
-      el('div', { class: 'linha' }, campoDoCodigo),
-      el('p', { id: 'b-codigo-nota', class: 'aviso' }, codigo
-        ? 'Este código não abriu a sala. Confira com quem chamou você.'
-        : 'Esta sala pede um código. Peça a quem chamou você.'),
-    ] : []),
-    el('label', { for: 'b-nome' }, 'Seu nome'),
-    el('div', { class: 'linha' }, campo, el('button', { id: 'b-entrar', class: 'principal' }, 'Entrar')));
+    const aviso = el('p', { id: 'b-erro', class: 'erro', role: 'alert' }, erro);
+
+    function reclamar(texto, onde) {
+      aviso.textContent = texto;
+      onde.focus();
+    }
+    function criar() {
+      const limpo = campo.value.trim();
+      if (limpo) aoCriar(limpo);
+      else reclamar('Escreva seu nome para criar a sala.', campo);
+    }
+    function entrar() {
+      const limpo = campo.value.trim();
+      const lido = lerCodigo(campoDoCodigo.value);
+      if (!limpo) reclamar('Escreva seu nome para entrar.', campo);
+      else if (!lido) reclamar('O código tem 6 números. Confira com quem chamou você.', campoDoCodigo);
+      else aoEntrar(limpo, lido);
+    }
+    // Enter no nome faz a ação principal; no código, sempre entra.
+    const comEnter = (acao) => (e) => {
+      if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
+      e.preventDefault();
+      acao();
+    };
+    campo.addEventListener('keydown', comEnter(convidado ? entrar : criar));
+    campoDoCodigo.addEventListener('keydown', comEnter(entrar));
+
+    const criarSala = el('div', { class: 'opcao' },
+      el('h2', {}, convidado ? 'Ou comece outra' : 'Começar um grupo'),
+      el('button', { id: 'b-criar', class: convidado ? null : 'principal', onclick: criar }, 'Criar sala'));
+    const entrarNaSala = el('div', { class: 'opcao' },
+      el('h2', {}, el('label', { for: 'b-codigo' }, convidado && !erro ? 'Seu convite' : 'Entrar com código')),
+      el('div', { class: 'linha' }, campoDoCodigo,
+        el('button', {
+          id: 'b-entrar', class: convidado ? 'principal' : null, 'data-foco': convidado && nome !== '', onclick: entrar,
+        }, 'Entrar')));
+    const formulario = el('div', { class: 'entrar' },
+      el('label', { for: 'b-nome' }, 'Seu nome'),
+      campo,
+      el('div', { class: 'opcoes' }, ...(convidado ? [entrarNaSala, criarSala] : [criarSala, entrarNaSala])),
+      aviso);
 
     desenhar('entrada', el('div', { class: 'miolo' },
       el('section', {},
@@ -230,11 +259,36 @@ export function criarBase({ raiz, aoEntrar, aoPronto }) {
       el('span', { class: jogador.pronto && conectado ? 'estado sim' : 'estado' }, estado));
   }
 
+  async function copiarConvite() {
+    const link = `${location.origin}${location.pathname}#sala=${dadosDaBase.codigo}`;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      // Sem permissão, ou aberto por http: o jeito antigo, com um campo temporário.
+      const campo = el('textarea', { readonly: true, class: 'copia' }, link);
+      raiz.append(campo);
+      campo.select();
+      const copiou = document.execCommand('copy');
+      campo.remove();
+      if (!copiou) {
+        prompt('Copie o link do convite:', link);
+        return;
+      }
+    }
+    conviteCopiado = true;
+    if (telaAtual === 'base') desenharBase();
+    raiz.querySelector('#b-convite')?.focus({ preventScroll: true });
+    setTimeout(() => {
+      conviteCopiado = false;
+      if (telaAtual === 'base') desenharBase();
+    }, 2500);
+  }
+
   function desenharBase() {
     const perfil = lerPerfil();
     if (!pronto && custoExtras(extras) > perfil.pontos) extras = { municao: 0, iscas: 0 };
     const custo = custoExtras(extras);
-    const { jogadores } = dadosDaBase;
+    const { jogadores, codigo } = dadosDaBase;
     const vagas = Math.max(0, CONFIG.maxJogadores - jogadores.length);
 
     desenhar('base', el('div', { class: 'miolo' },
@@ -249,9 +303,16 @@ export function criarBase({ raiz, aoEntrar, aoPronto }) {
         el('ul', {}, ...EXTRAS.map((e) => linhaDoExtra(perfil, e))),
         el('p', { class: 'nota' }, 'Se você não for extraído, eles se perdem. Os que sobrarem voltam como pontos.')),
       el('section', { class: 'grupo', 'aria-labelledby': 'b-grupo' },
-        el('h2', { id: 'b-grupo' }, 'Grupo'),
+        el('div', { class: 'convite' },
+          el('div', {},
+            el('h2', { id: 'b-grupo' }, 'Sala'),
+            el('strong', { class: 'codigo' }, mostrarCodigo(codigo))),
+          el('button', { id: 'b-convite', onclick: copiarConvite },
+            el('span', { 'aria-live': 'polite' }, conviteCopiado ? 'Link copiado' : 'Copiar convite'))),
         el('ul', {}, ...jogadores.map(linhaDoAmigo)),
-        vagas > 0 ? el('p', { class: 'nota' }, vagas === 1 ? '1 vaga livre' : `${vagas} vagas livres`) : null),
+        el('div', { class: 'rodape' },
+          el('p', { class: 'nota' }, vagas === 0 ? 'Grupo completo' : vagas === 1 ? '1 vaga livre' : `${vagas} vagas livres`),
+          el('button', { id: 'b-sair', class: 'discreto', onclick: aoSair }, 'Sair da sala'))),
       el('div', { class: 'partir' },
         el('button', {
           id: 'b-pronto', class: 'principal', 'data-foco': true, 'aria-disabled': String(pronto),

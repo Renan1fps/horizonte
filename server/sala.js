@@ -1,10 +1,9 @@
-// A sala única: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
-import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+// Uma sala: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
+import { randomInt, randomUUID } from 'node:crypto';
 import { CONFIG } from '../shared/config.js';
 import { validarEquipamento } from '../shared/economia.js';
 
 const LIMITE_DO_NOME = 16;
-const PAUSA_DO_CODIGO_MS = 1000; // depois de um código errado, para ninguém testar todos
 const POSTURAS = new Set(['pe', 'agachado', 'correndo']);
 
 const finitos = (...valores) => valores.every(Number.isFinite);
@@ -15,17 +14,11 @@ function limparNome(nome) {
   return Array.from(limpo).slice(0, LIMITE_DO_NOME).join('');
 }
 
-/** Compara os resumos, que têm sempre o mesmo tamanho: o tempo não diz quantas letras acertaram. */
-function mesmoCodigo(a, b) {
-  const resumo = (texto) => createHash('sha256').update(texto.trim().toLowerCase()).digest();
-  return typeof a === 'string' && timingSafeEqual(resumo(a), resumo(b));
-}
-
 /**
  * @param {{criarPartida: Function, aoTerminar: (resultado:object, resumo:object) => void,
- *   codigo?: string}} opcoes  com `codigo`, só entra quem o mandar em `entrar`
+ *   codigo: string}} opcoes  `codigo` vai no `bemvindo`; quem o confere é server/salas.js
  */
-export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
+export function criarSala({ criarPartida, aoTerminar, codigo }) {
   // Cada pessoa: { id, token, nome, cor, pronto, equipamento, conexao, foraSeg, fimPendente }.
   // conexao é null enquanto ela está desconectada.
   const pessoas = new Map();
@@ -33,6 +26,8 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
   let inicio = null; // { partidaId, semente }
   let versaoDoMundo = null;
 
+  const comToken = (token) =>
+    typeof token === 'string' && [...pessoas.values()].find((p) => p.token === token);
   const conectadas = () => [...pessoas.values()].filter((p) => p.conexao);
 
   function transmitir(msg) {
@@ -47,6 +42,10 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
       })),
       fase: partida ? 'expedicao' : 'base',
     });
+  }
+
+  function darBoasVindas({ id, token, conexao }) {
+    conexao.enviar({ tipo: 'bemvindo', id, token, codigo });
   }
 
   function enviarExpedicao(conexao) {
@@ -96,7 +95,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
     conexao.pessoa = pessoa;
     if (partida && !anterior) partida.voltar(pessoa.id);
 
-    conexao.enviar({ tipo: 'bemvindo', id: pessoa.id, token: pessoa.token });
+    darBoasVindas(pessoa);
     // O resultado vai antes da sala, como em terminar(): o perfil precisa dele antes de ver a base.
     if (pessoa.fimPendente) {
       conexao.enviar({ tipo: 'fim', ...pessoa.fimPendente });
@@ -106,18 +105,9 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
     if (partida) enviarExpedicao(conexao);
   }
 
-  function entrar(conexao, { nome, token, codigo: recebido }) {
+  function entrar(conexao, { nome, token }) {
     if (conexao.pessoa) return;
-    // Antes de tudo: sem o código certo, a pessoa nem sabe se há vaga.
-    const agora = performance.now();
-    if (codigo && (agora < conexao.liberaEm || !mesmoCodigo(recebido, codigo))) {
-      conexao.liberaEm = agora + PAUSA_DO_CODIGO_MS;
-      conexao.enviar({ tipo: 'recusado', motivo: 'codigo' });
-      return;
-    }
-
-    const conhecida =
-      typeof token === 'string' && [...pessoas.values()].find((p) => p.token === token);
+    const conhecida = comToken(token);
     if (conhecida) {
       reconectar(conhecida, conexao);
       return;
@@ -152,7 +142,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
     };
     pessoas.set(pessoa.id, pessoa);
     conexao.pessoa = pessoa;
-    conexao.enviar({ tipo: 'bemvindo', id: pessoa.id, token: pessoa.token });
+    darBoasVindas(pessoa);
     avisarSala();
   }
 
@@ -191,14 +181,12 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
      * @param {() => void} [encerrar] chamado quando outra conexão assume o mesmo token
      */
     conectar(enviar, encerrar = () => {}) {
-      const conexao = { enviar, encerrar, pessoa: null, liberaEm: 0 };
+      const conexao = { enviar, encerrar, pessoa: null };
       return {
         /** @param {unknown} msg já lida do JSON, mas ainda não confiável */
         receber(msg) {
           if (msg === null || typeof msg !== 'object') return;
-          if (msg.tipo === 'ping') {
-            if (finitos(msg.t)) enviar({ tipo: 'pong', t: msg.t });
-          } else if (msg.tipo === 'entrar') {
+          if (msg.tipo === 'entrar') {
             entrar(conexao, msg);
           } else if (!conexao.pessoa) {
             // Só quem entrou pode mandar o resto.
@@ -209,8 +197,14 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
             conexao.pessoa.pronto = true;
             avisarSala();
             comecarSeProntos();
+          } else if (msg.tipo === 'sair') {
+            pessoas.delete(conexao.pessoa.id);
+            conexao.pessoa = null;
+            avisarSala();
+            comecarSeProntos();
           }
         },
+        dentro: () => conexao.pessoa !== null,
         fechar() {
           const { pessoa } = conexao;
           if (!pessoa) return;
@@ -222,6 +216,19 @@ export function criarSala({ criarPartida, aoTerminar, codigo = '' }) {
           comecarSeProntos();
         },
       };
+    },
+
+    conhece: (token) => Boolean(comToken(token)),
+    vazia: () => conectadas().length === 0,
+
+    /** A sala deixou de existir: avisa quem está nela. */
+    desfazer() {
+      for (const { conexao } of conectadas()) {
+        conexao.pessoa = null;
+        conexao.enviar({ tipo: 'recusado', motivo: 'codigo' });
+      }
+      pessoas.clear();
+      partida = null;
     },
 
     passo(dt) {

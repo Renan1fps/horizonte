@@ -32,6 +32,7 @@ const EXPORTACOES = {
   'server/maquina.js': { criarMaquina: 'function' },
   'server/partida.js': { criarPartida: 'function' },
   'server/sala.js': { criarSala: 'function' },
+  'server/salas.js': { criarSalas: 'function' },
   'server/registro.js': { gravarRegistro: 'function' },
 };
 

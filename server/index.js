@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 import { CONFIG } from '../shared/config.js';
 import { criarPartida as criarPartidaPadrao } from './partida.js';
 import { gravarRegistro } from './registro.js';
-import { criarSala } from './sala.js';
+import { criarSalas } from './salas.js';
 
 // Sem HOST e PORT, o jogo só existe neste computador.
 const ENDERECO = '127.0.0.1';
@@ -17,6 +17,7 @@ const MENSAGEM_MAXIMA = 1024; // acima disso, ignora
 const QUADRO_MAXIMO = 64 * 1024; // acima disso, o ws derruba a conexão
 const MENSAGENS_POR_SEGUNDO = 100;
 const FILA_MAXIMA = 64 * 1024; // conexão lenta pula estados em vez de acumular
+const CONEXOES = 200; // bem acima das 80 pessoas que cabem nas salas
 const BATIMENTO_MS = 5000;
 const CODIGO_SUBSTITUIDA = 4001; // client/rede.js não reconecta ao receber este código
 
@@ -50,14 +51,26 @@ function lerMensagem(dados, binaria) {
   }
 }
 
-function atender(ws, sala) {
-  const conexao = sala.conectar(
+/** O endereço de quem conectou, só para os limites de tentativas. Nunca é gravado. */
+export function enderecoDe(req, atrasDoRailway) {
+  const doProxy = atrasDoRailway && req.headers['x-real-ip'];
+  const ip = (doProxy || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  // Uma casa com IPv6 recebe um bloco /64 inteiro: conta como um endereço só.
+  if (!ip.includes(':')) return ip;
+  const [inicio, fim] = ip.split('::').map((parte) => parte.split(':').filter(Boolean));
+  const zeros = fim ? Array(Math.max(0, 8 - inicio.length - fim.length)).fill('0') : [];
+  return [...inicio, ...zeros, ...(fim ?? [])].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':');
+}
+
+function atender(ws, salas, endereco) {
+  const conexao = salas.conectar(
     (msg) => {
       if (ws.readyState !== ws.OPEN) return;
       if (msg.tipo === 'estado' && ws.bufferedAmount > FILA_MAXIMA) return;
       ws.send(JSON.stringify(msg));
     },
     () => ws.close(CODIGO_SUBSTITUIDA),
+    endereco,
   );
 
   let janela = performance.now();
@@ -102,26 +115,23 @@ function iniciarCiclo(passo) {
 }
 
 /**
- * PORT, HOST e CODIGO_SALA. Uma porta inválida é erro: trocar em silêncio esconderia o engano.
+ * PORT, HOST e o sinal de estar no Railway. Uma porta inválida é erro: trocar em silêncio esconderia o engano.
  * @param {Record<string, string|undefined>} env
  */
 export function lerAmbiente(env) {
   const porta = env.PORT ? Number(env.PORT) : PORTA;
   if (!Number.isInteger(porta) || porta < 0 || porta > 65535) throw new Error(`PORT inválida: ${env.PORT}`);
   const endereco = env.HOST || ENDERECO;
-  const codigo = (env.CODIGO_SALA ?? '').trim();
-  const avisos = [];
-  if (!codigo && !['127.0.0.1', '::1', 'localhost'].includes(endereco)) {
-    avisos.push('Atenção: aberto para a rede e sem CODIGO_SALA. Qualquer pessoa com o endereço pode entrar.');
-  }
-  return { opcoes: { porta, endereco, codigo }, avisos };
+  // Lá, só o proxy do Railway chega aqui, e ele troca o x-real-ip de quem tentar inventar um.
+  return { porta, endereco, atrasDoRailway: Boolean(env.RAILWAY_ENVIRONMENT_ID) };
 }
 
 /** @returns {Promise<{porta:number, fechar:() => Promise<void>}>} */
 export function iniciarServidor({
   porta = PORTA,
   endereco = ENDERECO,
-  codigo = '',
+  atrasDoRailway = false,
+  maxSalas,
   criarPartida = criarPartidaPadrao,
   aoTerminar = (resultado, resumo) => {
     gravarRegistro(resultado, resumo).catch((erro) => {
@@ -131,13 +141,16 @@ export function iniciarServidor({
 } = {}) {
   const http = createServer(entregarArquivo);
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: QUADRO_MAXIMO });
-  const sala = criarSala({ criarPartida, aoTerminar, codigo });
-  wss.on('connection', (ws) => atender(ws, sala));
+  const salas = criarSalas({ criarPartida, aoTerminar, maxSalas });
+  wss.on('connection', (ws, req) => {
+    if (wss.clients.size > CONEXOES) ws.terminate();
+    else atender(ws, salas, enderecoDe(req, atrasDoRailway));
+  });
 
   return new Promise((pronto, falhou) => {
     wss.once('error', falhou);
     http.listen(porta, endereco, () => {
-      const pararCiclo = iniciarCiclo((dt) => sala.passo(dt));
+      const pararCiclo = iniciarCiclo((dt) => salas.passo(dt));
       const batimento = setInterval(() => {
         for (const ws of wss.clients) {
           if (!ws.vivo) {
@@ -166,10 +179,9 @@ export function iniciarServidor({
 const executado = process.argv[1] && resolve(process.argv[1]).toLowerCase();
 if (executado === fileURLToPath(import.meta.url).toLowerCase()) {
   try {
-    const { opcoes, avisos } = lerAmbiente(process.env);
-    for (const aviso of avisos) console.warn(aviso);
+    const opcoes = lerAmbiente(process.env);
     const { porta } = await iniciarServidor(opcoes);
-    console.log(`Servidor do jogo em http://${opcoes.endereco}:${porta}${opcoes.codigo ? ', com código de acesso' : ''}`);
+    console.log(`Servidor do jogo em http://${opcoes.endereco}:${porta}`);
   } catch (erro) {
     console.error(`Servidor do jogo: ${erro.message}`);
     process.exit(1);

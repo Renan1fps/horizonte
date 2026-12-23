@@ -2,10 +2,11 @@
 //
 // Endereço: ?debug=1 liga o painel e as teclas de teste; ?foto=F1 a F6, com &min= para o minuto do
 // planeta, abre uma câmera fixa, sem interface e sem servidor; ?fps=30 baixa o limite de quadros.
-// #sala=CODIGO leva o código de acesso; por vir depois do #, ele não vai para os registros do servidor.
+// #sala=CODIGO é o convite para uma sala; por vir depois do #, ele não vai para os registros do servidor.
 import { WebGLRenderer } from 'three';
 import { CONFIG } from '../shared/config.js';
 import { aplicarResultado, cancelarExpedicao, iniciarExpedicao } from '../shared/economia.js';
+import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
 import { altura, centroDaTrilha } from '../shared/terreno.js';
 import { criarBase, lerPerfil, salvarPerfil } from './base.js';
 import { criarCena } from './cena.js';
@@ -69,15 +70,16 @@ function jogar() {
   const elemento = renderer.domElement;
   const hud = criarHud({ raiz: document.querySelector('#hud') });
   const raizDaBase = document.querySelector('#base');
-  const base = criarBase({ raiz: raizDaBase, aoEntrar, aoPronto });
+  const base = criarBase({ raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair });
   const som = criarSom();
   const rede = criarRede({ aoMensagem, aoStatus });
   const raizDoHud = document.querySelector('#hud');
   raizDoHud.hidden = true;
 
   let nome = lerNome();
-  let codigo = new URLSearchParams(location.hash.slice(1)).get('sala') ?? '';
+  let codigo = lerCodigo(location.hash) || rede.lugar();
   let meuId = null;
+  let temSala = false; // entrou, ou recarregou a página de uma sala em que estava
   let sala = null;
   let status = 'conectando';
   // O pronto saiu, mas a sala ainda não confirmou: até lá, ela me mostrar sem ele não é perda.
@@ -98,28 +100,76 @@ function jogar() {
   // Telas
 
   function mostrarBase() {
-    if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores });
+    if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores, codigo });
   }
 
   function mensagem(texto, botao, aoClicar) {
     base.mostrar('mensagem', { texto, botao, aoClicar });
   }
 
-  function tentarEntrar() {
-    mensagem('Entrando');
-    rede.enviar('entrar', codigo ? { nome, codigo } : { nome });
-  }
-
-  function aoEntrar(novo, novoCodigo) {
+  function guardarNome(novo) {
     som.iniciar();
     nome = novo;
-    if (novoCodigo !== undefined) codigo = novoCodigo;
     try {
       localStorage.setItem(CHAVE_DO_NOME, nome);
     } catch {
       // Sem armazenamento, a pessoa digita o nome de novo na próxima vez.
     }
+  }
+
+  function aoCriar(novo) {
+    guardarNome(novo);
+    codigo = '';
+    mensagem('Criando a sala');
+    rede.enviar('criar', { nome });
+  }
+
+  function tentarEntrar() {
+    mensagem('Entrando');
+    rede.enviar('entrar', { nome, codigo });
+  }
+
+  function aoEntrar(novo, novoCodigo) {
+    guardarNome(novo);
+    codigo = novoCodigo;
     tentarEntrar();
+  }
+
+  function aoSair() {
+    rede.enviar('sair');
+    history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+  }
+
+  /** De volta à tela inicial, com o motivo ao lado do código. */
+  function recusar(motivo) {
+    encerrar();
+    const estavaNaSala = temSala;
+    temSala = false;
+    meuId = null;
+    sala = null;
+    prontoNoAr = false;
+    const qual = codigo && mostrarCodigo(codigo);
+    const textos = {
+      codigo: estavaNaSala
+        ? `A sala ${qual} não existe mais. Crie outra ou peça um código novo.`
+        : `Não existe sala com o código ${qual}. Confira com quem chamou você.`,
+      cheia: `A sala ${qual} já tem ${CONFIG.maxJogadores} pessoas.`,
+      'em-andamento': `O grupo da sala ${qual} já está no vale. Entre quando a expedição terminar.`,
+      'sem-salas': 'Todas as salas estão ocupadas agora. Tente de novo em alguns minutos.',
+      espera: 'Foram tentativas demais em pouco tempo. Espere alguns minutos e tente de novo.',
+    };
+    // Sem a sala, a expedição paga não volta: os extras viram pontos de novo.
+    const perfil = lerPerfil();
+    const devolver = estavaNaSala && motivo === 'codigo' && perfil.emExpedicao?.custo > 0;
+    if (devolver) salvarPerfil(cancelarExpedicao(perfil));
+    if (estavaNaSala && motivo === 'codigo') {
+      codigo = '';
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+    base.mostrar('entrada', {
+      nome, codigo, erro: textos[motivo] + (devolver ? ' Os extras que você comprou voltaram como pontos.' : ''),
+    });
   }
 
   function aoPronto(extras) {
@@ -218,20 +268,15 @@ function jogar() {
     switch (msg.tipo) {
       case 'bemvindo':
         meuId = msg.id;
+        temSala = true;
         // Fica no endereço: recarregar não pede de novo, e o link copiado já serve aos amigos.
-        if (codigo) history.replaceState(null, '', `#${new URLSearchParams({ sala: codigo })}`);
+        codigo = msg.codigo;
+        history.replaceState(null, '', `#${new URLSearchParams({ sala: codigo })}`);
         if (prontoNoAr) base.esconder(); // o pronto se perdeu no caminho
         prontoNoAr = false;
         break;
       case 'recusado':
-        encerrar();
-        if (msg.motivo === 'codigo') {
-          base.mostrar('entrada', { nome, codigo });
-          break;
-        }
-        mensagem(msg.motivo === 'cheia'
-          ? `A sala já tem ${CONFIG.maxJogadores} pessoas.`
-          : 'O grupo já está no vale. Entre quando a expedição terminar.', 'Tentar de novo', tentarEntrar);
+        recusar(msg.motivo);
         break;
       case 'sala':
         aoSala(msg);
@@ -335,8 +380,16 @@ function jogar() {
   renderer.compileAsync(scene, camera);
 
   // Recarregar a página volta ao mesmo lugar: rede.js guardou o token desta aba.
-  if (rede.temLugar() && nome) tentarEntrar();
-  else base.mostrar('entrada', { nome });
+  if (codigo && codigo === rede.lugar() && nome) {
+    temSala = true;
+    tentarEntrar();
+  } else base.mostrar('entrada', { nome, codigo });
+
+  // Colar outro convite nesta mesma aba não recarrega a página sozinho.
+  addEventListener('hashchange', () => {
+    const novo = lerCodigo(location.hash);
+    if (novo && novo !== codigo) location.reload();
+  });
 }
 
 /** As câmeras da seção 11 da TECH-SPEC. dx é medido da trilha; rotY π olha para o Fundo. */
