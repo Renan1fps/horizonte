@@ -5,6 +5,7 @@ import { validarArma } from '../shared/economia.js';
 import { altura } from '../shared/terreno.js';
 import * as timbres from './sintese/timbres.js';
 import { DISPAROS, calcularDisparo } from './sintese/disparo.js';
+import { criarMusica } from './sintese/musica.js';
 import { criarVozes } from './sintese/vozes.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -104,6 +105,8 @@ export function criarSom({
   let destrocoSeg = 0;
   let vozes = null;
   let volume = lerVolume(memoria);
+  let musica = null;
+  let querMusica = false;
 
   let continuos = {}; // nome -> voz que toca enquanto a situação dura
   let insetos = 1;
@@ -401,6 +404,8 @@ export function criarSom({
         mundo = ctx.createGain();
         mundo.connect(geral);
         vozes = criarVozes(ctx, mundo);
+        musica = criarMusica(ctx, geral); // fora de `mundo`: silenciar() e o voo não mexem nela
+        if (querMusica) musica.tocar();
         prepararDisparos();
       }
       return ctx.resume?.();
@@ -418,6 +423,16 @@ export function criarSom({
       pisar(dt, visao);
       voar(dt, visao);
       for (const e of visao.eventos) reagir[e.nome]?.(e, visao);
+    },
+    /**
+     * A música do menu e da base. Pode ser chamada a qualquer hora e quantas vezes for: antes de iniciar(), o
+     * pedido fica guardado. Entra e sai devagar, e segue o volume geral.
+     * @param {boolean} ligada
+     */
+    musica(ligada) {
+      querMusica = ligada;
+      if (ligada) musica?.tocar();
+      else musica?.parar();
     },
     /** Muda o volume geral, de 0 a 1, e guarda. Sem valor, só responde qual é. */
     volume(v) {
