@@ -13,6 +13,7 @@ import { criarEntidades } from './entidades.js';
 import { criarHud } from './hud.js';
 import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
+import { criarRitmo } from './ritmo.js';
 import { criarSom } from './som.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -24,7 +25,7 @@ const FOTO = parametros.get('foto');
 
 const CHAVE_DO_NOME = 'horizonte.nome';
 const DT_MAXIMO = 0.1;
-const FPS_MAXIMO = 60; // num monitor de 144 Hz, desenhar mais só esquentaria a placa
+const FPS = 60; // ou o primeiro ritmo constante acima disso: 72 em 144 Hz. Mais só esquentaria a placa
 const EVENTOS_GUARDADOS = 60; // com a aba escondida não há quadros, e eles se acumulariam
 const ACELERACAO_DA_NAVE = 5; // m/s², na decolagem
 const DESPEDIDA_SEG = { decolagem: 6, mare: 2, 'todos-perdidos': 4 }; // da última cena até o resumo
@@ -43,17 +44,14 @@ function ajustarTamanho() {
 addEventListener('resize', ajustarTamanho);
 ajustarTamanho();
 
-/** Chama quadro(dt, agora) no ritmo do monitor, até o limite de quadros por segundo. */
+/** Chama quadro(dt, agora) num ritmo constante, perto do limite de quadros por segundo. */
 function repetir(quadro) {
   const pedido = Number(parametros.get('fps'));
-  const intervalo = 1000 / (pedido > 0 ? Math.min(pedido, FPS_MAXIMO) : FPS_MAXIMO);
-  const folga = 2; // o monitor não marca o tempo exato
+  const desenhar = criarRitmo(pedido > 0 ? Math.min(pedido, FPS) : FPS);
   let antes = performance.now();
-  let proximo = antes;
   renderer.setAnimationLoop(() => {
     const agora = performance.now();
-    if (agora < proximo - folga) return;
-    proximo = Math.max(proximo + intervalo, agora);
+    if (!desenhar(agora)) return;
     quadro(Math.min((agora - antes) / 1000, DT_MAXIMO), agora);
     antes = agora;
   });

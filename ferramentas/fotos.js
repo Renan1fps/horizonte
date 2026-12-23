@@ -31,6 +31,7 @@ import { WebGLRenderer } from 'three';
 import { criarCena } from '/client/cena.js';
 import { criarEntidades } from '/client/entidades.js';
 import { criarHud } from '/client/hud.js';
+import { criarRitmo } from '/client/ritmo.js';
 import { CONFIG } from '/shared/config.js';
 import { altura, centroDaTrilha } from '/shared/terreno.js';
 
@@ -163,7 +164,7 @@ window.contar = () => {
 const meio = (lista, parte) => lista.toSorted((a, b) => a - b)[Math.min(lista.length - 1, Math.floor(lista.length * parte))];
 
 /**
- * Tempo entre quadros do navegador, com o limite de 60 do jogo, e o custo de cada um: CPU é o trabalho de
+ * Tempo entre quadros do navegador, com o mesmo ritmo do jogo, e o custo de cada um: CPU é o trabalho de
  * JavaScript; "total" espera a placa terminar, lendo um ponto da tela.
  */
 window.medir = (seg) => new Promise((pronto) => {
@@ -173,9 +174,9 @@ window.medir = (seg) => new Promise((pronto) => {
   const total = [];
   const entre = [];
   let antes = null;
-  let proximo = performance.now();
-  const fim = proximo + seg * 1000;
-  let aquecer = 20;
+  const desenhar = criarRitmo(60);
+  const fim = performance.now() + seg * 1000;
+  let aquecer = 70;
   const quadro = (agora) => {
     if (agora >= fim) {
       pronto({
@@ -185,8 +186,7 @@ window.medir = (seg) => new Promise((pronto) => {
       return;
     }
     requestAnimationFrame(quadro);
-    if (agora < proximo - 2) return;
-    proximo = Math.max(proximo + 1000 / 60, agora);
+    if (!desenhar(agora)) return;
     const a = performance.now();
     cena.atualizar(1 / 60, visao);
     entidades.atualizar(1 / 60, visao);
