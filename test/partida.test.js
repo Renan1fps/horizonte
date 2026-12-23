@@ -439,6 +439,24 @@ test('pass list 12: guincho leva 12 s com operador, para ao soltar, e G solta o 
   assert.equal(t.p.estado().guincho.pos, pos, 'vazia e sem ninguém esperando, não anda');
 });
 
+test('na cabine cheia, cada pessoa tem o seu lugar', () => {
+  const t = montar(4);
+  for (const id of ['a', 'b', 'c', 'd']) t.levar(id, { x: guincho.x, z: guincho.zCima });
+  t.segurar('a', DT);
+  t.p.interagir('a', false);
+  t.passar(3);
+  assert.equal(t.p.estado().guincho.passageiros.length, 4);
+  const conferir = () => {
+    const todos = ['a', 'b', 'c', 'd'].map((id) => t.j(id));
+    todos.forEach((j, i) => todos.slice(i + 1).forEach((o) =>
+      assert.ok(Math.hypot(j.x - o.x, j.z - o.z) > 0.85, `${j.id} em cima de ${o.id}`)));
+  };
+  conferir();
+  t.passar(guincho.viagemDeDentroSeg);
+  conferir();
+  assert.equal(t.j('d').alvo.texto, 'Subir de guincho', 'quem chega continua ao alcance da cabine');
+});
+
 test('sozinho: um toque em E desce, outro sobe, e a cabine vem quando chamada', () => {
   const t = montar(1);
   t.levar('a', { x: guincho.x, z: guincho.zCima - 1 });

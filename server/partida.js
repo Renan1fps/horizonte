@@ -24,6 +24,7 @@ const SALDO_DE_MOVIMENTO_SEG = 1; // quanto movimento atrasado pode chegar de um
 const FOLGA_DO_FOLEGO = 1.2;
 const FOLEGO_PARA_VOLTAR_A_CORRER_SEG = 1; // depois de esgotar
 const PEDIDO_DE_PULO_SEG = 0.2; // quem aperta um instante antes de tocar o chão pula ao tocar
+const LUGAR_NA_CABINE = 0.65; // m do centro, com mais de uma pessoa
 const PULSO_SEG = 1; // guincho e motor
 const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
@@ -151,6 +152,7 @@ export function criarPartida(
     pediuPuloEm: -Infinity,
     armaGuardada: false,
     noGuincho: false,
+    naCabine: { x: 0, z: 0 }, // lugar na cabine, a partir do centro dela
     naNave: false,
     segurando: false,
     alvo: null,
@@ -539,7 +541,13 @@ export function criarPartida(
 
   function embarcarNaCabine(quem) {
     guincho.passageiros = quem.map((j) => j.id);
-    for (const j of quem) Object.assign(j, { noGuincho: true, alvo: null, progresso: 0, segurando: false });
+    quem.forEach((j, i) => {
+      // Em roda, para ninguém viajar dentro do corpo do outro. Sozinho, vai no meio.
+      const giro = (i / quem.length) * Math.PI * 2;
+      const raio = quem.length > 1 ? LUGAR_NA_CABINE : 0;
+      const naCabine = { x: Math.cos(giro) * raio, z: Math.sin(giro) * raio };
+      Object.assign(j, { noGuincho: true, naCabine, alvo: null, progresso: 0, segurando: false });
+    });
   }
 
   function esperandoEm(pos) {
@@ -590,8 +598,8 @@ export function criarPartida(
     guincho.pos = chegou ? destino : guincho.pos + Math.sign(falta) * passo;
     for (const id of guincho.passageiros) {
       const j = porId.get(id);
-      j.x = GUINCHO.x;
-      j.z = GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * guincho.pos;
+      j.x = GUINCHO.x + j.naCabine.x;
+      j.z = GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * guincho.pos + j.naCabine.z;
       seguirPortador(j);
     }
 

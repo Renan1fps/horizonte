@@ -135,7 +135,7 @@ test('1.000 eventos não passam de 32 vozes nem deixam nós soltos', () => {
   const visao = visaoFalsa();
   som.atualizar(0.016, visao);
   const parado = ctx.ligados.size;
-  const nomes = ['passo', 'tiro', 'acerto', 'coleta', 'atordoada', 'decolou', 'aceno', 'mudouCamada'];
+  const nomes = ['passo', 'tiro', 'acerto', 'coleta', 'atordoada', 'decolou', 'aceno', 'mudouCamada', 'capsula', 'recarga', 'socorrido'];
   const estados = ['vagar', 'escutar', 'investigar', 'cacar', 'vigiar', 'atordoada'];
   let maior = 0;
   for (let i = 0; i < 100; i++) {
@@ -187,6 +187,12 @@ test('fora do alcance da regra, o som não toca', () => {
     const passo = (d) => ({ nome: 'passo', autor: 'b', x: 0, z: 200 + d, dados: { postura } });
     assert.ok(tocou(passo(alcance - 0.5)), postura);
     assert.ok(!tocou(passo(alcance + 0.5)), postura);
+  }
+  for (const nome of ['capsula', 'recarga', 'socorrido']) {
+    const cuidado = (z, deQuem) => ({ nome, autor: nome === 'socorrido' ? 'b' : deQuem, x: 0, z, dados: { quem: deQuem } });
+    assert.ok(tocou(cuidado(214, 'b')), nome);
+    assert.ok(!tocou(cuidado(216, 'b')), nome);
+    assert.ok(tocou(cuidado(400, 'a')), `${nome}: quem recebeu ouve sempre`);
   }
   assert.ok(tocou({ nome: 'tiro', autor: 'b', x: 0, z: 439, dados: {} }));
   assert.ok(!tocou({ nome: 'tiro', autor: 'b', x: 0, z: 441, dados: {} }));
