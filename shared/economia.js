@@ -1,7 +1,18 @@
-// ESQUELETO: perfil e economia são da T04. Aqui só o formato de retorno.
+// Perfil, melhorias e ganhos. Funções puras: nunca alteram o objeto recebido.
+import { CONFIG } from './config.js';
 
 /** @typedef {import('./contratos.js').Perfil} Perfil */
 /** @typedef {import('./contratos.js').Equipamento} Equipamento */
+/** @typedef {import('./contratos.js').Resultado} Resultado */
+
+const { custoMelhoria, compraExtra, extraMax } = CONFIG.perfil;
+const NIVEL_MAXIMO = custoMelhoria.length;
+const PARTIDAS_GUARDADAS = 20;
+const MELHORIAS = ['tanque', 'mochila', 'coldre'];
+
+const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const ehContagem = (v) => Number.isSafeInteger(v) && v >= 0;
+const limitar = (v, max) => (Number.isFinite(v) ? Math.min(Math.max(Math.trunc(v), 0), max) : 0);
 
 /** @returns {Perfil} */
 export function perfilNovo() {
@@ -14,40 +25,95 @@ export function perfilNovo() {
   };
 }
 
-/** @returns {Perfil} */
-export function validarPerfil(obj) {
-  return perfilNovo();
+function perfilValido(p) {
+  return (
+    ehObjeto(p) &&
+    p.versao === 1 &&
+    ehContagem(p.pontos) &&
+    ehObjeto(p.niveis) &&
+    MELHORIAS.every((nome) => ehContagem(p.niveis[nome]) && p.niveis[nome] <= NIVEL_MAXIMO) &&
+    Array.isArray(p.partidasAplicadas) &&
+    p.partidasAplicadas.every((id) => typeof id === 'string') &&
+    (p.emExpedicao === null || (ehObjeto(p.emExpedicao) && ehContagem(p.emExpedicao.custo)))
+  );
 }
 
-/** @returns {Equipamento} */
-export function validarEquipamento(obj) {
+/** Devolve uma cópia só com os campos conhecidos, ou um perfil novo se algo estiver errado. */
+export function validarPerfil(obj) {
+  if (!perfilValido(obj)) return perfilNovo();
+  const { tanque, mochila, coldre } = obj.niveis;
   return {
-    niveis: { tanque: 0, mochila: 0, coldre: 0 },
-    extras: { municao: 0, iscas: 0 },
+    versao: 1,
+    pontos: obj.pontos,
+    niveis: { tanque, mochila, coldre },
+    partidasAplicadas: obj.partidasAplicadas.slice(-PARTIDAS_GUARDADAS),
+    emExpedicao: obj.emExpedicao && { custo: obj.emExpedicao.custo },
   };
 }
 
-/** @returns {Perfil|null} */
+function limitarExtras(extras) {
+  return { municao: limitar(extras?.municao, extraMax), iscas: limitar(extras?.iscas, extraMax) };
+}
+
+/** Limita os níveis a 0–3 e os extras a 0–5; o que não for número vira 0. @returns {Equipamento} */
+export function validarEquipamento(obj) {
+  const niveis = Object.fromEntries(
+    MELHORIAS.map((nome) => [nome, limitar(obj?.niveis?.[nome], NIVEL_MAXIMO)]),
+  );
+  return { niveis, extras: limitarExtras(obj?.extras) };
+}
+
+/** @returns {Perfil|null} null se já está no máximo ou se faltam pontos */
 export function comprarMelhoria(perfil, nome) {
-  return null;
+  if (!MELHORIAS.includes(nome)) return null;
+  const nivel = perfil.niveis[nome];
+  if (nivel >= NIVEL_MAXIMO || perfil.pontos < custoMelhoria[nivel]) return null;
+  return {
+    ...structuredClone(perfil),
+    pontos: perfil.pontos - custoMelhoria[nivel],
+    niveis: { ...perfil.niveis, [nome]: nivel + 1 },
+  };
 }
 
 /** @returns {number} */
 export function custoExtras(extras) {
-  return 0;
+  const { municao, iscas } = limitarExtras(extras);
+  return (municao + iscas) * compraExtra;
 }
 
-/** @returns {{perfil:Perfil, equipamento:Equipamento}|null} */
+/**
+ * Paga os extras e marca o perfil como em expedição. Se outra expedição sumiu sem resultado, os
+ * extras dela voltam antes.
+ * @returns {{perfil:Perfil, equipamento:Equipamento}|null} null se faltam pontos
+ */
 export function iniciarExpedicao(perfil, extras) {
-  return null;
+  const base = cancelarExpedicao(perfil);
+  const custo = custoExtras(extras);
+  if (base.pontos < custo) return null;
+  return {
+    perfil: { ...base, pontos: base.pontos - custo, emExpedicao: { custo } },
+    equipamento: validarEquipamento({ niveis: base.niveis, extras }),
+  };
 }
 
-/** @returns {Perfil} */
+/**
+ * Soma o ganho e os extras devolvidos, uma vez só por partida.
+ * @param {Perfil} perfil @param {Resultado} resultado @param {string} meuId @returns {Perfil}
+ */
 export function aplicarResultado(perfil, resultado, meuId) {
-  return structuredClone(perfil);
+  const novo = structuredClone(perfil);
+  const meu = resultado.jogadores.find(({ id }) => id === meuId);
+  if (!meu || novo.partidasAplicadas.includes(resultado.partidaId)) return novo;
+  novo.pontos += meu.ganho + meu.extrasDevolvidos;
+  novo.partidasAplicadas = [...novo.partidasAplicadas, resultado.partidaId].slice(-PARTIDAS_GUARDADAS);
+  novo.emExpedicao = null;
+  return novo;
 }
 
 /** @returns {Perfil} */
 export function cancelarExpedicao(perfil) {
-  return { ...structuredClone(perfil), emExpedicao: null };
+  const novo = structuredClone(perfil);
+  novo.pontos += novo.emExpedicao?.custo ?? 0;
+  novo.emExpedicao = null;
+  return novo;
 }

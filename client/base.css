@@ -1,0 +1,153 @@
+.tela {
+  --fundo: #14100c;
+  --painel: #1f1812;
+  --linha: #43352a;
+  --texto: #f0e4d2;
+  --fraco: #b9a68e;
+  --ambar: #f2a33a;
+  --ambar-escuro: #2a1a06;
+
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  display: grid;
+  box-sizing: border-box;
+  padding: clamp(24px, 4vh, 64px) clamp(32px, 5vw, 120px);
+  background: var(--fundo);
+  color: var(--texto);
+  font: 400 clamp(15px, 0.55vw + 8px, 20px) / 1.45 Bahnschrift, 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
+}
+
+/* O buraco negro, no lugar do sol: um disco preto com a borda acesa. */
+.tela::before {
+  content: '';
+  position: fixed;
+  z-index: 0;
+  top: -46vh;
+  right: -22vh;
+  width: 92vh;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #050403;
+  box-shadow: 0 0 2px 2px #ffd9a0, 0 0 40px 6px #f2a33a88, 0 0 220px 60px #b3491a33;
+  pointer-events: none;
+}
+
+.tela * { box-sizing: border-box; }
+.tela .miolo { position: relative; z-index: 1; width: 100%; max-width: 1500px; margin: auto; }
+.tela h1, .tela h2, .tela h3, .tela p, .tela ul, .tela dl, .tela dd { margin: 0; padding: 0; }
+.tela ul { list-style: none; }
+.tela h1 { font-size: 2.6em; line-height: 1.05; font-weight: 600; }
+.tela h2 { font-size: 1em; font-weight: 600; color: var(--ambar); margin-bottom: 0.6em; }
+.tela h3 { font-size: 1.15em; font-weight: 600; }
+.tela small { font-size: 0.85em; color: var(--fraco); }
+.tela .nota { font-size: 0.9em; color: var(--fraco); }
+.tela strong { font-weight: 600; }
+
+.tela button, .tela input {
+  font: inherit;
+  color: var(--texto);
+  background: #2b2119;
+  border: 1px solid var(--linha);
+  border-radius: 3px;
+  padding: 0.5em 0.9em;
+}
+.tela button { cursor: pointer; }
+.tela button:hover { border-color: var(--ambar); }
+.tela button.principal {
+  background: var(--ambar);
+  border-color: var(--ambar);
+  color: var(--ambar-escuro);
+  font-weight: 600;
+  font-size: 1.1em;
+}
+.tela button.principal:hover { background: #ffbb5e; }
+.tela button[aria-disabled='true'] {
+  cursor: default;
+  background: transparent;
+  border-color: var(--linha);
+  color: var(--fraco);
+}
+.tela :focus-visible { outline: 3px solid #ffe2b5; outline-offset: 3px; }
+.tela p:focus { outline: none; }
+
+/* Entrada: disco menor, para a borda acesa não cruzar a lista de teclas */
+.tela-entrada::before { top: -38vh; right: -14vh; width: 64vh; }
+.tela-entrada .miolo { display: grid; grid-template-columns: 1.15fr 1fr; gap: clamp(40px, 7vw, 140px); align-items: end; }
+.tela-entrada h1 { font-size: clamp(56px, 7vw, 120px); letter-spacing: -0.02em; }
+.tela .chamada { max-width: 34em; margin-top: 0.8em; }
+.tela-entrada .entrar { margin-top: 2em; }
+.tela-entrada label { display: block; margin-bottom: 0.4em; }
+.tela-entrada .linha { display: flex; gap: 10px; }
+.tela-entrada input { flex: 1; min-width: 0; max-width: 18em; font-size: 1.1em; }
+.tela-entrada .aviso { max-width: 34em; margin-top: 2em; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
+.tela-entrada .teclas { display: grid; grid-template-columns: max-content 1fr; gap: 0.55em 1.1em; align-items: center; }
+.tela kbd { display: inline-block; font: inherit; font-size: 0.9em; padding: 0.15em 0.6em; border: 1px solid var(--linha); border-bottom-width: 3px; border-radius: 4px; background: var(--painel); }
+
+/* Base */
+.tela-base .miolo {
+  display: grid;
+  grid-template: 'topo topo' auto 'melhorias grupo' auto 'extras partir' auto / 1.7fr 1fr;
+  gap: clamp(20px, 3.2vh, 40px) clamp(32px, 4vw, 80px);
+}
+.tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }
+.tela-base .saldo { font-size: 1.3em; }
+.tela-base .saldo strong { font-size: 1.6em; color: var(--ambar); }
+.tela-base .melhorias { grid-area: melhorias; }
+.tela-base .extras { grid-area: extras; }
+.tela-base .grupo { grid-area: grupo; background: var(--painel); border-radius: 4px; padding: 1.1em 1.3em; }
+.tela-base .partir { grid-area: partir; align-self: end; }
+.tela-base .partir button { width: 100%; padding: 0.8em; font-size: 1.3em; }
+.tela-base .partir .nota { margin-top: 0.6em; }
+.tela-base .melhoria {
+  display: grid;
+  grid-template-columns: 9.5em 1fr 9.5em;
+  gap: 1.2em;
+  align-items: center;
+  padding: 0.7em 0;
+  border-top: 1px solid var(--linha);
+}
+.tela-base .melhoria button { display: grid; text-align: center; }
+.tela-base .nivel { font-size: 0.85em; color: var(--fraco); display: grid; gap: 0.35em; }
+.tela-base .marcas { display: flex; gap: 4px; margin-top: 0.35em; }
+.tela-base .marcas i { width: 26px; height: 6px; border: 1px solid var(--fraco); }
+.tela-base .marcas i.cheia { background: var(--ambar); border-color: var(--ambar); }
+.tela-base .efeito { display: grid; }
+.tela-base .efeito span + span { color: var(--fraco); }
+.tela-base .extras ul { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6em; }
+.tela-base .extra { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0.7em 0; border-top: 1px solid var(--linha); }
+.tela-base .contador { display: flex; align-items: center; gap: 0.5em; }
+.tela-base .contador button { width: 2.4em; padding: 0.4em 0; }
+.tela-base .contador output { min-width: 1.4em; text-align: center; font-size: 1.2em; }
+.tela-base .grupo ul { display: grid; gap: 0.7em; margin-bottom: 0.8em; }
+.tela-base .amigo { display: grid; grid-template-columns: auto 1fr auto; gap: 0.7em; align-items: center; }
+.tela-base .quem { overflow-wrap: anywhere; }
+.tela-base .numero { width: 1.7em; line-height: 1.7em; text-align: center; border-radius: 50%; color: #14100c; font-weight: 600; background: var(--cor); }
+.tela .cor-0 { --cor: #f2a33a; }
+.tela .cor-1 { --cor: #7cc4d8; }
+.tela .cor-2 { --cor: #a9cf7a; }
+.tela .cor-3 { --cor: #e79ab0; }
+.tela-base .estado { color: var(--fraco); }
+.tela-base .estado.sim { color: var(--ambar); }
+.tela-base .fora .numero { background: transparent; color: var(--fraco); box-shadow: inset 0 0 0 1px var(--fraco); }
+
+/* Resumo */
+.tela-resumo .miolo { display: grid; gap: clamp(20px, 3.4vh, 44px); justify-items: start; }
+.tela-resumo h1 { font-size: 3.4em; }
+.tela-resumo .relogios { font-size: 1.25em; }
+.tela-resumo .relogios strong { color: var(--ambar); }
+.tela-resumo table { width: 100%; border-collapse: collapse; background: var(--painel); border-radius: 4px; }
+.tela-resumo th, .tela-resumo td { text-align: left; font-weight: 400; padding: 13px 18px; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+.tela-resumo tbody tr:last-child > * { border-bottom: 0; }
+.tela-resumo thead th { color: var(--fraco); font-size: 0.9em; }
+.tela-resumo tbody th { font-size: 1.1em; }
+.tela-resumo td small { display: block; }
+.tela-resumo .voltou strong { color: var(--ambar); }
+.tela-resumo .tempo { width: 11%; font-variant-numeric: tabular-nums; }
+.tela-resumo .barra { display: block; height: 4px; margin-top: 0.4em; width: calc(var(--parte) * 100%); background: #d9b98a; }
+.tela-resumo .barra.mata { background: #d98a3a; }
+.tela-resumo .barra.fundo { background: #c4532a; }
+
+/* Mensagem */
+.tela-mensagem .miolo { display: grid; gap: 1.6em; justify-items: start; }
+.tela-mensagem p { font-size: 1.9em; line-height: 1.3; max-width: 24em; }
