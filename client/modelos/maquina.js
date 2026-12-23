@@ -38,7 +38,9 @@ const POSES = {
   cacar: { alto: 1.32, avanca: 0.35, pescoco: -0.16, abre: 0, vira: 0 },
   vigiar: { alto: 1.7, avanca: 0, pescoco: -0.35, abre: 0.6, vira: 0.12 },
   atordoada: { alto: 0.62, avanca: 0, pescoco: -0.3, abre: 0.75, vira: 0 },
+  morta: { alto: 0.46, avanca: 0, pescoco: -0.42, abre: 0.5, vira: 0 },
 };
+const PARA_DE_SE_MEXER_SEG = 4; // depois de morta
 
 // A luz do tambor. A forma também muda, para não depender só da cor: `anel` 0 é um ponto cheio e 1 é um aro;
 // `fenda` achata em risco; `pisca` é por segundo.
@@ -49,6 +51,7 @@ const OLHOS = {
   cacar: { cor: [1, 0.07, 0.025], forca: 1.9, raio: 0.72, anel: 0, fenda: 0, pisca: 0 },
   vigiar: { cor: [1, 0.07, 0.025], forca: 1.5, raio: 0.5, anel: 0, fenda: 0.75, pisca: 0.5 },
   atordoada: { cor: [0.55, 0.7, 1], forca: 0.7, raio: 0.4, anel: 0.5, fenda: 0, pisca: 7 },
+  morta: { cor: [0.012, 0.01, 0.008], forca: 0, raio: 0.2, anel: 0, fenda: 0, pisca: 0 },
 };
 
 /** Chapa curva e pontuda, da base (origem) à ponta em -Y, com a face de fora em +Z. */
@@ -79,7 +82,7 @@ function chapa(comprimento, largura, curva) {
   return g;
 }
 
-function geometriaDaMaquina() {
+export function geometriaDaMaquina() {
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
 
@@ -199,8 +202,10 @@ const BOTE = { arma: 0.28, bate: 0.42, fica: 1.7, volta: 2.8, distancia: 4.1 };
 const PERTO_DO_BOTE = 9; // caçando a menos disto, ela já se abre
 const suave = (t) => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
 
-export function criarMaquinaVisivel({ scene }) {
-  const geometria = geometriaDaMaquina();
+/** @param {{scene: import('three').Scene, geometria?: import('three').BufferGeometry}} opcoes a geometria pode
+ *  ser dividida entre a viva e os corpos; quem a passou a libera */
+export function criarMaquinaVisivel({ scene, geometria: dividida }) {
+  const geometria = dividida ?? geometriaDaMaquina();
   const uOlho = { value: new Color() };
   const uDor = { value: 0 };
   const tinta = criarTinta('maquina', {
@@ -217,6 +222,8 @@ export function criarMaquinaVisivel({ scene }) {
   let ladoDoTranco = 1;
   let bote = null; // { t, x, z, rotY }
   let ameaca = 0;
+  let mortaSeg = 0;
+  let tomba = 0;
 
   let antes = null;
   let vx = 0;
@@ -304,6 +311,10 @@ export function criarMaquinaVisivel({ scene }) {
     },
     /** @param {{x:number, z:number, estado:string}[]} [jogadores] para se abrir ao chegar perto */
     atualizar(dt, noServidor, jogadores = []) {
+      const morta = noServidor.estado === 'morta';
+      if (morta && mortaSeg > PARA_DE_SE_MEXER_SEG) return;
+      mortaSeg = morta ? mortaSeg + dt : 0;
+      if (morta) bote = null;
       let m = noServidor;
       let arma = 0;
       let bate = 0;
@@ -346,6 +357,7 @@ export function criarMaquinaVisivel({ scene }) {
       const alvo = POSES[m.estado];
       for (const k of Object.keys(alvo)) pose[k] = aproximar(pose[k], alvo[k], k === 'abre' ? 7 : 4.5, passo);
       const caida = Math.min(1, Math.max(0, (1.3 - pose.alto) / 0.65));
+      tomba = saltou && morta ? 1 : aproximar(tomba, morta ? 1 : 0, 3, passo);
       if (!saltou) andar(passo, m, caida);
 
       const treme = m.estado === 'atordoada' ? 1 : 0;
@@ -356,7 +368,7 @@ export function criarMaquinaVisivel({ scene }) {
       frente.set(-Math.sin(m.rotY), 0, -Math.cos(m.rotY));
       frente.y = inclinaChao * frente.z - pose.avanca * 0.35 + arma * 0.55 + susto * 0.3 - bate * 0.25;
       frente.normalize();
-      direita.set(Math.cos(m.rotY), caida * 0.28 + susto * 0.35 * ladoDoTranco, -Math.sin(m.rotY)).normalize();
+      direita.set(Math.cos(m.rotY), caida * 0.28 + tomba * 0.3 + susto * 0.35 * ladoDoTranco, -Math.sin(m.rotY)).normalize();
       cima.crossVectors(direita, frente).normalize();
       const quica = Math.abs(Math.sin(fase * Math.PI * 2)) * Math.min(1, Math.hypot(vx, vz) / 3) * 0.06;
       centro.set(m.x + tremor(1), altura(m.z) + pose.alto + respira * (1 - caida) + quica + tremor(2), m.z + tremor(3));
@@ -386,7 +398,7 @@ export function criarMaquinaVisivel({ scene }) {
       const topoDaCabeca = v[7].crossVectors(ladoDaCabeca, olha).normalize();
       PETALAS.forEach((osso, i) => {
         const a = (i / PETALAS.length) * Math.PI * 2 + Math.PI / 6;
-        const pulsa = pose.abre * (0.04 * Math.sin(relogio * 5 + i) + treme * 0.25 * Math.sin(relogio * 19 + i * 2.3));
+        const pulsa = pose.abre * (0.04 * (1 - tomba) * Math.sin(relogio * 5 + i) + treme * 0.25 * Math.sin(relogio * 19 + i * 2.3));
         const aberta = Math.max(pose.abre, ameaca * (0.62 + 0.06 * Math.sin(relogio * 23 + i * 1.7)), arma, susto * 0.8) * (1 - bate * 0.55);
         const abre = -0.1 + aberta * 1.3 + pulsa;
         const fora = v[8].copy(ladoDaCabeca).multiplyScalar(Math.cos(a)).addScaledVector(topoDaCabeca, Math.sin(a));
@@ -433,7 +445,7 @@ export function criarMaquinaVisivel({ scene }) {
       olho.malha.geometry.dispose();
       olho.malha.material.dispose();
       malha.skeleton.dispose();
-      geometria.dispose();
+      if (!dividida) geometria.dispose();
       tinta.dispose();
     },
   };

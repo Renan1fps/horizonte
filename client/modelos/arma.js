@@ -191,6 +191,26 @@ function geometriaNaMao() {
   return juntar(p);
 }
 
+/** A mão direita por baixo da isca, com os dedos em volta. O centro dela fica na origem, e `raio` é o dela. */
+export function geometriaDaMaoComIsca(raio) {
+  const couro = (g, em, resto) => peca(g, COURO, { em, tipo: COUROS, ...resto });
+  const r = raio + 0.011;
+  const p = [
+    couro(esfera(0.042, 20), [0.012, -r * 0.9, 0.022], { escala: [1.05, 0.6, 1.15], gira: [0.2, 0, -0.2] }),
+    couro(esfera(0.034, 18), [0.02, -r * 0.95, 0.052], { escala: [1, 0.9, 1] }),
+  ];
+  for (let i = 0; i < 4; i++) {
+    // Cada dedo segue a curva da bola, mais curto nas pontas da mão.
+    const z = -0.034 + i * 0.021;
+    const q = Math.sqrt(r * r - z * z);
+    const ponto = (a) => [Math.cos(a) * q, Math.sin(a) * q, z - Math.max(0, a) * 0.012];
+    p.push(...pecasDoDedo([-1.15, -0.45, 0.2, 0.75 - Math.abs(i - 1.2) * 0.14].map(ponto), 0.0122));
+  }
+  p.push(...pecasDoDedo([[-0.022, -r * 0.86, 0.03], [-r * 0.86, -r * 0.42, 0.022], [-r * 0.98, r * 0.2, 0.006]], 0.0134));
+  p.push(...pecasDoBraco([0.028, -r - 0.022, 0.078], [0.15, -0.36, 0.42], { vira: 2.6 }));
+  return juntar(p);
+}
+
 /** Um mostrador pequeno com quantos tiros restam. */
 function criarContador() {
   if (typeof document === 'undefined' || !document.createElement('canvas').getContext) return null; // nos testes
@@ -259,6 +279,7 @@ function criarClarao() {
 // Tudo é encolhido em volta do olho: a imagem é a mesma, e o cano não atravessa os troncos.
 const ESCALA = 0.4;
 const DESCANSO = new Vector3(0.275, -0.285, -0.66);
+const NA_MIRA = new Vector3(0, -0.131, -0.72); // o topo da arma logo abaixo do centro da tela
 const CLARAO_SEG = 0.07;
 
 /** A arma na mão da própria pessoa. */
@@ -290,6 +311,7 @@ export function criarArmaNaMao({ scene }) {
   let velocidade = 0;
   let baixa = 1; // 0 em mira, 1 guardada
   let claraoSeg = 0;
+  let mira = 0; // 0 na cintura, 1 na altura do olho
   let passada = 0;
   let rapidez = 0;
   let atraso = { x: 0, y: 0 };
@@ -309,9 +331,11 @@ export function criarArmaNaMao({ scene }) {
     /** A boca do cano, no mundo. */
     boca: () => grupo.localToWorld(new Vector3(0, 0.062, -0.65)),
     /** @param {import('../../shared/contratos.js').Visao} visao */
-    atualizar(dt, { eu, camera }) {
+    atualizar(dt, { eu, camera, mirando = false, iscaNaMao = false }) {
       const passo = Math.min(dt, 0.05);
-      const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada;
+      const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
+      mira = aproximar(mira, mirando && naMao ? 1 : 0, 14, passo);
+      const solta = 1 - mira * 0.85; // mirando, quase não balança
       const ocupada = eu.progresso > 0 && eu.alvo;
       baixa = aproximar(baixa, naMao ? (ocupada ? 0.6 : 0) : 1.2, naMao ? 9 : 14, passo);
       grupo.visible = baixa < 1.1;
@@ -339,15 +363,15 @@ export function criarArmaNaMao({ scene }) {
       const corre = Math.min(1, Math.max(0, (rapidez - 3.6) / 1.4));
 
       olho.setFromEuler(euler.set(camera.rotX, camera.rotY, 0));
-      onde.copy(DESCANSO);
-      onde.x += Math.cos(passada) * 0.012 * anda + atraso.x - corre * 0.05;
-      onde.y += Math.abs(Math.sin(passada)) * 0.014 * anda - atraso.y - baixa * 0.42 - corre * 0.05 + coice * 0.03;
+      onde.copy(DESCANSO).lerp(NA_MIRA, mira);
+      onde.x += (Math.cos(passada) * 0.012 * anda + atraso.x) * solta - corre * 0.05;
+      onde.y += (Math.abs(Math.sin(passada)) * 0.014 * anda - atraso.y) * solta - baixa * 0.42 - corre * 0.05 + coice * 0.03;
       onde.z += coice * 0.13;
       grupo.position.copy(onde).multiplyScalar(ESCALA).applyQuaternion(olho);
       grupo.position.x += camera.x;
       grupo.position.y += camera.y;
       grupo.position.z += camera.z;
-      giro.setFromEuler(euler.set(0.02 + coice * 0.3 - baixa * 0.8 - corre * 0.28 - atraso.y, 0.05 + corre * 0.4 + atraso.x * 1.5, coice * 0.05 + corre * 0.12));
+      giro.setFromEuler(euler.set(0.02 * solta + coice * 0.3 * (1 - mira * 0.6) - baixa * 0.8 - corre * 0.28 - atraso.y * solta, 0.05 * (1 - mira) + corre * 0.4 + atraso.x * 1.5 * solta, coice * 0.05 + corre * 0.12));
       grupo.quaternion.copy(olho).multiply(giro);
       grupo.updateMatrixWorld();
       contador?.escrever(eu.municao);

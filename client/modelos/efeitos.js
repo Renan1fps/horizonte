@@ -113,6 +113,27 @@ export function criarEfeitos({ scene }) {
       }
       faiscas.soltar({ x: x + acaso(0.6), y, z: z + acaso(0.6), cor: [1.2, 2, 4.5, 1], de: 1.1, ate: 0.3, vida: 0.09 });
     },
+    /** Fios de ar que saem da pessoa e entram na tromba. */
+    sugar(de, para) {
+      const VIDA = 0.45;
+      const x = de.x + acaso(0.22);
+      const y = de.y + acaso(0.25);
+      const z = de.z + acaso(0.22);
+      faiscas.soltar({
+        x, y, z, vx: (para.x - x) / VIDA, vy: (para.y - y) / VIDA, vz: (para.z - z) / VIDA,
+        cor: [0.5, 1.5, 1.9, 0.75], de: 0.035, ate: 0.05, vida: VIDA,
+      });
+    },
+    /** O fole estoura: o ar roubado escapa de uma vez. */
+    estouro({ x, y, z }) {
+      faiscas.soltar({ x, y, z, cor: [1, 3, 3.6, 1], de: 1.8, ate: 0.4, vida: 0.16 });
+      for (let i = 0; i < 26; i++) faiscas.soltar({ x, y, z, vx: acaso(4), vy: 1 + Math.random() * 3, vz: acaso(4), cai: 5, cor: [0.6, 1.8, 2.2, 0.9], de: 0.09, ate: 0.02, vida: 0.4 + Math.random() * 0.4 });
+      for (let i = 0; i < 9; i++) fumaca.soltar({ x: x + acaso(0.3), y, z: z + acaso(0.3), vx: acaso(1.4), vy: 0.8, vz: acaso(1.4), cor: [0.8, 0.95, 1, 0.35], de: 0.4, ate: 2.2, vida: 1.3 });
+    },
+    /** Fumaça de máquina ferida ou morta. */
+    fumegar({ x, y, z }) {
+      fumaca.soltar({ x: x + acaso(0.5), y, z: z + acaso(0.5), vx: acaso(0.25), vy: 0.7 + Math.random() * 0.5, vz: acaso(0.25), cor: [0.16, 0.15, 0.15, 0.5], de: 0.35, ate: 1.9, vida: 2.4 });
+    },
     isca({ x, y, z }) {
       for (let i = 0; i < 28; i++) {
         const a = (i / 28) * Math.PI * 2;

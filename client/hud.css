@@ -138,6 +138,20 @@
 /* Centro */
 .hud .centro { position: absolute; top: 50%; left: 50%; }
 .hud .ponto { position: absolute; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgb(255 246 230 / 0.85); box-shadow: 0 0 3px 1px rgb(0 0 0 / 0.7); }
+/* Quatro riscos em volta do ponto: abertos com a arma na cintura, fechados mirando. */
+.hud .mira i, .hud .marca i { position: absolute; background: rgb(255 246 230 / 0.8); box-shadow: 0 0 2px rgb(0 0 0 / 0.8); width: 9px; height: 2px; left: -4.5px; top: -1px; rotate: var(--vira); translate: var(--foge); transition: translate 0.12s; }
+.hud .mira i:nth-child(1) { --vira: 0deg; --foge: calc(var(--abre) * 1) 0; }
+.hud .mira i:nth-child(2) { --vira: 0deg; --foge: calc(var(--abre) * -1) 0; }
+.hud .mira i:nth-child(3) { --vira: 90deg; --foge: 0 calc(var(--abre) * 1); }
+.hud .mira i:nth-child(4) { --vira: 90deg; --foge: 0 calc(var(--abre) * -1); }
+.hud .mira { --abre: 2.7vh; opacity: 0.6; }
+.hud .mira[data-mirando='sim'] { --abre: 11px; opacity: 1; }
+.hud .marca i { width: 11px; background: #fff; transition: none; }
+.hud .marca[data-tipo='morte'] i { background: var(--perigo); width: 16px; left: -8px; }
+.hud .marca i:nth-child(1) { --vira: 45deg; --foge: 11px 11px; }
+.hud .marca i:nth-child(2) { --vira: 45deg; --foge: -11px -11px; }
+.hud .marca i:nth-child(3) { --vira: -45deg; --foge: 11px -11px; }
+.hud .marca i:nth-child(4) { --vira: -45deg; --foge: -11px 11px; }
 .hud .acao { position: absolute; top: 3.2em; left: 0; transform: translateX(-50%); display: grid; justify-items: center; gap: 0.45em; font-size: 1.1em; white-space: nowrap; }
 /* Preso a um item: o aviso para um pouco acima do topo dele. A seta aparece se o item está fora da tela. */
 .hud .acao:is([data-preso='sim'], [data-preso='fora']) { top: var(--y, 0); left: var(--x, 0); transform: translate(-50%, calc(-100% - 1.1em)); }

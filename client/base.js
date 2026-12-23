@@ -22,7 +22,8 @@ const TECLAS = [
   ['R', 'respirar uma cápsula de ar da mochila'],
   ['F', 'guardar ou sacar a arma: sem ela, anda mais rápido'],
   ['Botão esquerdo', 'atirar'],
-  ['Botão direito', 'lançar isca'],
+  ['Botão direito', 'segurar para mirar: mais certeiro, mais lento'],
+  ['T', 'pôr a isca na mão; o botão esquerdo lança, T guarda'],
   ['B', 'ligar ou desligar o tremor e o balanço da câmera'],
   ['Esc', 'soltar o mouse'],
 ];

@@ -63,6 +63,7 @@ function repetir(quadro) {
 }
 
 const verDaCamera = () => ({
+  fov: camera.fov,
   x: camera.position.x, y: camera.position.y, z: camera.position.z,
   rotY: camera.rotation.y, rotX: camera.rotation.x,
 });
@@ -346,6 +347,7 @@ function jogar() {
     jogador.atualizar(dt, visao);
     visao.camera = verDaCamera();
     visao.inventario = jogador.inventarioAberto();
+    Object.assign(visao, jogador.maos());
     if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
       visao.eu = { ...noServidor, ...jogador.posicao() };
     } else if (noServidor.estado === 'extraido') {
@@ -416,8 +418,9 @@ function fotografar(qual, minuto) {
     F4: { z: 285, x: 9, rotX: -0.05 },
     F5: { z: 450, dx: -8, rotX: 0.03, olhar: nucleo },
     F6: { z: 220, rotX: -0.01, maquina: { x: centroDaTrilha(245) + 1, z: 245, rotY: 0.5, estado: 'escutar' } },
+    F7: { z: 220, rotX: -0.12, perto: true },
   };
-  const { z, dx = 0, x = centroDaTrilha(z) + dx, rotX, olhar, maquina } = CAMERAS[qual] ?? CAMERAS.F1;
+  const { z, dx = 0, x = centroDaTrilha(z) + dx, rotX, olhar, maquina, perto } = CAMERAS[qual] ?? CAMERAS.F1;
   const rotY = olhar ? Math.atan2(x - olhar.x, z - olhar.z) : Math.PI;
   camera.rotation.order = 'YXZ';
   camera.position.set(x, altura(z) + 1.65, z);
@@ -431,10 +434,14 @@ function fotografar(qual, minuto) {
   };
   const visao = {
     meuId: eu.id, eu, eventos: [], camera: verDaCamera(),
-    mundo: { versao: 1, itens: [], capsulas: [], recargasDaNave: 0 },
+    mundo: {
+      versao: 1, itens: [], capsulas: [], recargasDaNave: 0,
+      corpos: perto ? [{ id: 'c', tipo: 'sifao', x: x - 2.2, z: z + 4.2, rotY: 1, em: -99 }, { id: 'm', tipo: 'maquina', x: x + 3, z: z + 13, rotY: 2.2, em: -99 }] : [],
+    },
     distMaquina: maquina ? Math.hypot(maquina.x - x, maquina.z - z) : CONFIG.vale.zMax,
     estado: {
       seq: 0, tSeg: 0, planetaMin: minuto, ritmo: 1, motorRestaSeg: null, jogadores: [eu], iscas: [],
+      sifoes: perto ? [{ id: 's', x: x - 0.9, z: z + 3.1, rotY: 0.75, estado: 'vagar' }, { id: 't', x: x + 1.4, z: z + 3.4, rotY: -0.4, estado: 'sugar' }] : [],
       maquina: maquina ?? { x: 0, z: 0, rotY: 0, estado: 'vagar' },
       guincho: { pos: 0, operador: null, passageiros: [], destino: null },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },

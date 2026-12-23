@@ -184,6 +184,7 @@ function montar(t, extra = {}) {
     jogador, camera, eu, visao, amigos,
     tecla: (code, tipo = 'keydown') => evento(window, tipo, { code }),
     clicar: (button) => evento(elemento, 'mousedown', { button }),
+    soltarBotao: (button) => evento(window, 'mouseup', { button }),
     mouse: (movementX, movementY) => evento(document, 'mousemove', { movementX, movementY }),
     desfocar: () => evento(window, 'blur'),
     passar(seg) { for (let i = 0; i < Math.round(seg * 60); i++) jogador.atualizar(QUADRO, visao); },
@@ -216,9 +217,24 @@ test('ações saem na hora, com cadência, e perder o foco solta as teclas', (t)
   assert.equal(j.tirar('atirar').length, 1);
   j.passar(0.7);
   j.clicar(0);
-  j.clicar(2);
   assert.equal(j.tirar('atirar').length, 2);
+  j.tecla('KeyT');
+  assert.equal(j.jogador.maos().iscaNaMao, true);
+  j.tecla('KeyT');
+  j.passar(0.7);
+  j.clicar(0);
+  assert.equal(j.tirar('lancarIsca').length, 0, 'a segunda vez guarda');
+  j.tecla('KeyT');
+  j.clicar(0);
   assert.equal(j.tirar('lancarIsca').length, 1);
+  assert.equal(j.jogador.maos().iscaNaMao, false);
+  j.clicar(2);
+  j.passar(0.5);
+  assert.ok(j.camera.fov < 43, 'segurar o botão direito aproxima');
+  j.soltarBotao(2);
+  j.passar(1);
+  assert.equal(j.camera.fov, 70);
+  assert.deepEqual(j.tirar('mirar'), [{ mirando: true }, { mirando: false }]);
   j.tecla('KeyE');
   j.tecla('KeyE');
   j.tecla('KeyW');
@@ -231,7 +247,7 @@ test('ações saem na hora, com cadência, e perder o foco solta as teclas', (t)
   j.eu.nucleo = true;
   j.passar(1);
   j.clicar(0);
-  assert.equal(j.tirar('atirar').length, 2, 'com o Núcleo não atira');
+  assert.equal(j.tirar('atirar').length, 3, 'com o Núcleo não atira');
 });
 
 test('mouse gira, com limite e sensibilidade salva', (t) => {

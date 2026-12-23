@@ -51,14 +51,19 @@ test('4 jogadores, máquina e 40 itens por 100 quadros, e nada sobra na cena', (
   const entidades = criarEntidades({ scene });
   const visao = visaoFalsa();
   const estados = ['vagar', 'escutar', 'investigar', 'cacar', 'vigiar', 'atordoada'];
+  const doSifao = ['vagar', 'seguir', 'sugar', 'ferido', 'saciado', 'vagar'];
+  visao.iscaNaMao = true;
   for (let i = 0; i < 100; i++) {
     visao.estado.jogadores[1].z += 5.5 / 60;
     visao.estado.maquina.z += 0.1;
     visao.estado.maquina.estado = estados[Math.floor(i / 17)];
+    visao.estado.sifoes = [{ id: 's1', x: 2, z: 203 + i * 0.03, rotY: 1, estado: doSifao[Math.floor(i / 17)] }];
     visao.eventos = i === 10
       ? [
         { nome: 'tiro', x: 0, z: 200, autor: 'a', dados: { rotY: 1, rotX: 0 } },
         { nome: 'acerto', x: 4, z: 230, autor: 'a' }, { nome: 'isca', x: 1, z: 210, autor: 'a' },
+        { nome: 'iscaLancada', x: 0, z: 200, autor: 'b', dados: { rotY: 1, rotX: 0.2, y: altura(200) + 1.6 } },
+        { nome: 'acerto', x: 2, z: 203, autor: 'a', dados: { tipo: 'sifao', id: 's1' } },
         { nome: 'aceno', x: 3, z: 200, autor: 'b' }, { nome: 'passo', x: 0, z: 0 },
       ]
       : [];
@@ -70,9 +75,10 @@ test('4 jogadores, máquina e 40 itens por 100 quadros, e nada sobra na cena', (
   visao.estado.jogadores = [];
   visao.estado.nucleo.portador = null;
   visao.estado.iscas = [];
+  visao.estado.sifoes = [];
   visao.mundo = { versao: 2, itens: [], capsulas: [], recargasDaNave: 0 };
   entidades.atualizar(1 / 60, visao);
-  assert.equal(cheia - scene.children.length, 3 * 2 + 4, 'corpo e contorno de 3 amigos, e 4 tipos de objeto');
+  assert.equal(cheia - scene.children.length, 3 * 2 + 4 + 1, 'corpo e contorno de 3 amigos, 4 tipos de objeto e o sifão');
   entidades.destruir();
   assert.equal(scene.children.length, 0);
 });
@@ -134,4 +140,42 @@ test('parada, a máquina não sapateia', () => {
   for (let i = 0; i < 180; i++) maquina.atualizar(1 / 60, fim);
   assert.ok(maquina.pes.every((p) => !p.noAr));
   maquina.destruir();
+});
+
+test('quem morre vira corpo no mesmo lugar, sem sobrar cópia, e o corpo fica quando chega outro', () => {
+  const scene = new Scene();
+  const entidades = criarEntidades({ scene });
+  const visao = visaoFalsa();
+  const { estado, mundo } = visao;
+  estado.jogadores = [estado.jogadores[0]];
+  estado.sifoes = [{ id: 's1', x: 2, z: 205, rotY: 1, estado: 'vagar' }];
+  const passar = (seg) => {
+    for (let i = 0; i < seg * 60; i++) {
+      estado.tSeg += 1 / 60;
+      entidades.atualizar(1 / 60, visao);
+      visao.eventos = [];
+    }
+    conferirNumeros(scene);
+  };
+  const vistos = () => scene.children.filter((o) => o.isSkinnedMesh && o.visible).map((o) => Math.round(o.boundingSphere.center.z)).sort();
+  passar(0.5);
+  assert.deepEqual(vistos(), [205, 230]);
+
+  // O corpo chega antes do estado, que ainda mostra os dois vivos.
+  mundo.corpos = [
+    { id: 'm1', tipo: 'maquina', x: 4, z: 230, rotY: 0, em: estado.tSeg + 0.1 },
+    { id: 's1', tipo: 'sifao', x: 2, z: 205, rotY: 1, em: estado.tSeg + 0.1 },
+  ];
+  visao.eventos = [{ nome: 'monstroMorreu', x: 4, z: 230, dados: { tipo: 'maquina', id: 'm1' } }, { nome: 'monstroMorreu', x: 2, z: 205, dados: { tipo: 'sifao', id: 's1' } }];
+  passar(0.05);
+  assert.deepEqual(vistos(), [205, 230]);
+  estado.maquina = { ...estado.maquina, estado: 'morta', vida: 0 };
+  estado.sifoes = [];
+  passar(5);
+  assert.deepEqual(vistos(), [205, 230]);
+  estado.maquina = { x: 0, z: 400, rotY: 0, estado: 'vagar', vida: 1 };
+  passar(1);
+  assert.deepEqual(vistos(), [205, 230, 400]);
+  entidades.destruir();
+  assert.equal(scene.children.length, 0);
 });

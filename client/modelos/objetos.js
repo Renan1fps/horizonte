@@ -56,7 +56,7 @@ function capsula() {
   return juntar(p);
 }
 
-function isca() {
+export function criarIsca() {
   const p = [];
   p.push(peca(esfera(0.13, 14), '#a5502c', { em: [0, 0.13, 0] }));
   p.push(peca(anel(0.132, 0.02, 20), '#ff7a3a', { em: [0, 0.13, 0], gira: [Math.PI / 2, 0, 0], luz: 3 }));
@@ -140,7 +140,7 @@ export function criarObjetos({ scene }) {
   const manchas = criarManchas();
   scene.add(manchas);
   const tipos = Object.fromEntries(
-    Object.entries({ sucata, cristal, capsula, isca }).map(([nome, modelo]) => [nome, {
+    Object.entries({ sucata, cristal, capsula, isca: criarIsca }).map(([nome, modelo]) => [nome, {
       geometria: modelo(), material: tintas[nome] ?? tinta, malha: null, chave: null,
     }]),
   );

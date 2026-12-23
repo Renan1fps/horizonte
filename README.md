@@ -28,7 +28,8 @@ O link público pode estar numa versão mais antiga que a desta pasta.
 | `R` | respirar uma cápsula de ar da mochila |
 | `F` | guardar ou sacar a arma; sem ela, anda mais rápido |
 | Botão esquerdo | atirar |
-| Botão direito | lançar isca |
+| Botão direito | segurar para mirar: o tiro vai reto e a pessoa anda devagar |
+| T | pôr a isca na mão, com o arco à vista; o botão esquerdo lança e T guarda |
 | `Q` | acenar |
 | `B` | ligar ou desligar o tremor e o balanço da câmera |
 | `-` e `=` | sensibilidade do mouse |

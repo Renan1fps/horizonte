@@ -226,6 +226,69 @@ export const socorro = () => ({
   },
 });
 
+/** O fole do sifão: puxa o ar com um chiado fino e solta com um ronco de couro. */
+export const folego = () => ({
+  dura: 1.3,
+  montar(voz, t) {
+    const varia = 0.9 + Math.random() * 0.2;
+    sopro(voz, t, { de: 900 * varia, para: 2100 * varia, q: 3.5, pico: 0.55, abre: 0.3, dura: 0.55 });
+    sopro(voz, t + 0.62, { de: 620 * varia, para: 260 * varia, q: 1.6, pico: 0.5, abre: 0.06, dura: 0.6 });
+    estalo(voz, t + 0.58, { hz: 1500, q: 5, pico: 0.3, ataque: 0.001, queda: 0.03 });
+  },
+});
+
+/** A tromba engata e suga: um assobio grosso que sobe, com o fole batendo por baixo. */
+export const sugada = () => ({
+  dura: 1,
+  montar(voz, t) {
+    sopro(voz, t, { de: 480, para: 2300, q: 4, pico: 1, abre: 0.12, dura: 0.85 });
+    sopro(voz, t, { de: 1500, para: 3600, q: 1, pico: 0.3, abre: 0.2, dura: 0.8 });
+    batida(voz, t + 0.05, { de: 120, para: 62, pico: 0.55, queda: 0.22 });
+    batida(voz, t + 0.5, { de: 130, para: 66, pico: 0.45, queda: 0.2 });
+  },
+});
+
+/** O fole rasga: um estouro, o ar escapa todo e as peças caem. */
+export const estouro = () => ({
+  dura: 1.7,
+  montar(voz, t) {
+    estalo(voz, t, { hz: 900, q: 0.6, pico: 1.2, ataque: 0.001, queda: 0.09 });
+    batida(voz, t, { de: 210, para: 58, pico: 0.9, queda: 0.2 });
+    sopro(voz, t + 0.02, { de: 3600, para: 420, q: 1.2, pico: 0.8, abre: 0.02, dura: 1.2 });
+    for (const [em, hz] of [[0.3, 940], [0.42, 1510], [0.62, 1180]]) batida(voz, t + em, { de: hz * 1.02, para: hz, pico: 0.16, queda: 0.25, tipo: 'triangle' });
+  },
+});
+
+/** A máquina grande morre: o gemido desce até parar, o corpo desaba e as chapas assentam. */
+export const morteDaMaquina = () => ({
+  dura: 4.2,
+  montar(voz, t) {
+    for (const [hz, pico] of [[196, 0.8], [294, 0.4], [97, 0.8]]) {
+      const o = voz.osc('sawtooth', hz);
+      o.frequency.setValueAtTime(hz, t);
+      o.frequency.exponentialRampToValueAtTime(hz * 0.22, t + 2.2);
+      const g = voz.ganho(0);
+      golpe(g.gain, t, pico, 0.05, 2.2);
+      voz.ligar(o, voz.filtro('lowpass', 1100), g);
+    }
+    for (const [em, forca] of [[0.35, 1.5], [0.85, 0.9]]) {
+      batida(voz, t + em, { de: 110, para: 24, pico: forca, queda: 0.7 });
+      estalo(voz, t + em, { hz: 600, q: 0.5, pico: forca * 0.8, queda: 0.35 });
+    }
+    for (const [em, hz] of [[0.4, 233], [0.9, 391], [1.3, 547], [1.9, 811], [2.5, 1213]]) {
+      batida(voz, t + em, { de: hz * 1.03, para: hz, pico: 0.3, queda: 1.2, tipo: 'triangle' });
+    }
+  },
+});
+
+/** O braço corta o ar ao lançar a isca. */
+export const lancamento = () => ({
+  dura: 0.4,
+  montar(voz, t) {
+    sopro(voz, t, { de: 500, para: 1700, q: 1, pico: 0.6, abre: 0.1, dura: 0.32 });
+  },
+});
+
 export const passoDaMaquina = (rapidez) => ({
   dura: 0.75,
   montar(voz, t) {

@@ -16,6 +16,9 @@ const AR_BAIXO = 20;
 const RONCO_COMECA = 0.05; // de atração: perto dos 28 minutos do planeta
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
+const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
+const FOLEGO_CADA_SEG = 1.9;
+const SUGADA_CADA_SEG = 0.85;
 const ALCANCE_DO_CUIDADO = 15; // cápsula, recarga e socorro: só para quem está junto, pois ela não os ouve
 const alcanceDoPasso = (postura, quantos) =>
   ({ agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo })[postura];
@@ -92,6 +95,8 @@ export function criarSom({
     ajustes.set(param, valor);
     param.setTargetAtTime(valor, ctx.currentTime, em);
   }
+
+  const folegos = new Map(); // id do sifão -> segundos até o próximo sopro
 
   const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
 
@@ -171,6 +176,17 @@ export function criarSom({
     }
   }
 
+  function tocarSifoes(dt, { estado, meuId, eu, camera }) {
+    for (const s of estado.sifoes ?? []) {
+      const falta = (folegos.get(s.id) ?? Math.random() * FOLEGO_CADA_SEG) - dt;
+      const suga = s.estado === 'sugar';
+      folegos.set(s.id, falta > 0 && !(suga && falta > SUGADA_CADA_SEG) ? falta : suga ? SUGADA_CADA_SEG : FOLEGO_CADA_SEG);
+      if (falta > 0) continue;
+      const emMim = suga && eu.id === meuId && Math.hypot(s.x - eu.x, s.z - eu.z) < CONFIG.sifao.soltaA;
+      tocarEm(s, ALCANCE_DO_SIFAO, suga ? timbres.sugada() : timbres.folego(), camera, { prioridade: emMim ? 6 : 2, volume: suga ? 0.9 : 0.7 });
+    }
+  }
+
   function tocarLugares({ estado, camera, distMaquina }) {
     const { pos } = estado.guincho;
     const cabine = { x: GUINCHO.x, z: GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * pos };
@@ -243,6 +259,14 @@ export function criarSom({
       if (e.autor === meuId) tocarAqui(timbres.golpeDaMaquina(), { prioridade: 8 });
       else tocarEm(e, ALCANCE_DA_MAQUINA, timbres.golpeDaMaquina(), camera, { prioridade: 7 });
     },
+    monstroMorreu(e, { camera }) {
+      if (e.dados.tipo === 'sifao') tocarEm(e, ALCANCE_DA_MAQUINA, timbres.estouro(), camera, { prioridade: 5 });
+      else tocarEm(e, RUIDO.tiro, timbres.morteDaMaquina(), camera, { prioridade: 8 });
+    },
+    iscaLancada(e, { meuId, camera }) {
+      if (e.autor === meuId) tocarAqui(timbres.lancamento(), { volume: 0.6, prioridade: 3 });
+      else tocarEm(e, ALCANCE_DO_CUIDADO, timbres.lancamento(), camera);
+    },
     acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
     largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
@@ -278,6 +302,7 @@ export function criarSom({
       ouvir(visao.camera);
       tocarAmbiente(dt, visao);
       tocarMaquina(dt, visao);
+      tocarSifoes(dt, visao);
       tocarLugares(visao);
       respirar(dt, visao);
       for (const e of visao.eventos) reagir[e.nome]?.(e, visao);
@@ -298,6 +323,7 @@ export function criarSom({
       continuos = {};
       ajustes = new WeakMap();
       pulsos = new Map();
+      folegos.clear();
       insetos = 1;
       camada = null;
       maquina = null;

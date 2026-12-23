@@ -16,11 +16,16 @@ const SIMBOLOS = ['circulo', 'triangulo', 'quadrado', 'losango']; // os mesmos d
 
 // Textos. São funções puras, para o teste.
 
-/** @param {JogadorEstado} eu */
-export function lerAr(eu) {
+/** Algum sifão está com a tromba nesta pessoa? */
+export const estaoSugando = (eu, sifoes = []) => sifoes.some((s) => s.estado === 'sugar'
+  && Math.hypot(s.x - eu.x, s.z - eu.z) <= CONFIG.sifao.soltaA + 1);
+
+/** @param {JogadorEstado} eu @param {boolean} [sugado] */
+export function lerAr(eu, sugado = false) {
   const numero = String(Math.ceil(eu.ar));
   const vezes = eu.fator > 1 ? `×${Math.round(eu.fator * 10) / 10}` : '';
   if (eu.ar <= 0) return { numero: '0', vezes, situacao: 'vazio', nota: `Sem ar. Você cai em ${Math.ceil(eu.restaSeg)} s` };
+  if (sugado) return { numero, vezes, situacao: 'baixo', nota: 'Um sifão está sugando' };
   if (eu.ar < AR_BAIXO) return { numero, vezes, situacao: 'baixo', nota: vezes ? 'Ar baixo, e caindo rápido' : 'Ar baixo' };
   if (vezes) return { numero, vezes, situacao: 'pagando', nota: 'Alguém está mais fundo' };
   return { numero, vezes, situacao: 'normal', nota: '' };
@@ -60,9 +65,11 @@ export function valorCarregado(eu) {
 const ITENS_DA_MOCHILA = { sucata: 'Sucata', cristal: 'Cristal', capsula: 'Cápsula de ar' };
 
 /** As teclas que servem agora, ao lado da mochila. */
-export function lerTeclas(eu) {
+export function lerTeclas(eu, iscaNaMao = false) {
+  if (iscaNaMao) return 'Clique lança a isca · T guarda';
   const teclas = ['I abre a mochila'];
   if (!eu.nucleo) teclas.push(eu.armaGuardada ? 'F saca a arma' : 'F guarda a arma');
+  if (eu.iscas > 0 && !eu.nucleo) teclas.push('T pega a isca');
   if (eu.mochila.includes('capsula') && eu.ar < 100) teclas.push('R usa a cápsula');
   return teclas.join(' · ');
 }
@@ -121,7 +128,7 @@ export function lerQueda(dados, meuId, jogadores) {
 
 // Onde o aviso de ação aparece
 
-const ABERTURA = 70 * (Math.PI / 180); // a da câmera, em cena.js
+const ABERTURA = 70; // graus, a da câmera em cena.js; mirando ela fecha
 const TOPO_DO_ITEM = { sucata: 0.35, cristal: 1.2, capsula: 0.72 };
 const FAIXA = { x: 0.62, cima: 0.55, baixo: -0.6 }; // longe dos cantos, onde ficam ar, amigos e mochila
 
@@ -137,7 +144,7 @@ export function ondeNaTela(camera, ponto, aspecto) {
   const [sx, cx] = [Math.sin(camera.rotX), Math.cos(camera.rotX)];
   const fundo = frente * cx + dy * sx;
   const sobe = dy * cx - frente * sx;
-  const meia = Math.tan(ABERTURA / 2);
+  const meia = Math.tan(((camera.fov ?? ABERTURA) * Math.PI) / 360);
   if (fundo < 0.05) return { x: Math.sign(lado) * FAIXA.x, y: FAIXA.baixo, fora: true };
   const x = lado / fundo / meia / aspecto;
   const y = sobe / fundo / meia;
@@ -246,7 +253,9 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
 
   const acaoTexto = el('span');
   const acao = el('div', 'acao', el('div', 'anel', el('kbd', '', 'E')), acaoTexto, el('i', 'seta'));
-  const centro = el('div', 'centro', el('i', 'ponto'), acao);
+  const mira = el('div', 'mira', el('i'), el('i'), el('i'), el('i'));
+  const marca = el('div', 'marca', el('i'), el('i'), el('i'), el('i')); // o tiro acertou
+  const centro = el('div', 'centro', mira, marca, el('i', 'ponto'), acao);
 
   const motorConta = el('strong');
   const motorSituacao = el('span');
@@ -278,6 +287,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const jaAvisou = new Set();
   let motivoDaQueda = '';
   let quedaHaSeg = Infinity;
+  let marcaSeg = 0;
   let conexao = { status: 'conectado', atrasoMs: 0 };
   let fps = 60;
   let relogioDoDebug = 0;
@@ -313,6 +323,14 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
         // Os passos de um amigo ficam para ele: avisar todos encheria a tela.
         if (texto && !(dados.som === 'passo' && autor !== meuId)) aviso(texto, 3);
       }
+      if (autor === meuId && (nome === 'acerto' || nome === 'monstroMorreu')) {
+        marcaSeg = nome === 'acerto' ? 0.18 : 0.5;
+        por(marca, 'tipo', nome === 'acerto' ? 'acerto' : 'morte');
+      }
+      if (nome === 'monstroMorreu') {
+        aviso(dados.tipo === 'maquina' ? 'A máquina caiu e não levanta mais. Outra vem de longe.' : 'Um sifão a menos.', 3);
+      }
+      if (nome === 'sifaoSuga' && autor === meuId) avisarUmaVez('sifao', 'Um sifão suga o seu ar. Atire nele ou corra.');
       if (nome === 'mudouCamada' && autor !== meuId && eu.estado === 'ativo') {
         avisarUmaVez('camada', 'O tempo dele não é o seu.');
       } else if (nome === 'mareProxima') {
@@ -370,8 +388,8 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
     }
   }
 
-  function mostrarMochila(eu) {
-    por(teclasDaMochila, 'texto', lerTeclas(eu));
+  function mostrarMochila(eu, iscaNaMao) {
+    por(teclasDaMochila, 'texto', lerTeclas(eu, iscaNaMao));
     // Os espaços só são refeitos quando a mochila muda.
     const chave = `${eu.mochila.join()}/${eu.espacos}`;
     if (mostrado.get(espacos)?.chave !== chave) {
@@ -459,7 +477,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       }
       lerEventos(visao);
 
-      const lidoAr = lerAr(eu);
+      const lidoAr = lerAr(eu, estaoSugando(eu, estado.sifoes));
       por(ar, 'situacao', lidoAr.situacao);
       por(arNumero, 'texto', lidoAr.numero);
       por(arVezes, 'texto', lidoAr.vezes);
@@ -476,7 +494,11 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       por(mareNota, 'texto', lidaMare.ritmo);
 
       mostrarAmigos(visao);
-      mostrarMochila(eu);
+      mostrarMochila(eu, visao.iscaNaMao);
+      marcaSeg = Math.max(0, marcaSeg - dt);
+      por(marca, 'visivel', marcaSeg > 0);
+      por(mira, 'visivel', eu.estado === 'ativo' && !eu.nucleo && !eu.armaGuardada && !visao.iscaNaMao);
+      por(mira, 'mirando', visao.mirando ? 'sim' : 'nao');
       mostrarInventario(eu, visao.inventario === true);
 
       mostrarAcao(visao);
