@@ -30,7 +30,7 @@ export const CONFIG = {
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
-           andando: [15, 14, 18, 18], coletar: 8, isca: 130, tiro: 240,
+           andando: [17, 18, 20, 20], coletar: 8, isca: 130, tiro: 240,
            guincho: 45, guinchoDeDentro: 90, motor: 1000, intervaloPassoSeg: 0.5 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },

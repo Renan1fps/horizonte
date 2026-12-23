@@ -17,17 +17,17 @@ test('a mesma semente dá a mesma partida', () => {
 
 test('pass list 26, em amostra: de 1 a 4 jogadores, buscar o Núcleo dá para vencer, mas não sempre', () => {
   for (const [estrategia, quantos] of [['Juntos', 4], ['Guincho', 4], ['Juntos', 3], ['Juntos', 2], ['Juntos', 1]]) {
-    const partidas = varias(estrategia, quantos, 12);
+    const partidas = varias(estrategia, quantos, 24);
     const [linha] = resumir(partidas);
     assert.ok(partidas.every((p) => p.motivo !== 'sem-fim'), 'toda partida termina');
-    // Folga larga de propósito: 12 partidas variam muito. A meta de 35 a 70% vale para 200.
+    // Folga larga de propósito: 24 partidas ainda variam muito. A meta de 35 a 70% vale para 200.
     assert.ok(linha['extração %'] >= 20 && linha['extração %'] <= 85, `${estrategia} com ${quantos}: ${linha['extração %']}%`);
   }
 });
 
 test('ficar na Mata é seguro e vale bem menos que o Núcleo', () => {
-  const [mata] = resumir(varias('Mata', 4, 6));
-  const [juntos] = resumir(varias('Juntos', 4, 6));
+  const [mata] = resumir(varias('Mata', 4, 12));
+  const [juntos] = resumir(varias('Juntos', 4, 12));
   assert.ok(mata['extração %'] >= 60);
   assert.ok(mata['pontos/partida'] < juntos['pontos/partida']);
 });
