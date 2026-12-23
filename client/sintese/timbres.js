@@ -523,6 +523,35 @@ export function sirene(voz, t) {
   };
 }
 
+/** O alarme do batedor: dois tons que se revezam, altos e rachados, como buzina de aviso. Nada a ver com o uivo da máquina. */
+export function alarme(voz, t) {
+  const boca = voz.filtro('bandpass', 1500, 1.1);
+  const troca = voz.osc('square', 1.15); // vai de um tom ao outro, sem deslizar
+  const tons = [['square', 1, 0.3], ['sawtooth', 1.012, 0.28], ['triangle', 2.01, 0.2]].map(([tipo, vezes, quanto]) => {
+    const o = voz.osc(tipo, 690 * vezes);
+    troca.connect(voz.ganho(690 * vezes * 0.13)).connect(o.frequency);
+    o.connect(voz.ganho(quanto)).connect(boca);
+    return [o.frequency, 690 * vezes];
+  });
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.9, t + 0.06);
+  voz.ligar(boca, voz.filtro('lowpass', 3800, 0.5), g);
+  voz.partes = {
+    solta: 0.7,
+    parar: (agora) => tons.forEach(([frequencia, hz]) => frequencia.setTargetAtTime(hz * 0.35, agora, 0.2)),
+  };
+}
+
+/** Uma batida das asas de couro: o ar empurrado e o estalo da pele que estica. */
+export const batidaDeAsa = () => ({
+  dura: 0.6,
+  montar(voz, t) {
+    sopro(voz, t, { de: 520, para: 170, q: 0.8, pico: 0.9, abre: 0.09, dura: 0.45 });
+    estalo(voz, t + 0.1, { hz: 420, q: 1.2, pico: 0.35, ataque: 0.004, queda: 0.07 });
+  },
+});
+
 /** Um motor elétrico pesado: o zumbido da corrente, a engrenagem que canta, o tambor que gira e o cabo que geme. */
 export function guincho(voz, t) {
   const sai = voz.ganho(0);

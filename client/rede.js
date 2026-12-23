@@ -38,6 +38,7 @@ function misturarEstados(a, b, t) {
   const antes = new Map(a.jogadores.map((j) => [j.id, j]));
   const iscasAntes = new Map(a.iscas.map((i) => [i.id, i]));
   const sifoesAntes = new Map((a.sifoes ?? []).map((s) => [s.id, s]));
+  const batedoresAntes = new Map((a.batedores ?? []).map((v) => [v.id, v]));
   // Outra máquina chegou longe da que morreu: não desliza de um lugar ao outro.
   const outraMaquina = Math.hypot(a.maquina.x - b.maquina.x, a.maquina.z - b.maquina.z) > SALTO_DA_MAQUINA;
   return {
@@ -67,6 +68,10 @@ function misturarEstados(a, b, t) {
       return anterior ? {
         ...s, ...misturarPosicao(anterior, s, t), rotY: misturarAngulo(anterior.rotY, s.rotY, t), ...misturarSolto(anterior, s, t),
       } : s;
+    }),
+    batedores: (b.batedores ?? []).map((v) => {
+      const anterior = batedoresAntes.get(v.id);
+      return anterior ? { ...v, ...misturarPosicao(anterior, v, t), y: misturar(anterior.y, v.y, t), rotY: misturarAngulo(anterior.rotY, v.rotY, t) } : v;
     }),
     guincho: { ...b.guincho, pos: misturar(a.guincho.pos, b.guincho.pos, t) },
     nucleo: { ...b.nucleo, ...misturarPosicao(a.nucleo, b.nucleo, t) },

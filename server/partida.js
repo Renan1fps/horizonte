@@ -2,6 +2,7 @@
 //
 // Direção do olhar, igual à câmera do Three.js: com rotY 0 olha para -Z (a nave), e com rotY π
 // olha para +Z (o Fundo). rotX positivo olha para cima.
+import { CABANAS, MEDIDAS, cobertoPor } from '../shared/cabanas.js';
 import { CONFIG } from '../shared/config.js';
 import { noAr, noChao, passoDoSalto, pisar, podePular, saltar } from '../shared/pulo.js';
 import { AVISOS_DA_MARE_MIN, calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
@@ -12,13 +13,14 @@ import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 import { validarAparencia, validarArma } from '../shared/economia.js';
 import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
+import { criarBatedor } from './batedor.js';
 import { criarSifao } from './sifao.js';
 
 /** @typedef {import('../shared/contratos.js').Estado} Estado */
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
 const {
-  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
+  ar: AR, arma: ARMA, batedor: BATEDOR, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
   nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
@@ -99,11 +101,11 @@ function sortearMundo(semente, quantos, agulhas) {
 /**
  * @param {{partidaId:string, semente:number,
  *   jogadores:{id:string,nome:string,cor:number,aparencia?:import('../shared/contratos.js').Aparencia,equipamento:import('../shared/contratos.js').Equipamento}[]}} opcoes
- * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number}} [trocas] só em teste
+ * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number, batedores?: number}} [trocas] só em teste
  */
 export function criarPartida(
   { partidaId, semente, jogadores: inscritos },
-  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes } = {},
+  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes, batedores: quantosBatedores } = {},
 ) {
   const sorteado = sortearMundo(semente, inscritos.length, inscritos.filter(({ equipamento }) => equipamento.arma === 'agulha').length);
   let { itens, capsulas, municoes } = sorteado;
@@ -138,6 +140,9 @@ export function criarPartida(
   const totalDeSifoes = deTantoATanto(SIFAO.total[inscritos.length - 1]);
   let nascimentos = Array(quantosSifoes ?? deTantoATanto(SIFAO.vivos[inscritos.length - 1])).fill(0); // tSeg em que cada sifão que falta chega
   let sifoesNascidos = 0;
+  let batedores = []; // { id, bicho, vida }
+  let batedoresNascidos = 0;
+  let batedoresEm = Array(quantosBatedores ?? BATEDOR.vivos[inscritos.length - 1]).fill(0); // tSeg em que cada um que falta chega
   let corpos = []; // { id, tipo, x, z, rotY, em }
 
   const nucleo = { x: NUCLEO.x, z: NUCLEO.z, ativo: false, portador: null, tiradoEm: null };
@@ -151,7 +156,7 @@ export function criarPartida(
   const contagem = {
     juntoSeg: 0, separadoSeg: 0, viagensDoGuincho: 0, guinchoSeg: 0,
     recargas: 0, capsulas: 0, divisoes: 0, socorros: 0, quedasPorMaquina: 0, quedasPorAr: 0, mortes: 0,
-    maquinasMortas: 0, sifoesMortos: 0, arSugado: 0, municoes: 0,
+    maquinasMortas: 0, sifoesMortos: 0, batedoresMortos: 0, denuncias: 0, arSugado: 0, municoes: 0,
   };
 
   const jogadores = inscritos.map(({ id, nome, cor, aparencia, equipamento: { niveis, extras, arma } }, i) => ({
@@ -802,9 +807,12 @@ export function criarPartida(
     return melhor;
   }
 
+  /** Onde os bichos podem estar agora: no começo, só mais para baixo. */
+  const daqui = (zMin) => (tSeg < RESPIRO.seg ? Math.max(RESPIRO.zMin, zMin) : zMin);
+
   /** No pedaço do vale com menos sifões, se ele estiver longe de todos: assim há encontros na descida toda, e na volta também. */
   function nascerEspalhado() {
-    const zMin = tSeg < RESPIRO.seg ? RESPIRO.zMin : SIFAO.zMin;
+    const zMin = daqui(SIFAO.zMin);
     const tamanho = (SIFAO.zMax - zMin) / TRECHOS;
     const quantos = Array(TRECHOS).fill(0);
     for (const { bicho } of sifoes) quantos[Math.min(TRECHOS - 1, Math.max(0, Math.floor((bicho.estado().z - zMin) / tamanho)))]++;
@@ -825,8 +833,8 @@ export function criarPartida(
     return jogadores.every((j) => distancia(j, ponto) >= SIFAO.nasceLonge) ? ponto : null;
   }
 
-  function deixarCorpo(tipo, id, { x, z, rotY }, autor) {
-    corpos.push({ id, tipo, x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), em: arredondar(tSeg) });
+  function deixarCorpo(tipo, id, { x, z, rotY }, autor, mais) {
+    corpos.push({ id, tipo, x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), em: arredondar(tSeg), ...mais });
     if (corpos.length > CONFIG.corposMax) {
       const longe = corpos.findIndex((c) => jogadores.every((j) => distancia(j, c) > CORPO_SOME_A));
       corpos.splice(Math.max(0, longe), 1);
@@ -863,6 +871,16 @@ export function criarPartida(
     sifoes = sifoes.filter((s) => s !== alvo);
     nascimentos.push(tSeg + deTantoATanto(SIFAO.renasceSeg));
     deixarCorpo('sifao', alvo.id, alvo.bicho.estado(), autor);
+  }
+
+  function ferirBatedor(alvo, autor, dano) {
+    alvo.vida -= dano;
+    if (alvo.vida > 1e-9) return;
+    contagem.batedoresMortos++;
+    batedores = batedores.filter((b) => b !== alvo);
+    batedoresEm.push(tSeg + deTantoATanto(BATEDOR.renasceSeg));
+    const { x, y, z, rotY } = alvo.bicho.estado();
+    deixarCorpo('batedor', alvo.id, { ...resolverColisao(x, z, 0.8), rotY }, autor, { caiDe: arredondar(y - altura(z)) });
   }
 
   // Tiros
@@ -930,6 +948,10 @@ export function criarPartida(
     if (maquinaVoltaEm === null) {
       naMira.push({ sifao: null, lugar: maquina.estado(), raio: CONFIG.maquina.raioCorpo, centro: CENTRO_DA_MAQUINA + alturaSolta('m0', SOLTOS.maquinaErgue) });
     }
+    for (const batedor of batedores) {
+      const lugar = batedor.bicho.estado();
+      naMira.push({ batedor, lugar, raio: BATEDOR.raioCorpo, centro: lugar.y - altura(lugar.z) });
+    }
     const tocado = naMira
       .map((a) => ({ ...a, ao: ateOnde(a.lugar, a.centro, a.raio) }))
       .filter(({ ao }) => ao !== null)
@@ -942,6 +964,16 @@ export function criarPartida(
       return quando !== null && olho + dir.y * tocado.ao * quando < (t.topo ?? Infinity);
     };
     if (OBSTACULOS.some(barra)) return;
+    const noTeto = (c) => {
+      const ao = (altura(c.z) + MEDIDAS.altura - olho) / dir.y;
+      return ao > 0 && ao < tocado.ao && cobertoPor(j.x + dir.x * ao, j.z + dir.z * ao) === c;
+    };
+    if (dir.y !== 0 && CABANAS.some(noTeto)) return;
+    if (tocado.batedor) {
+      avisar('acerto', tocado.lugar, j.id, { tipo: 'batedor', id: tocado.batedor.id, arma: j.arma });
+      ferirBatedor(tocado.batedor, j.id, dano.sifao);
+      return;
+    }
     avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma, ...(solto() > 0 && { ergue: alturaSolta(tocado.sifao?.id ?? 'm0', tocado.sifao ? SOLTOS.sifaoErgue : SOLTOS.maquinaErgue) }) });
     if (tocado.sifao) ferirSifao(tocado.sifao, j.id, dano.sifao);
     else ferirMaquina(j.id, tirosNaMaquina ? VIDA_DA_MAQUINA / tirosNaMaquina : dano.maquina);
@@ -987,6 +1019,33 @@ export function criarPartida(
       sifoesNascidos++;
       const ponto = pertoDeOutro() ?? nascerEspalhado();
       sifoes.push({ id: `s${proximoId++}`, bicho: criarSifao({ ...ponto, aleatorio: sorteio }), vida: SIFAO.vida });
+    }
+  }
+
+  function passoDosBatedores(dt) {
+    if (solto() > 0) {
+      for (const { bicho } of batedores) bicho.arrastar(dt, solto(), arrasto(dt));
+      return;
+    }
+    const chegam = batedoresEm.filter((em) => em <= tSeg);
+    batedoresEm = batedoresEm.filter((em) => em > tSeg);
+    for (const _ of chegam) {
+      if (batedoresNascidos >= BATEDOR.total[inscritos.length - 1]) break;
+      batedoresNascidos++;
+      const ponto = sortearNascimento(BATEDOR.nasceLonge, daqui(BATEDOR.zMin), BATEDOR.zMax, BATEDOR.folga);
+      batedores.push({ id: `v${proximoId++}`, bicho: criarBatedor({ ...ponto, aleatorio: sorteio }), vida: BATEDOR.vida });
+    }
+    const aVista = jogadores.filter((j) => !j.noGuincho && !j.naNave);
+    for (const { id, bicho } of batedores) {
+      const { viu, perdeu, chama } = bicho.passo(dt, aVista, daqui(BATEDOR.zMin));
+      if (viu) {
+        contagem.denuncias++;
+        avisar('batedorViu', bicho.estado(), viu, { id });
+      }
+      if (perdeu) avisar('batedorPerdeu', bicho.estado(), perdeu, { id });
+      if (!chama) continue;
+      fazerSom('sirene', chama, BATEDOR.ouvidaPelaMaquina, bicho.estado().quem);
+      for (const s of sifoes) if (distancia(s.bicho.estado(), chama) <= BATEDOR.ouvidaPeloSifao) s.bicho.chamar(chama);
     }
   }
 
@@ -1255,6 +1314,7 @@ export function criarPartida(
       passoDoGuincho(dt);
       passoDosSons(dt);
       passoDosNascimentos();
+      passoDosBatedores(dt);
       passoDosSifoes(dt);
       const derrubados = passoDaMaquina(dt);
       passoDasQuedas(dt, derrubados);
@@ -1311,6 +1371,7 @@ export function criarPartida(
         sifoes: sifoes.map(({ id, bicho }) => ({
           id, ...bicho.estado(), ...soltoEm(id, SOLTOS.sifaoErgue),
         })),
+        batedores: batedores.map(({ id, bicho }) => ({ id, ...bicho.estado() })),
         guincho: {
           pos: arredondar(guincho.pos), operador: guincho.operador, passageiros: [...guincho.passageiros],
           destino: guincho.destino,
@@ -1380,6 +1441,9 @@ export function criarPartida(
       } else if (cmd === 'sifao') {
         const lugar = j ? { x: j.x, z: j.z + (j.z + 14 <= CONFIG.vale.zMax ? 14 : -14) } : arg;
         if (Number.isFinite(lugar?.x) && Number.isFinite(lugar?.z)) sifoes[0]?.bicho.posicionar(lugar.x, lugar.z);
+      } else if (cmd === 'batedor') {
+        const lugar = j ? { x: j.x, z: j.z + 12, rotY: 0 } : arg;
+        if (Number.isFinite(lugar?.x) && Number.isFinite(lugar?.z)) batedores[0]?.bicho.posicionar(lugar.x, lugar.z, lugar.rotY);
       } else if (cmd === 'motor') {
         ligarMotor(null);
       } else if (cmd === 'mare' && Number.isFinite(arg?.faltaSeg)) {

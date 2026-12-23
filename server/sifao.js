@@ -34,6 +34,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   let desde = { x, z, seg: 0 };
   let desvio = { seg: 0, sinal: 1 };
   let contorna = 1;
+  let chamadoSeg = 0; // vai até onde a sirene do batedor mandou
 
   function mudar(novo) {
     if (novo !== estado) noEstadoSeg = 0;
@@ -100,11 +101,19 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
 
   function vagar() {
     quem = null;
+    chamadoSeg = 0;
     mudar('vagar');
     rondar();
   }
 
   return {
+    /** A sirene do batedor. Quem já segue alguém, suga ou está farto não liga. */
+    chamar({ x: ondeX, z: ondeZ }) {
+      if (quem || (estado !== 'vagar' && estado !== 'seguir')) return;
+      chamadoSeg = S.chamadoSeg;
+      alvo = resolverColisao(ondeX, ondeZ, S.folga);
+    },
+
     /** Um tiro que acertou e não matou: ele encolhe por um instante. */
     acertar() {
       sugou = 0;
@@ -137,7 +146,11 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
           mudar('seguir'); // vai até onde sentiu por último
           andar(dt, S.seguir);
         } else if (quem) vagar();
-        else if (andar(dt, S.vagar)) rondar();
+        else if (chamadoSeg > 0) {
+          chamadoSeg -= dt;
+          mudar('seguir');
+          if (andar(dt, S.seguir) || chamadoSeg <= 0) vagar();
+        } else if (andar(dt, S.vagar)) rondar();
         return nada;
       }
       sumiuSeg = 0;

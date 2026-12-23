@@ -21,6 +21,9 @@ const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DA_SIRENE = 160; // quem é caçado sabe de onde ela vem, e os amigos também
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
+const ALCANCE_DO_ALARME = 150; // o do batedor
+const ALCANCE_DAS_ASAS = 34; // um pouco mais do que ele enxerga: dá para saber que há um por perto
+const ASA_CADA_SEG = 1.05;
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
 const VERSOES = 2; // de cada tiro, para dois seguidos não soarem iguais
 // Cada uma em Opus e, para o navegador que não o abrir, em WAV, cinco vezes maior.
@@ -129,6 +132,7 @@ export function criarSom({
   }
 
   const disparos = new Map(); // arma -> versões do tiro dela
+  const asas = new Map(); // id do batedor -> segundos até a próxima batida
   const folegos = new Map(); // id do sifão -> segundos até o próximo sopro
 
   const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
@@ -218,6 +222,22 @@ export function criarSom({
       if (falta > 0) continue;
       const emMim = suga && eu.id === meuId && Math.hypot(s.x - eu.x, s.z - eu.z) < CONFIG.sifao.soltaA;
       tocarEm(s, ALCANCE_DO_SIFAO, suga ? timbres.sugada() : timbres.folego(), camera, { prioridade: emMim ? 6 : 2, volume: suga ? 0.9 : 0.7 });
+    }
+  }
+
+  function tocarBatedores(dt, { estado, camera }) {
+    const vivos = estado.batedores ?? [];
+    for (const [id] of asas) {
+      if (vivos.some((b) => b.id === id)) continue;
+      asas.delete(id);
+      manter(`alarme ${id}`, false);
+    }
+    for (const b of vivos) {
+      const lugar = { x: b.x, y: b.y, z: b.z };
+      manter(`alarme ${b.id}`, b.estado === 'avisar', timbres.alarme, () => ({ lugar, alcance: ALCANCE_DO_ALARME, volume: 0.6 }))?.mover(lugar);
+      const falta = (asas.get(b.id) ?? Math.random() * ASA_CADA_SEG) - dt;
+      asas.set(b.id, falta > 0 ? falta : ASA_CADA_SEG);
+      if (falta <= 0) tocarEm(b, ALCANCE_DAS_ASAS, timbres.batidaDeAsa(), camera, { lugar, prioridade: 2, volume: 0.8 });
     }
   }
 
@@ -369,7 +389,7 @@ export function criarSom({
       else tocarEm(e, ALCANCE_DA_MAQUINA, timbres.golpeDaMaquina(), camera, { prioridade: 7 });
     },
     monstroMorreu(e, { camera }) {
-      if (e.dados.tipo === 'sifao') tocarEm(e, ALCANCE_DA_MAQUINA, timbres.estouro(), camera, { prioridade: 5 });
+      if (e.dados.tipo !== 'maquina') tocarEm(e, ALCANCE_DA_MAQUINA, timbres.estouro(), camera, { prioridade: 5 });
       else tocarEm(e, ALCANCE_DO_COMBATE, timbres.morteDaMaquina(), camera, { prioridade: 8 });
     },
     iscaLancada(e, { meuId, camera }) {
@@ -418,6 +438,7 @@ export function criarSom({
       tocarAmbiente(dt, visao);
       tocarMaquina(dt, visao);
       tocarSifoes(dt, visao);
+      tocarBatedores(dt, visao);
       tocarLugares(visao);
       respirar(dt, visao);
       pisar(dt, visao);
@@ -454,6 +475,7 @@ export function criarSom({
       destrocoSeg = 0;
       pulsos = new Map();
       folegos.clear();
+      asas.clear();
       insetos = 1;
       camada = null;
       maquina = null;

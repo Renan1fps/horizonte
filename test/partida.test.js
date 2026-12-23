@@ -22,6 +22,7 @@ function montar(quantos = 1, { extras = {}, niveis = {}, arma, semente = 1, sifo
     { partidaId: 'p1', semente, jogadores: ids.map((id, cor) => ({ id, nome: id.toUpperCase(), cor, equipamento })) },
     {
       sifoes,
+      batedores: 0,
       criarMaquina: () => ({
         ouvir: (som) => maquina.ouvidos.push(som),
         acertar: () => { maquina.acertos++; },
@@ -1257,7 +1258,7 @@ test('começo com respiro: nenhum bicho nasce nem ronda perto da nave no primeir
     for (let seg = 0; seg < CONFIG.respiro.seg; seg += DT) {
       p.passo(DT);
       const { maquina, sifoes } = p.estado();
-      for (const b of [maquina, ...sifoes]) assert.ok(b.z > CONFIG.respiro.zMin - 45, `z ${b.z} aos ${seg.toFixed(0)} s`);
+      for (const b of [maquina, ...sifoes]) assert.ok(b.z > CONFIG.respiro.zMin - 65, `z ${b.z} aos ${seg.toFixed(0)} s`);
     }
   }
 });

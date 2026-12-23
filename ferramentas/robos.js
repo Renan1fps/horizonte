@@ -9,6 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../shared/config.js';
+import { linhaLivre } from '../server/batedor.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 
 export const ESTRATEGIAS = ['Juntos', 'Guincho', 'Mata'];
@@ -159,6 +160,23 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     if (j.nucleo || d > 5) return false; // segue o caminho
     segurar(m, false);
     ir(m, m.fase === 'volta' ? NAVE : { x: 0, z: Math.min(557, m.z + 12) }, 'correndo');
+    return true;
+  }
+
+  /** A sirene que voa: ao alcance da arma se derruba, senão se segue o caminho. */
+  function cuidarDoBatedor(m, j) {
+    if (j.nucleo || j.municao + j.reserva === 0) return false;
+    const b = e.batedores.filter((v) => v.estado === 'avisar' || distancia(v, m) < 18).sort((p, q) => distancia(m, p) - distancia(m, q))[0];
+    const d = b ? distancia(m, b) : Infinity;
+    if (d > Math.min(34, CONFIG.armas[j.arma].alcance - 4) || !linhaLivre({ x: m.x, y: terreno.altura(m.z) + 1.65, z: m.z }, b)) {
+      m.viuBatedorEm = null;
+      return false;
+    }
+    m.viuBatedorEm ??= agora + REACAO_SEG * (1 + sorteio() * 1.5);
+    if (agora < m.viuBatedorEm) return false;
+    segurar(m, false);
+    parar(m);
+    atirarEm(m, j, b, b.y - terreno.altura(b.z), d);
     return true;
   }
 
@@ -509,6 +527,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const naNaveJa = m.fase === 'volta' && m.z < NAVE.z + 6;
     if (!naNaveJa && fugirDaMaquina(m, j)) return;
     if (!naNaveJa && cuidarDoSifao(m, j)) return;
+    if (!naNaveJa && cuidarDoBatedor(m, j)) return;
     if (socorrer(m, j)) return;
     if (agora < (m.olhaAte ?? 0) && !m.segurando) {
       parar(m);

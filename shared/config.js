@@ -98,14 +98,23 @@ export const CONFIG = {
     // Sorteados a cada partida, de tanto a tanto, com 1 a 4 jogadores. O total limita os corpos.
     vivos: [[5, 7], [6, 8], [9, 12], [11, 14]], total: [[14, 18], [18, 24], [24, 30], [28, 36]],
     vida: 2, renasceSeg: [20, 70], emBando: 0.2, bandoA: 7, mudaDeNinho: 0.25, nasceLonge: 70, zMin: 115, zMax: 530, territorio: 28,
-    faro: { agachado: 6, pe: 15, correndo: 24 }, esqueceSeg: 4,
+    faro: { agachado: 6, pe: 15, correndo: 24 }, esqueceSeg: 4, chamadoSeg: 14,
     // Mais lento que quem anda e mais rápido que quem leva o Núcleo.
     vagar: 1.1, seguir: 2.8, fugir: 3.6,
     sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 12, saciadoSeg: 25, feridoSeg: 0.7,
     raioCorpo: 0.55, folga: 0.75, olha: 4, centro: 0.75, recuoDaNave: 9,
   },
   // Voa alto e enxerga. Não ataca: quando vê alguém, para no ar e a sirene chama os outros para lá.
-  batedor: { voa: 11, centro: 0, raioCorpo: 1.5, vida: 2 },
+  batedor: {
+    vivos: [1, 1, 2, 2], total: [2, 3, 4, 5], renasceSeg: [60, 100], nasceLonge: 70, zMin: 110, zMax: 520,
+    voa: 11, voo: 3.6, giro: 1.3, raioCorpo: 1.5, vida: 2, folga: 1.3, ronda: 60, pertoDoGrupo: 0.6,
+    // Até onde vê, em metros pelo chão, e meia abertura do olhar, em rad: por trás e de lado não vê.
+    ve: { agachado: 15, pe: 27, correndo: 33 }, cone: 0.85, longeDaNave: 14,
+    // Precisa ver por um instante para denunciar. Sem ver, cala logo, e demora a poder denunciar de novo.
+    reparaSeg: 0.9, esqueceSeg: 1.5, descansaSeg: 7,
+    // A sirene: a primeira chamada dá tempo de se esconder. Até onde os outros a ouvem.
+    chamaDepoisSeg: 1.5, chamaCadaSeg: 2.5, ouvidaPelaMaquina: 110, ouvidaPeloSifao: 45,
+  },
   corposMax: 14,
 
   // No último sexto do tempo, em m/s na direção do Fundo. O passo mais lento é 1,5.

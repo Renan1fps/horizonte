@@ -90,6 +90,7 @@ export function lerItens(eu) {
 const SONS = {
   passo: ['Seus passos atraíram', 'Os passos de NOME atraíram'],
   coletar: ['O barulho da sua coleta atraiu', 'O barulho da coleta de NOME atraiu'],
+  sirene: ['A sirene do batedor atraiu', 'A sirene do batedor atraiu'],
   tiro: ['Seu tiro atraiu', 'O tiro de NOME atraiu'],
   isca: ['A sua isca atraiu', 'A isca de NOME atraiu'],
   guincho: ['O guincho atraiu', 'O guincho atraiu'],
@@ -98,6 +99,7 @@ const SONS = {
 
 const OUVIU = {
   passo: ['seus passos', 'os passos de NOME'], coletar: ['sua coleta', 'a coleta de NOME'],
+  sirene: ['a sirene do batedor', 'a sirene do batedor'],
   tiro: ['seu tiro', 'o tiro de NOME'], isca: ['sua isca', 'a isca de NOME'], guincho: ['o guincho', 'o guincho'],
 };
 
@@ -336,12 +338,15 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
         por(marca, 'tipo', nome === 'acerto' ? 'acerto' : 'morte');
       }
       if (nome === 'monstroMorreu') {
-        aviso(dados.tipo === 'maquina' ? 'A máquina caiu e não levanta mais. Outra vem de longe.' : 'Um sifão a menos.', 3);
+        aviso(dados.tipo === 'maquina' ? 'A máquina caiu e não levanta mais. Outra vem de longe.'
+          : dados.tipo === 'batedor' ? 'O batedor caiu.' : 'Um sifão a menos.', 3);
       }
       if (nome === 'nucleoSolto') {
         const quem = estado.jogadores.find((j) => j.id === autor)?.nome;
         aviso(`${autor === meuId || !quem ? 'Você tirou' : `${quem} tirou`} o Núcleo. O tempo acelerou: a Maré chega mais cedo.`, 6);
       }
+      if (nome === 'batedorViu' && autor === meuId) aviso('Um batedor viu você e chama os outros. Vá para baixo de um teto ou derrube-o.', 3);
+      if (nome === 'batedorPerdeu' && autor === meuId) aviso('O batedor perdeu você de vista.', 2);
       if (nome === 'sifaoSuga' && autor === meuId) avisarUmaVez('sifao', 'Um sifão suga o seu ar. Atire nele ou corra.');
       if (nome === 'mudouCamada' && autor !== meuId && eu.estado === 'ativo') {
         avisarUmaVez('camada', 'O tempo dele não é o seu.');

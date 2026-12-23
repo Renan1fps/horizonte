@@ -249,3 +249,24 @@ test('a música espera o som ser liberado, não dobra, e solta tudo quando sai',
   som.iniciar();
   assert.equal(som.quantasVozes(), 0);
 });
+
+test('o alarme do batedor toca enquanto ele avisa, e para quando ele perde a pessoa ou morre', () => {
+  const ctx = contextoFalso();
+  const som = criarSom({ criarContexto: () => ctx, memoria: memoriaFalsa() });
+  som.iniciar();
+  const visao = visaoFalsa();
+  const tocando = (batedores) => {
+    visao.estado.batedores = batedores;
+    for (let i = 0; i < 4; i++) {
+      ctx.currentTime += 1;
+      som.atualizar(0.001, visao);
+    }
+    return som.quantasVozes();
+  };
+  const b = { id: 'v1', x: 0, y: 78, z: 300, rotY: 0, estado: 'rondar' };
+  const calmo = tocando([b]);
+  assert.equal(tocando([{ ...b, estado: 'avisar' }]), calmo + 1);
+  assert.equal(tocando([b]), calmo);
+  assert.equal(tocando([{ ...b, estado: 'avisar' }]), calmo + 1);
+  assert.equal(tocando([]), calmo);
+});
