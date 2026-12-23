@@ -76,7 +76,7 @@ export const CONFIG = {
     // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
     ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
     // Acertos para morrer, com 1, 2, 3 e 4 jogadores. Morta, fica no chão, e outra chega longe.
-    vida: [6, 9, 12, 16], renasceSeg: 60, nasceLonge: 90,
+    vida: [6, 8, 10, 12], renasceSeg: 60, nasceLonge: 90,
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
@@ -104,8 +104,8 @@ export const CONFIG = {
   puxada: { comeca: 5 / 6, velocidade: 0.6 },
 
   // No último minuto do planeta os bichos perdem o chão: não caçam mais, sobem e são levados para o Fundo.
-  // erguem: metros acima do chão na Maré. leva: m/s.
-  soltos: { minutos: 1, maquinaErgue: 2.5, sifaoErgue: 4, leva: 5, giro: 1.1 },
+  // ergue: metros acima do chão na Maré. leva: metros ao todo, para continuarem à vista.
+  soltos: { minutos: 1, maquinaErgue: 2.5, sifaoErgue: 4, leva: 20, giro: 1.1 },
 
   perfil: {
     mochila: 6, iscas: 2, compraExtra: 3, extraMax: 5,

@@ -49,9 +49,9 @@ const MELHORIAS = [
 ];
 
 const ARMAS = [
-  { nome: 'lancadora', resumo: '8 tiros pesados, pente de 4. Três acertos seguidos derrubam a máquina por um tempo.' },
-  { nome: 'matraca', resumo: 'Automática: 50 balas, pente de 10. Um clique é um tiro, e segurar atira sem parar. Cada bala fere menos.' },
-  { nome: 'agulha', resumo: 'De precisão, com luneta: 4 balas, pente de 2. Duas matam a máquina e uma mata o sifão. Lenta, e se ouve de muito longe.' },
+  { nome: 'lancadora', resumo: '8 tiros pesados, pente de 4. Três acertos atordoam a máquina.' },
+  { nome: 'matraca', resumo: 'Automática: 50 balas, pente de 10. Cada bala fere menos.' },
+  { nome: 'agulha', resumo: 'Luneta e 4 balas, pente de 2. Duas matam a máquina, e uma mata o sifão.' },
 ];
 
 const EXTRAS = [
@@ -368,6 +368,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
         el('h1', {}, 'Base'),
         el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos'),
         escolhaDeGraficos()),
+      el('p', { class: 'missao' }, el('strong', {}, 'O Núcleo'), ` é o motor de uma nave que caiu no fundo do vale antes de vocês, e ele mexe com o tempo. Vale ${CONFIG.nucleo.valor} pontos para cada um que voltar com ele na nave. Buscar é opcional: fora do suporte, ele faz a Maré chegar mais cedo.`),
       el('fieldset', { class: 'armas' },
         el('legend', {}, 'Arma'),
         el('div', {}, ...ARMAS.map(linhaDaArma))),

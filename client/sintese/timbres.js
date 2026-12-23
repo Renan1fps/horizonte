@@ -95,10 +95,14 @@ export const passo = (camada, postura) => ({
   },
 });
 
-/** O estampido, já calculado em disparo.js. `atraso`: o som viaja a 340 m/s. */
-export const tiro = (dados, { dura, atraso = 0 }) => ({
-  dura: dura * 1.05 + atraso,
-  montar: (voz) => voz.ligar(voz.amostra(dados, { em: atraso, velocidade: 0.97 + Math.random() * 0.06 })),
+/** O estampido, gravado ou calculado. `longe`, em metros: chega depois, a 340 m/s, e o ar come o agudo. */
+export const tiro = (dados, { dura, longe = 0 }) => ({
+  dura: dura * 1.05 + longe / 340,
+  montar(voz) {
+    const som = voz.amostra(dados, { em: longe / 340, velocidade: 0.97 + Math.random() * 0.06 });
+    if (longe < 8) voz.ligar(som);
+    else voz.ligar(som, voz.filtro('lowpass', 900 + 13000 * Math.exp(-longe / 45), 0.5));
+  },
 });
 
 /** O que só quem atira ouve: o ferrolho que volta e a cápsula vazia. */
@@ -124,12 +128,12 @@ function metal(voz, t, hz, pico) {
 export const recarregar = (seg) => ({
   dura: seg + 0.3,
   montar(voz, t) {
-    metal(voz, t + 0.12, 1500, 0.5);
+    metal(voz, t + 0.12, 1500, 1.1);
     arrasto(voz, t + 0.2, { de: 1800, para: 700, pico: 0.16, ataque: 0.05, queda: 0.18 });
     arrasto(voz, t + seg * 0.52, { de: 900, para: 2100, pico: 0.18, ataque: 0.08, queda: 0.1 });
-    metal(voz, t + seg * 0.64, 1050, 0.85);
-    metal(voz, t + seg - 0.24, 2300, 0.6);
-    metal(voz, t + seg - 0.1, 1600, 0.85);
+    metal(voz, t + seg * 0.64, 1050, 1.9);
+    metal(voz, t + seg - 0.24, 2300, 1.3);
+    metal(voz, t + seg - 0.1, 1600, 1.9);
   },
 });
 

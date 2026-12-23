@@ -164,12 +164,12 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
       return { sugando: presa.id, ar, comecou };
     },
 
-    /** No fim, sem chão. `solto` de 0 a 1. */
-    arrastar(dt, solto) {
+    /** No fim, sem chão. `solto` de 0 a 1; `metros` neste passo. */
+    arrastar(dt, solto, metros) {
       mudar('ferido');
       quem = null;
       rotY = normalizar(rotY + CONFIG.soltos.giro * 1.6 * solto * dt);
-      ({ x, z } = resolverColisao(x, z + CONFIG.soltos.leva * solto * dt, S.folga));
+      ({ x, z } = resolverColisao(x, z + metros, S.folga));
     },
 
     estado: () => ({ x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), estado }),

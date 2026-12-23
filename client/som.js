@@ -20,9 +20,13 @@ const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
-const VERSOES = 3;
-const TIRO_LONGE = 45; // m: daí em diante chega abafado, e o eco pesa mais
-const VOLUME_DO_TIRO = { lancadora: 2.6, matraca: 1.7, agulha: 3.2 };
+const VERSOES = 2; // de cada tiro, para dois seguidos não soarem iguais
+const GRAVACOES = {
+  lancadora: [new URL('./audio/lancadora-1.wav', import.meta.url), new URL('./audio/lancadora-2.wav', import.meta.url)],
+  matraca: [new URL('./audio/matraca-1.wav', import.meta.url), new URL('./audio/matraca-2.wav', import.meta.url)],
+  agulha: [new URL('./audio/agulha-1.wav', import.meta.url), new URL('./audio/agulha-2.wav', import.meta.url)],
+};
+const VOLUME_DO_TIRO = { lancadora: 1.5, matraca: 1.15, agulha: 1.9 };
 const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
 const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 0.42 }; // correr já nasce mais forte no timbre
 const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte
@@ -110,7 +114,7 @@ export function criarSom({
     param.setTargetAtTime(valor, ctx.currentTime, em);
   }
 
-  const disparos = new Map(); // arma e distância -> versões calculadas
+  const disparos = new Map(); // arma -> versões do tiro dela
   const folegos = new Map(); // id do sifão -> segundos até o próximo sopro
 
   const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
@@ -295,23 +299,22 @@ export function criarSom({
     else tocarEm(e, ALCANCE_DO_CUIDADO, som, camera, { volume: 0.8, prioridade: 3 });
   }
 
-  /** Três versões de cada, para dois tiros seguidos não soarem iguais. Prontas antes da primeira vez. */
-  function disparoDe(arma, longe) {
-    const chave = `${arma}/${longe}`;
-    if (!disparos.has(chave)) disparos.set(chave, []);
-    const lista = disparos.get(chave);
-    if (lista.length < VERSOES) lista.push(calcularDisparo(arma, ctx.sampleRate, { longe }));
+  /** Uma das versões prontas. Sem nenhuma, calcula na hora. */
+  function disparoDe(arma) {
+    if (!disparos.has(arma)) disparos.set(arma, Array.from({ length: VERSOES }, () => calcularDisparo(arma, ctx.sampleRate)));
+    const lista = disparos.get(arma);
     return lista[Math.floor(Math.random() * lista.length)];
   }
 
+  /** Abre as gravações logo, longe do primeiro tiro. A arma cujas gravações falharem fica com o som calculado. */
   function prepararDisparos() {
-    const faltam = Object.keys(DISPAROS).flatMap((arma) => [false, true].flatMap((longe) => Array(VERSOES).fill([arma, longe])));
-    const proximo = () => {
-      if (faltam.length === 0) return;
-      disparoDe(...faltam.shift());
-      globalThis.requestIdleCallback?.(proximo);
-    };
-    globalThis.requestIdleCallback?.(proximo);
+    for (const [arma, enderecos] of Object.entries(GRAVACOES)) {
+      Promise.all(enderecos.map(async (endereco) => {
+        const resposta = await fetch(endereco);
+        if (!resposta.ok) throw new Error(`${resposta.status}`);
+        return ctx.decodeAudioData(await resposta.arrayBuffer());
+      })).then((lista) => disparos.set(arma, lista), () => disparoDe(arma));
+    }
   }
 
   const reagir = {
@@ -332,12 +335,12 @@ export function criarSom({
       const arma = validarArma(e.dados?.arma);
       const { dura } = DISPAROS[arma];
       if (e.autor === meuId) {
-        tocarAqui(timbres.tiro(disparoDe(arma, false), { dura }), { volume: VOLUME_DO_TIRO[arma], prioridade: 7 });
+        tocarAqui(timbres.tiro(disparoDe(arma), { dura }), { volume: VOLUME_DO_TIRO[arma], prioridade: 7 });
         tocarAqui(timbres.ferrolho(arma), { volume: 0.6, prioridade: 3 });
         return;
       }
       const d = Math.hypot(e.x - camera.x, e.z - camera.z);
-      const som = timbres.tiro(disparoDe(arma, d > TIRO_LONGE), { dura, atraso: d / 340 });
+      const som = timbres.tiro(disparoDe(arma), { dura, longe: d });
       tocarEm(e, CONFIG.armas[arma].ruido, som, camera, { volume: VOLUME_DO_TIRO[arma], prioridade: 6 });
     },
     recarregou(e, visao) {

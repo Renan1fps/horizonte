@@ -906,6 +906,7 @@ test('a máquina morre, o corpo fica e outra chega longe, fora da vista', () => 
   const vida = CONFIG.maquina.vida[3];
   let dados = 0;
   for (const id of ['a', 'b', 'c']) {
+    if (dados === vida) break;
     if (id !== 'a') t.levar(id, { x: 0, z: nave.z + 20 });
     t.p.mirar(id, true);
     for (let i = 0; i < 6 && dados < vida; i++, dados++) {
@@ -1167,8 +1168,10 @@ test('no último minuto os bichos perdem o chão: param de caçar, sobem e são 
   assert.equal(noFim.maquina.solto, 1);
   assert.equal(noFim.maquina.ergue, CONFIG.soltos.maquinaErgue);
   assert.ok(noFim.sifoes[0].ergue > 2);
-  assert.ok(noFim.maquina.z > antes.maquina.z + 60, `${antes.maquina.z} a ${noFim.maquina.z}`);
-  assert.ok(noFim.sifoes[0].z > antes.sifoes[0].z + 60);
+  for (const [de, ate] of [[antes.maquina, noFim.maquina], [antes.sifoes[0], noFim.sifoes[0]]]) {
+    const foi = Math.hypot(ate.x - de.x, ate.z - de.z);
+    assert.ok(ate.z > de.z + 10 && foi < 26, `foi ${foi} m: continuam à vista`);
+  }
   assert.ok(!p.drenarEventos().some((e) => e.nome === 'caiu'));
   p.passo(DT);
   assert.deepEqual(p.estado().maquina, noFim.maquina, 'no colapso, ficam os últimos valores');

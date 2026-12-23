@@ -6,7 +6,7 @@ import { CONFIG } from '../shared/config.js';
 import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { AVISOS_DA_MARE_MIN, calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
 import {
-  TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
+  OBSTACULOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
 } from '../shared/terreno.js';
 import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
@@ -798,6 +798,9 @@ export function criarPartida(
   /** Quanto os bichos já perderam o chão, de 0 a 1. */
   const solto = () => Math.min(1, Math.max(0, 1 - (CONFIG.mareMin - planetaMin) / SOLTOS.minutos));
 
+  /** Metros deste passo. Seguem o relógio do planeta: o total é o mesmo em qualquer camada. */
+  const arrasto = (dt) => (SOLTOS.leva * 2 * solto() * (dt / 60) * ritmo) / SOLTOS.minutos;
+
   function ferirMaquina(autor, dano) {
     vidaDaMaquina -= dano;
     // Só o peso de um acerto inteiro a abala: uma bala leve sozinha não.
@@ -893,7 +896,7 @@ export function criarPartida(
       .sort((a, b) => a.ao - b.ao)[0];
     if (!tocado) return;
     const caminho = { x: dir.x * tocado.ao, z: dir.z * tocado.ao };
-    if (TRONCOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
+    if (OBSTACULOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
     avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma, ...(solto() > 0 && { ergue: alturaSolta(tocado.sifao?.id ?? 'm0', tocado.sifao ? SOLTOS.sifaoErgue : SOLTOS.maquinaErgue) }) });
     if (tocado.sifao) ferirSifao(tocado.sifao, j.id, dano.sifao);
     else ferirMaquina(j.id, tirosNaMaquina ? VIDA_DA_MAQUINA / tirosNaMaquina : dano.maquina);
@@ -944,7 +947,7 @@ export function criarPartida(
 
   function passoDosSifoes(dt) {
     if (solto() > 0) {
-      for (const { bicho } of sifoes) bicho.arrastar(dt, solto());
+      for (const { bicho } of sifoes) bicho.arrastar(dt, solto(), arrasto(dt));
       return;
     }
     const aoAlcance = jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && !j.naNave);
@@ -961,7 +964,7 @@ export function criarPartida(
   function passoDaMaquina(dt) {
     if (maquinaVoltaEm !== null) return [];
     if (solto() > 0) {
-      maquina.arrastar?.(dt, solto());
+      maquina.arrastar?.(dt, solto(), arrasto(dt));
       return [];
     }
     const visiveis = jogadores

@@ -302,13 +302,13 @@ export function criarMaquina({ aleatorio }) {
       return { derrubados: atacar(jogadores), ouviu };
     },
 
-    /** No fim, sem chão: vai para onde o buraco negro a leva, girando. `solto` de 0 a 1. */
-    arrastar(dt, solto) {
+    /** No fim, sem chão: vai para onde o buraco negro a leva, girando. `solto` de 0 a 1; `metros` neste passo. */
+    arrastar(dt, solto, metros) {
       recebidos = [];
       if (estado !== 'atordoada') atordoar();
       noEstadoSeg = 0;
       rotY = normalizar(rotY + CONFIG.soltos.giro * solto * dt);
-      ({ x, z } = ondeCabe(x, z + CONFIG.soltos.leva * solto * dt));
+      ({ x, z } = ondeCabe(x, z + metros));
     },
 
     /** @returns {import('../shared/contratos.js').Estado['maquina']} */
