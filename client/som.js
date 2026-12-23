@@ -21,10 +21,20 @@ const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
 const VERSOES = 2; // de cada tiro, para dois seguidos não soarem iguais
+// Cada uma em Opus e, para o navegador que não o abrir, em WAV, cinco vezes maior.
 const GRAVACOES = {
-  lancadora: [new URL('./audio/lancadora-1.wav', import.meta.url), new URL('./audio/lancadora-2.wav', import.meta.url)],
-  matraca: [new URL('./audio/matraca-1.wav', import.meta.url), new URL('./audio/matraca-2.wav', import.meta.url)],
-  agulha: [new URL('./audio/agulha-1.wav', import.meta.url), new URL('./audio/agulha-2.wav', import.meta.url)],
+  lancadora: [
+    [new URL('./audio/lancadora-1.ogg', import.meta.url), new URL('./audio/lancadora-1.wav', import.meta.url)],
+    [new URL('./audio/lancadora-2.ogg', import.meta.url), new URL('./audio/lancadora-2.wav', import.meta.url)],
+  ],
+  matraca: [
+    [new URL('./audio/matraca-1.ogg', import.meta.url), new URL('./audio/matraca-1.wav', import.meta.url)],
+    [new URL('./audio/matraca-2.ogg', import.meta.url), new URL('./audio/matraca-2.wav', import.meta.url)],
+  ],
+  agulha: [
+    [new URL('./audio/agulha-1.ogg', import.meta.url), new URL('./audio/agulha-1.wav', import.meta.url)],
+    [new URL('./audio/agulha-2.ogg', import.meta.url), new URL('./audio/agulha-2.wav', import.meta.url)],
+  ],
 };
 const VOLUME_DO_TIRO = { lancadora: 1.5, matraca: 1.15, agulha: 1.9 };
 const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
@@ -306,14 +316,16 @@ export function criarSom({
     return lista[Math.floor(Math.random() * lista.length)];
   }
 
+  async function abrir(endereco) {
+    const resposta = await fetch(endereco);
+    if (!resposta.ok) throw new Error(`${resposta.status}`);
+    return ctx.decodeAudioData(await resposta.arrayBuffer());
+  }
+
   /** Abre as gravações logo, longe do primeiro tiro. A arma cujas gravações falharem fica com o som calculado. */
   function prepararDisparos() {
     for (const [arma, enderecos] of Object.entries(GRAVACOES)) {
-      Promise.all(enderecos.map(async (endereco) => {
-        const resposta = await fetch(endereco);
-        if (!resposta.ok) throw new Error(`${resposta.status}`);
-        return ctx.decodeAudioData(await resposta.arrayBuffer());
-      })).then((lista) => disparos.set(arma, lista), () => disparoDe(arma));
+      Promise.all(enderecos.map(([opus, wav]) => abrir(opus).catch(() => abrir(wav)))).then((lista) => disparos.set(arma, lista), () => disparoDe(arma));
     }
   }
 

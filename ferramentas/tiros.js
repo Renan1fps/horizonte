@@ -1,6 +1,7 @@
 // Recorta e prepara as gravações de tiro de client/audio a partir da Free Firearm Sound Library (CC0; ver CREDITOS.md).
 //
 //   node ferramentas/tiros.js <pasta "Prepared SFX Library">
+// Depois, node ferramentas/comprimir-tiros.js faz as versões em Opus.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

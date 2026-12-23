@@ -21,4 +21,4 @@ Da **The Free Firearm Sound Library**, gravada por Ben Jaszczak, Brian Nelson, K
 | Matraca | AK-47, `C_31P.wav` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Agulha | Mosin Nagant, `M_26P.wav` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
-Os arquivos em `client/audio/` são recortes dessas, com mais grave e com o estampido calculado do jogo por baixo, feitos por `ferramentas/tiros.js`. Se não carregarem, o jogo usa só o calculado.
+Os arquivos em `client/audio/` são recortes dessas, com mais grave e com o estampido calculado do jogo por baixo, feitos por `ferramentas/tiros.js` e comprimidos em Opus por `ferramentas/comprimir-tiros.js`. O jogo baixa a versão comprimida, e o recorte inteiro, em WAV, só no navegador que não a abrir. Se não carregarem, o jogo usa só o calculado.
