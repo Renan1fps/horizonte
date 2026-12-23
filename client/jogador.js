@@ -146,6 +146,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   let aBordo = false;
   let queda = null; // { t, deY, paraY, deX }
   let assistindo = null;
+  let colapso = false; // a Maré chegou: ninguém controla mais nada
   /** @type {import('../shared/contratos.js').JogadorEstado|null} */
   let eu = null;
   /** @type {string[]} */
@@ -165,7 +166,7 @@ export function criarJogador({ camera, elemento, enviar }) {
     enviar('mirar', { mirando });
   }
 
-  const maosLivres = () => eu.estado === 'ativo' && !eu.nucleo && !eu.naNave;
+  const maosLivres = () => eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !colapso;
 
   /** Põe a isca na mão, com o arco à vista. A mesma tecla guarda de volta. */
   function pegarIsca() {
@@ -249,7 +250,7 @@ export function criarJogador({ camera, elemento, enviar }) {
     if (e.code === 'Space') e.preventDefault(); // senão rola a página ou aperta um botão
     teclas.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') agachado = false;
-    if (eu) aoApertar[e.code]?.();
+    if (eu && !colapso) aoApertar[e.code]?.();
   }
 
   function aoSoltar(e) {
@@ -263,7 +264,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       capturar();
       return;
     }
-    if (!eu) return;
+    if (!eu || colapso) return;
     if (eu.estado === 'morto') {
       if (e.button === 0) trocarAmigo(1);
       if (e.button === 2) trocarAmigo(-1);
@@ -296,7 +297,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function aoMoverMouse(e) {
-    if (!capturado() || queda) return;
+    if (!capturado() || queda || colapso) return;
     if (Math.abs(e.movementX) > SALTO_DO_MOUSE || Math.abs(e.movementY) > SALTO_DO_MOUSE) return;
     const fator = SENSIBILIDADE.rad * sensibilidade * (camera.fov / ABERTURA.normal);
     rotY = Math.atan2(Math.sin(rotY - e.movementX * fator), Math.cos(rotY - e.movementX * fator));
@@ -413,6 +414,12 @@ export function criarJogador({ camera, elemento, enviar }) {
     if (t >= QUEDA.fim) queda = null;
   }
 
+  /** Da Maré ao resumo. A câmera fica onde estava; quem desenha o fim a leva daqui, por `colapsoRestaSeg`. */
+  function serEngolido() {
+    interagir(false);
+    if (m) m = { ...m, vx: 0, vz: 0, postura: 'pe' };
+  }
+
   function assistir(estado) {
     if (!vivos.includes(assistindo)) assistindo = vivos[0] ?? null;
     const amigo = estado.jogadores.find(({ id }) => id === assistindo);
@@ -446,7 +453,8 @@ export function criarJogador({ camera, elemento, enviar }) {
         rotY = noServidor.rotY;
         armaGuardada = noServidor.armaGuardada ?? false;
       }
-      if (eu.estado !== 'ativo' || eu.naNave) inventario = false;
+      colapso = (visao.estado.colapsoRestaSeg ?? null) !== null;
+      if (eu.estado !== 'ativo' || eu.naNave || colapso) inventario = false;
       if (!maosLivres()) mirar(false);
       if (!maosLivres() || eu.iscas === 0) iscaNaMao = false;
       fecharVista(passo);
@@ -459,6 +467,10 @@ export function criarJogador({ camera, elemento, enviar }) {
       }
       const golpe = visao.eventos?.find((e) => e.nome === 'caiu' && e.autor === visao.meuId && e.dados?.motivo === 'maquina');
       if (golpe) comecarQueda(visao.estado.maquina);
+      if (colapso) {
+        serEngolido();
+        return;
+      }
       if (queda) {
         // Sozinho, a expedição acaba no mesmo instante; a cena vai até o fim mesmo assim.
         m = { ...m, vx: 0, vz: 0, postura: 'pe' };

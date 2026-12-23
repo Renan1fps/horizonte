@@ -1,5 +1,7 @@
 // Conexão com o servidor: envio, token, atraso, reconexão e interpolação dos estados.
 
+import { CONFIG } from '../shared/config.js';
+
 /** @typedef {import('../shared/contratos.js').Estado} Estado */
 /** @typedef {'conectando'|'conectado'|'ruim'|'reconectando'|'recusado'} Status */
 
@@ -37,6 +39,7 @@ function misturarEstados(a, b, t) {
     ...b,
     tSeg: misturar(a.tSeg, b.tSeg, t),
     planetaMin: misturar(a.planetaMin, b.planetaMin, t),
+    colapsoRestaSeg: b.colapsoRestaSeg == null ? null : misturar(a.colapsoRestaSeg ?? CONFIG.colapsoSeg, b.colapsoRestaSeg, t),
     jogadores: b.jogadores.map((j) => {
       const anterior = antes.get(j.id);
       if (!anterior) return j;

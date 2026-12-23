@@ -47,7 +47,7 @@ npm start
 
 Abra http://127.0.0.1:47311. Assim, o jogo só existe neste computador. `Ctrl+C` encerra.
 
-Para mexer no código, use `npm run dev` e abra http://127.0.0.1:47310. A página se atualiza sozinha, mas mudanças em `server/` ou `shared/` pedem para reiniciar o comando. Com `?debug=1` no endereço aparecem as medidas e os atalhos `1` a `6`, só para teste.
+Para mexer no código, use `npm run dev` e abra http://127.0.0.1:47310. A página se atualiza sozinha, mas mudanças em `server/` ou `shared/` pedem para reiniciar o comando. Com `?debug=1` no endereço aparecem as medidas e os atalhos `1` a `7`, só para teste; o `7` traz a Maré para daqui a no máximo 15 segundos.
 
 `npm test` roda os testes.
 

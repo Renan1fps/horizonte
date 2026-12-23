@@ -31,7 +31,7 @@ const DT_MAXIMO = 0.1;
 const FPS = 60; // ou o primeiro ritmo constante acima disso: 72 em 144 Hz. Mais só esquentaria a placa
 const EVENTOS_GUARDADOS = 60; // com a aba escondida não há quadros, e eles se acumulariam
 const ACELERACAO_DA_NAVE = 5; // m/s², na decolagem
-const DESPEDIDA_SEG = { decolagem: 6, mare: 2, 'todos-perdidos': 4 }; // da última cena até o resumo
+const DESPEDIDA_SEG = { decolagem: 6, mare: 0.3, 'todos-perdidos': 4 }; // da última cena até o resumo
 
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 document.querySelector('#cena').append(renderer.domElement);
@@ -385,6 +385,7 @@ function jogar() {
       Digit4: () => ({ cmd: 'ar', arg: { id: meuId } }),
       Digit5: () => ({ cmd: 'maquina', arg: { id: meuId } }),
       Digit6: () => ({ cmd: 'motor' }),
+      Digit7: () => ({ cmd: 'mare', arg: { faltaSeg: 15 } }),
     };
     addEventListener('keydown', (e) => {
       if (expedicao && !e.repeat && atalhos[e.code]) rede.enviar('depurar', atalhos[e.code]());

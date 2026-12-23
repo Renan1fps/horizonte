@@ -9,6 +9,7 @@ export const CONFIG = {
   // A Maré, em minutos do planeta. Tudo que acompanha esse relógio é uma parte dele, de 0 a 1.
   mareMin: 30,
   avisosDaMare: [1 / 6, 1 / 20], // quanto falta, arredondado para minutos inteiros
+  colapsoSeg: 10, // tempo real entre a Maré e o resumo, com o buraco negro engolindo tudo
 
   vale: {
     meiaLargura: 30, zMax: 560,

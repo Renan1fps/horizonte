@@ -45,6 +45,8 @@
  *  @property {number} tSeg                tempo real da expedição
  *  @property {number} planetaMin @property {number} ritmo
  *  @property {number|null} motorRestaSeg
+ *  @property {number|null} colapsoRestaSeg  da Maré ao resumo, de CONFIG.colapsoSeg a 0; antes dela, nulo. Nesse
+ *    tempo o mundo do servidor fica parado, ninguém controla nada e o estado de cada um é o do momento da Maré
  *  @property {JogadorEstado[]} jogadores
  *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina,vida:number}} maquina  vida de 0 a 1;
  *    'morta' até a próxima chegar: o corpo dela está em Mundo.corpos
@@ -75,6 +77,7 @@
  *  'sifaoSuga' (autor: de quem)
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
+ *  'mareChegou' (o vale se perdeu; o resumo vem CONFIG.colapsoSeg depois)
  *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'
  *  @typedef {{nome:string, x?:number, z?:number, autor?:string, dados?:object}} Evento */
 

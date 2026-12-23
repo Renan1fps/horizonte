@@ -784,9 +784,46 @@ test('pass list 11: a Maré perde quem não saiu, com aviso a 5 e a 2 minutos', 
   const r = t.p.resultado();
   assert.equal(r.motivo, 'mare');
   perto(r.planetaMin, 30, 0.02);
-  perto(r.duracaoSeg, 450, 0.1);
+  perto(r.duracaoSeg, 450 + CONFIG.colapsoSeg, 0.1);
   assert.deepEqual(r.jogadores.map((j) => [j.extraido, j.ganho]), [[false, 0], [false, 0]]);
   assert.deepEqual(t.eventos.filter((e) => e.nome === 'mareProxima').map((e) => e.dados.faltamMin), [5, 2]);
+});
+
+test('a Maré congela tudo por 10 s, sem controles nem caçada, e só então vem o resumo', () => {
+  const t = montar(2);
+  camada(t, 'b', 'Mata');
+  t.p.depurar('mare', { faltaSeg: 1 });
+  t.p.mirar('a', true);
+  t.passar(1);
+  assert.equal(t.eventos.filter((e) => e.nome === 'mareChegou').length, 1);
+  assert.equal(t.p.resultado(), null);
+  const antes = t.p.estado();
+  assert.ok(antes.colapsoRestaSeg > 9);
+  assert.equal(antes.maquina.estado, 'vagar');
+  t.maquina.derrubar = ['a', 'b'];
+  const { x, z, municao, iscas } = t.j('a');
+  assert.equal(t.p.mover('a', { x: x + 0.1, z, rotY: 0, rotX: 0, postura: 'correndo' }), null);
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  t.p.lancarIsca('a', { rotY: 0, rotX: 0 });
+  t.p.pular('a');
+  t.passar(5);
+  const agora = t.j('a');
+  assert.deepEqual([agora.x, agora.z, agora.municao, agora.iscas, agora.salto, agora.estado, agora.mirando], [x, z, municao, iscas, 0, 'ativo', false]);
+  perto(t.p.estado().planetaMin, 30);
+  assert.equal(t.p.resultado(), null);
+  t.passar(5);
+  assert.equal(t.p.resultado().motivo, 'mare');
+  assert.ok(t.p.resultado().jogadores.every((j) => !j.extraido));
+});
+
+test('quem decola antes da Maré não passa pelo colapso', () => {
+  const t = montar(1);
+  t.p.depurar('motor');
+  t.p.depurar('mare', { faltaSeg: 60.5 });
+  t.p.mover('a', { ...t.j('a'), rotY: 0, rotX: 0, postura: 'pe' });
+  t.passar(61);
+  assert.equal(t.p.resultado().motivo, 'decolagem');
+  assert.equal(t.eventos.some((e) => e.nome === 'mareChegou'), false);
 });
 
 test('pass list 11: todos caídos acaba na hora', () => {

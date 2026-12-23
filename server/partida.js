@@ -109,6 +109,7 @@ export function criarPartida(
   let versao = 1;
   let recargasDaNave = AR.recargasDaNave;
   let motorRestaSeg = null;
+  let colapsoRestaSeg = null; // a Maré chegou: nada mais muda, só falta o buraco negro engolir tudo
   let pulsoDoMotor = 0;
   let proximoId = 0;
   let estadoDaMaquina = maquina.estado().estado;
@@ -190,7 +191,7 @@ export function criarPartida(
   const leva = (j) => nucleo.portador === j.id;
   const jogando = (id) => {
     const j = porId.get(id);
-    return !resultado && j?.estado === 'ativo' ? j : null;
+    return !resultado && colapsoRestaSeg === null && j?.estado === 'ativo' ? j : null;
   };
 
   function avisar(nome, lugar, autor, dados) {
@@ -228,7 +229,7 @@ export function criarPartida(
 
   function mover(id, { x, z, rotY, rotX, postura }) {
     const j = porId.get(id);
-    if (resultado || !j || !conta(j)) return null;
+    if (resultado || colapsoRestaSeg !== null || !j || !conta(j)) return null;
     if (![x, z, rotY, rotX].every(Number.isFinite)) return { x: j.x, z: j.z };
     j.rotY = rotY;
     j.rotX = rotX;
@@ -911,6 +912,19 @@ export function criarPartida(
     };
   }
 
+  /** Quem não decolou está perdido, mas ainda vê o fim. As mãos soltam tudo, e a caçada para. */
+  function comecarColapso() {
+    colapsoRestaSeg = CONFIG.colapsoSeg;
+    planetaMin = CONFIG.mareMin;
+    for (const j of jogadores) Object.assign(j, { segurando: false, alvo: null, progresso: 0, mirando: false, postura: 'pe' });
+    avisar('mareChegou');
+  }
+
+  function passoDoColapso(dt) {
+    colapsoRestaSeg = Math.max(0, colapsoRestaSeg - dt);
+    if (colapsoRestaSeg <= 1e-9) terminar('mare');
+  }
+
   function passoDoFim(dt) {
     if (motorRestaSeg !== null) {
       // Com todos os vivos a bordo, não há por que esperar o motor inteiro.
@@ -921,7 +935,7 @@ export function criarPartida(
       motorRestaSeg = Math.max(0, motorRestaSeg - dt);
       if (motorRestaSeg <= 1e-9) return terminar('decolagem');
     }
-    if (planetaMin >= CONFIG.mareMin - 1e-9) return terminar('mare');
+    if (planetaMin >= CONFIG.mareMin - 1e-9) return comecarColapso();
     const alguem = jogadores.some((j) => j.estado === 'ativo' || j.estado === 'ausente');
     if (!alguem) terminar('todos-perdidos');
   }
@@ -1084,6 +1098,7 @@ export function criarPartida(
       if (resultado) return;
       seq++;
       tSeg += dt;
+      if (colapsoRestaSeg !== null) return passoDoColapso(dt);
       passoDoTempo(dt);
       passoDasInteracoes(dt);
       passoDosSaltos(dt);
@@ -1104,6 +1119,7 @@ export function criarPartida(
         planetaMin: arredondar(planetaMin),
         ritmo,
         motorRestaSeg: motorRestaSeg === null ? null : arredondar(motorRestaSeg),
+        colapsoRestaSeg: colapsoRestaSeg === null ? null : arredondar(colapsoRestaSeg),
         jogadores: jogadores.map((j) => ({
           id: j.id,
           nome: j.nome,
@@ -1133,9 +1149,9 @@ export function criarPartida(
           progresso: arredondar(j.progresso),
         })),
         maquina: maquinaVoltaEm === null
-          ? { ...maquina.estado(), vida: arredondar(vidaDaMaquina / VIDA_DA_MAQUINA) }
+          ? { ...maquina.estado(), ...(colapsoRestaSeg !== null && { estado: 'vagar' }), vida: arredondar(vidaDaMaquina / VIDA_DA_MAQUINA) }
           : { ...maquina.estado(), estado: 'morta', vida: 0 },
-        sifoes: sifoes.map(({ id, bicho }) => ({ id, ...bicho.estado() })),
+        sifoes: sifoes.map(({ id, bicho }) => ({ id, ...bicho.estado(), ...(colapsoRestaSeg !== null && { estado: 'vagar' }) })),
         guincho: {
           pos: arredondar(guincho.pos), operador: guincho.operador, passageiros: [...guincho.passageiros],
           destino: guincho.destino,
@@ -1183,10 +1199,10 @@ export function criarPartida(
     /**
      * Atalhos de teste. `arg.id` escolhe a pessoa:
      * 'camada' `{ id, camada }`, 'ar' `{ id }`, 'maquina' `{ x, z }` ou `{ id }` (a 30 m),
-     * 'sifao' igual (a 14 m), 'motor'.
+     * 'sifao' igual (a 14 m), 'motor', 'mare' `{ faltaSeg }` (com o planeta em ×1).
      */
     depurar(cmd, arg) {
-      if (resultado) return;
+      if (resultado || colapsoRestaSeg !== null) return;
       const j = porId.get(arg?.id);
       if (cmd === 'camada' && j) {
         const camada = CONFIG.camadas.find(({ nome }) => nome === arg.camada);
@@ -1207,6 +1223,8 @@ export function criarPartida(
         if (Number.isFinite(lugar?.x) && Number.isFinite(lugar?.z)) sifoes[0]?.bicho.posicionar(lugar.x, lugar.z);
       } else if (cmd === 'motor') {
         ligarMotor(null);
+      } else if (cmd === 'mare' && Number.isFinite(arg?.faltaSeg)) {
+        planetaMin = Math.max(planetaMin, CONFIG.mareMin - arg.faltaSeg / 60);
       }
     },
   };
