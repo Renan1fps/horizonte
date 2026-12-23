@@ -356,10 +356,23 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     else parar(m);
   }
 
+  /** Sem ninguém na alavanca: chama a cabine se preciso, espera e sobe com um toque em E. */
+  function subirSemOperador(m, j) {
+    if (m.z < 400) return false;
+    segurar(m, false);
+    if (distancia(m, base) > 0.6) {
+      ir(m, base);
+      return true;
+    }
+    parar(m);
+    if (j.alvo?.tipo === 'cabine') segurar(m, true);
+    return true;
+  }
+
   function subirPeloGuincho(m, j) {
     const operador = e.jogadores.find((o) => mentes.get(o.id).operador);
     const serve = m.z > 400 && operador?.estado === 'ativo' && mentes.get(operador.id).fase === 'desce';
-    if (!serve || m.cansouDeEsperar) return false;
+    if (!serve || m.cansouDeEsperar) return subirSemOperador(m, j);
     segurar(m, false);
     if (distancia(m, base) > 2.2) {
       if (!(planetaQueFalta() > 16 && coletar(m, j, 8))) ir(m, base);
@@ -407,11 +420,11 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     if (j.noGuincho) {
       parar(m);
       m.segurando = false;
-      // Cabine parada sem ninguém operando: espera um pouco e desce no G.
-      if (e.guincho.operador !== null) m.cabineParada = null;
-      else if (agora - (m.cabineParada ??= agora) > 6) {
+      // Cabine parada no caminho: espera um pouco e segue com um toque em E.
+      if (e.guincho.destino !== null) m.cabineParada = null;
+      else if (agora - (m.cabineParada ??= agora) > 2) {
         m.cabineParada = null;
-        partida.largar(m.id);
+        partida.interagir(m.id, true);
       }
       return;
     }

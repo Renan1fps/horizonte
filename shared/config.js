@@ -31,7 +31,7 @@ export const CONFIG = {
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
            andando: [17, 18, 20, 20], coletar: 8, isca: 130, tiro: 240,
-           guincho: 45, guinchoDeDentro: 90, motor: 1000, intervaloPassoSeg: 0.5 },
+           guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
   itens: {
@@ -42,7 +42,7 @@ export const CONFIG = {
   },
 
   guincho: { x: 12, zCima: 290, zBaixo: 440, viagemSeg: 12, raio: 3,
-             // De dentro da cabine, sem ninguém na alavanca: mais lento e mais barulhento.
+             // De dentro da cabine, sem ninguém na alavanca: mais lento, com o mesmo barulho.
              viagemDeDentroSeg: 22, raioDaCabine: 1.4 },
   nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
