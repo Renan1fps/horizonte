@@ -1,0 +1,62 @@
+export const CONFIG = {
+  maxJogadores: 4,
+  tickHz: 20,
+  camadas: [
+    { nome: 'Crista', zMin: 0,   ritmo: 1 },
+    { nome: 'Mata',   zMin: 110, ritmo: 2 },
+    { nome: 'Fundo',  zMin: 365, ritmo: 8 },
+  ],
+  mareMin: 60,
+
+  vale: {
+    meiaLargura: 30, zMax: 560,
+    perfil: [[0, 105], [60, 105], [110, 90], [290, 50], [440, 5], [560, 5]],
+    trilhaLivre: 2.5,
+    troncos: { quantidade: 220, raioMin: 0.5, raioMax: 1.6, semente: 7 },
+  },
+
+  ar: {
+    gastoPorMin: 5, capsula: 30, quantasCapsulas: 8,
+    recargasDaNave: 2, recargaSeg: 5, recargaAbaixoDe: 95,
+    dividir: 15, dividirSeg: 5, dividirAmigoAbaixoDe: 30, dividirMinimoProprio: 20,
+    semArSeg: 30,
+  },
+  caido: { limiteSeg: 60, socorroSeg: 4, arMinimoAoLevantar: 15 },
+
+  velocidade: { andar: 3.2, correr: 5.5, agachar: 1.5, nucleo: 2.4, semAr: 1.5 },
+  folegoSeg: 8, folegoRecuperaSeg: 12,
+
+  ruido: { agachado: 2, andando: 6, correndo: 25, coletar: 8, isca: 40, tiro: 60,
+           guincho: 30, motor: 1000, intervaloPassoSeg: 0.5 },
+
+  nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 4, raio: 10, valor: 20 },
+  itens: {
+    sucata:  { valor: 1, quantidade: 24, zMin: 70,  zMax: 360 },
+    cristal: { valor: 3, quantidade: 8,  zMin: 400, zMax: 550 },
+    coletarSeg: 1,
+  },
+
+  guincho: { x: 12, zCima: 290, zBaixo: 440, viagemSeg: 12, raio: 3 },
+  nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60 },
+
+  arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4 },
+  isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1 },
+
+  maquina: {
+    inicio: { zMin: 200, zMax: 450 },
+    vagar: 1.5, investigar: 3, cacar: 6.5,
+    escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
+    sonsParaCacar: 3, janelaSonsSeg: 6,
+    raioAtaque: 2, raioCorpo: 1.2, raioSilencio: 40,
+    fome: [{ ate: 20, mult: 0.8 }, { ate: 40, mult: 1 }, { ate: 60, mult: 1.3 }],
+  },
+
+  perfil: {
+    mochila: 6, municao: 6, iscas: 2, compraExtra: 3, extraMax: 5,
+    custoMelhoria: [10, 25, 50],
+    tanquePorNivel: 0.1, mochilaPorNivel: 2, coldrePorNivel: 2,
+  },
+  alcanceInteracao: 2.5,
+  ausenteSeg: 120,
+  toleranciaVelocidade: 1.5,
+};

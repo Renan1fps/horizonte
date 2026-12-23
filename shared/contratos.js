@@ -1,0 +1,80 @@
+/** @typedef {'Crista'|'Mata'|'Fundo'} Camada */
+/** @typedef {'ativo'|'caido'|'morto'|'ausente'|'extraido'|'perdido'} EstadoJogador */
+/** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'} EstadoMaquina */
+/** @typedef {'sucata'|'cristal'} TipoItem */
+/** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
+/** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
+
+/** @typedef {Object} Perfil
+ *  @property {1} versao
+ *  @property {number} pontos
+ *  @property {{tanque:number, mochila:number, coldre:number}} niveis  0 a 3
+ *  @property {string[]} partidasAplicadas  últimos 20 ids, para não somar duas vezes
+ *  @property {{custo:number}|null} emExpedicao  extras pagos; devolvidos se a expedição sumir */
+
+/** @typedef {Object} Equipamento  o que entra na expedição
+ *  @property {{tanque:number, mochila:number, coldre:number}} niveis
+ *  @property {{municao:number, iscas:number}} extras  0 a 5 */
+
+/** @typedef {Object} JogadorEstado
+ *  @property {string} id
+ *  @property {string} nome
+ *  @property {number} cor                 0 a 3
+ *  @property {number} x @property {number} z
+ *  @property {number} rotY @property {number} rotX
+ *  @property {'pe'|'agachado'|'correndo'} postura
+ *  @property {Camada} camada
+ *  @property {number} ritmo @property {number} fator
+ *  @property {number} ar                  0 a 100
+ *  @property {EstadoJogador} estado
+ *  @property {number} restaSeg            queda, falta de ar ou ausência
+ *  @property {TipoItem[]} mochila @property {number} espacos
+ *  @property {number} municao @property {number} iscas
+ *  @property {boolean} nucleo             está carregando
+ *  @property {boolean} noGuincho
+ *  @property {{tipo:string, id:string, texto:string}|null} alvo
+ *  @property {number} progresso           0 a 1 */
+
+/** @typedef {Object} Estado  enviado a 20 Hz
+ *  @property {number} seq
+ *  @property {number} tSeg                tempo real da expedição
+ *  @property {number} planetaMin @property {number} ritmo
+ *  @property {number|null} motorRestaSeg
+ *  @property {JogadorEstado[]} jogadores
+ *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina}} maquina
+ *  @property {{pos:number, operador:string|null, passageiros:string[]}} guincho  pos 0 em cima, 1 embaixo
+ *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
+ *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas */
+
+/** @typedef {Object} Mundo  enviado ao entrar e quando muda
+ *  @property {number} versao
+ *  @property {{id:string,tipo:TipoItem,x:number,z:number}[]} itens
+ *  @property {{id:string,x:number,z:number}[]} capsulas
+ *  @property {number} recargasDaNave */
+
+/** @typedef {Object} Resultado
+ *  @property {string} partidaId
+ *  @property {'decolagem'|'mare'|'todos-perdidos'} motivo
+ *  @property {number} duracaoSeg @property {number} planetaMin
+ *  @property {boolean} nucleoExtraido
+ *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
+ *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
+
+/** Nomes de evento: 'passo' 'coleta' 'capsula' 'recarga' 'tiro' 'acerto' 'isca'
+ *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
+ *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
+ *  'maquinaEstado' 'aceno' 'decolou'
+ *  @typedef {{nome:string, x?:number, z?:number, autor?:string, dados?:object}} Evento */
+
+/** Visão que main.js entrega aos módulos do cliente a cada quadro
+ *  @typedef {Object} Visao
+ *  @property {string} meuId
+ *  @property {Estado} estado              já interpolado
+ *  @property {Mundo} mundo
+ *  @property {Evento[]} eventos           novos neste quadro
+ *  @property {JogadorEstado} eu
+ *  @property {{x:number,y:number,z:number,rotY:number,rotX:number}} camera
+ *  @property {number} distMaquina */
+
+// Só para o arquivo ser um módulo, e os tipos poderem ser usados com import().
+export {};
