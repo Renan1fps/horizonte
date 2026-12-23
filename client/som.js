@@ -26,7 +26,7 @@ const GRAVACOES = {
   matraca: [new URL('./audio/matraca-1.wav', import.meta.url), new URL('./audio/matraca-2.wav', import.meta.url)],
   agulha: [new URL('./audio/agulha-1.wav', import.meta.url), new URL('./audio/agulha-2.wav', import.meta.url)],
 };
-const VOLUME_DO_TIRO = { lancadora: 2.6, matraca: 1.7, agulha: 3.2 };
+const VOLUME_DO_TIRO = { lancadora: 1.5, matraca: 1.15, agulha: 1.9 };
 const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
 const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 0.42 }; // correr já nasce mais forte no timbre
 const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte

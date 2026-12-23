@@ -128,12 +128,12 @@ function metal(voz, t, hz, pico) {
 export const recarregar = (seg) => ({
   dura: seg + 0.3,
   montar(voz, t) {
-    metal(voz, t + 0.12, 1500, 0.5);
+    metal(voz, t + 0.12, 1500, 1.1);
     arrasto(voz, t + 0.2, { de: 1800, para: 700, pico: 0.16, ataque: 0.05, queda: 0.18 });
     arrasto(voz, t + seg * 0.52, { de: 900, para: 2100, pico: 0.18, ataque: 0.08, queda: 0.1 });
-    metal(voz, t + seg * 0.64, 1050, 0.85);
-    metal(voz, t + seg - 0.24, 2300, 0.6);
-    metal(voz, t + seg - 0.1, 1600, 0.85);
+    metal(voz, t + seg * 0.64, 1050, 1.9);
+    metal(voz, t + seg - 0.24, 2300, 1.3);
+    metal(voz, t + seg - 0.1, 1600, 1.9);
   },
 });
 

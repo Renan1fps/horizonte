@@ -49,9 +49,9 @@ const MELHORIAS = [
 ];
 
 const ARMAS = [
-  { nome: 'lancadora', resumo: '8 tiros pesados, pente de 4. Três acertos seguidos derrubam a máquina por um tempo.' },
-  { nome: 'matraca', resumo: 'Automática: 50 balas, pente de 10. Um clique é um tiro, e segurar atira sem parar. Cada bala fere menos.' },
-  { nome: 'agulha', resumo: 'De precisão, com luneta: 4 balas, pente de 2. Duas matam a máquina e uma mata o sifão. Lenta, e se ouve de muito longe.' },
+  { nome: 'lancadora', resumo: '8 tiros pesados, pente de 4. Três acertos atordoam a máquina.' },
+  { nome: 'matraca', resumo: 'Automática: 50 balas, pente de 10. Cada bala fere menos.' },
+  { nome: 'agulha', resumo: 'Luneta e 4 balas, pente de 2. Duas matam a máquina, e uma mata o sifão.' },
 ];
 
 const EXTRAS = [
