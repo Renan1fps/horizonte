@@ -2,6 +2,7 @@
 /** @typedef {'ativo'|'caido'|'morto'|'ausente'|'extraido'|'perdido'} EstadoJogador */
 /** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'|'morta'} EstadoMaquina */
 /** @typedef {'vagar'|'seguir'|'sugar'|'saciado'|'ferido'} EstadoSifao */
+/** @typedef {'lancadora'|'matraca'} Arma  as chaves de CONFIG.armas */
 /** @typedef {'sucata'|'cristal'|'capsula'} TipoItem */
 /** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
 /** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
@@ -15,7 +16,8 @@
 
 /** @typedef {Object} Equipamento  o que entra na expedição
  *  @property {{tanque:number, mochila:number, coldre:number}} niveis
- *  @property {{municao:number, iscas:number}} extras  0 a 5 */
+ *  @property {{municao:number, iscas:number}} extras  0 a 5
+ *  @property {Arma} arma */
 
 /** @typedef {Object} JogadorEstado
  *  @property {string} id
@@ -32,6 +34,7 @@
  *  @property {number} restaSeg            queda, falta de ar ou ausência
  *  @property {TipoItem[]} mochila @property {number} espacos
  *  @property {number} municao @property {number} iscas
+ *  @property {Arma} arma                 a escolhida na base; não muda até o fim
  *  @property {boolean} armaGuardada       anda mais rápido e não atira
  *  @property {boolean} mirando            botão direito: anda devagar e atira reto
  *  @property {boolean} nucleo             está carregando
@@ -72,7 +75,7 @@
  *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
  *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
 
-/** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' (dados: tipo, id)
+/** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' (dados: rotY, rotX, arma; um por bala) 'acerto' (dados: tipo, id)
  *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
  *  'sifaoSuga' (autor: de quem)
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'

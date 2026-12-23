@@ -118,6 +118,57 @@ export const tiro = (meu = false) => ({
   },
 });
 
+/** Uma das balas da matraca: seca, curta e metálica. As cinco juntas viram um rasgo, e cada uma sai um pouco diferente. */
+export const tiroDeRajada = (meu = false) => ({
+  dura: 1.3,
+  montar(voz, t) {
+    const varia = 0.9 + Math.random() * 0.2;
+    estalo(voz, t, { hz: 3400, q: 0.4, pico: 2.1, ataque: 0.0005, queda: 0.028, tipo: 'highpass' });
+    estalo(voz, t, { hz: 1500 * varia, q: 0.6, pico: 2.7, ataque: 0.001, queda: 0.07 });
+    batida(voz, t, { de: 210 * varia, para: 58, pico: 1.7, queda: 0.12 });
+    for (const [atraso, hz, pico, queda] of [[0.11, 900, 0.32, 0.22], [0.34, 480, 0.2, 0.7]]) {
+      estalo(voz, t + atraso, { hz: hz * varia, q: 0.4, pico, ataque: 0.02, queda, tipo: 'lowpass' });
+    }
+    if (!meu) return;
+    // O ferrolho bate e a cápsula vazia tilinta.
+    estalo(voz, t + 0.045, { hz: 2700 * varia, q: 6, pico: 0.8, queda: 0.022 });
+    batida(voz, t + 0.05, { de: 760 * varia, para: 610, pico: 0.1, queda: 0.05, tipo: 'triangle' });
+  },
+});
+
+/** Ser puxado pelo buraco negro. som.js sobe os níveis e os tons até o silêncio. */
+export function voo(voz) {
+  const nivel = voz.ganho(0);
+  const brilho = voz.filtro('lowpass', 60, 1.2);
+  const tons = [[31, 0.6], [46.5, 0.4], [62.6, 0.3]].map(([hz, peso]) => {
+    const o = voz.osc('sawtooth', hz);
+    const g = voz.ganho(peso);
+    o.connect(g);
+    g.connect(brilho);
+    return [o.frequency, hz];
+  });
+  voz.ligar(brilho, nivel);
+  const vento = voz.ganho(0);
+  const hz = voz.filtro('bandpass', 260, 0.8);
+  voz.ligar(voz.ruido(), hz, vento);
+  const assobio = voz.ganho(0);
+  const agudo = voz.filtro('bandpass', 700, 9);
+  voz.ligar(voz.ruido(0.8), agudo, assobio);
+  voz.partes = { nivel: nivel.gain, brilho: brilho.frequency, tons, vento: vento.gain, hz: hz.frequency, assobio: assobio.gain, agudo: agudo.frequency };
+}
+
+/** Um pedaço do vale que passa voando: racha, e o vento dele vai do grave ao agudo. */
+export const destroco = (forca) => ({
+  dura: 1.1,
+  montar(voz, t) {
+    const tom = 0.6 + Math.random() * 0.8;
+    batida(voz, t, { de: 150 * tom, para: 40, pico: 0.5 + forca * 0.4, queda: 0.22 });
+    estalo(voz, t, { hz: 900 * tom, q: 1.2, pico: 0.7, ataque: 0.002, queda: 0.09 });
+    estalo(voz, t + 0.05 + Math.random() * 0.06, { hz: 1700 * tom, q: 3, pico: 0.35, ataque: 0.002, queda: 0.06 });
+    arrasto(voz, t + 0.08, { de: 260 * tom, para: 1300 * tom, q: 1, pico: 0.45, ataque: 0.35, queda: 0.4 });
+  },
+});
+
 /** A máquina golpeia: as chapas armam, o corpo bate e quem ouve cai. No tempo de QUEDA, em jogador.js. */
 export const golpeDaMaquina = () => ({
   dura: 2.2,

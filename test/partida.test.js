@@ -10,11 +10,12 @@ const { nave, nucleo, guincho } = CONFIG;
 const perto = (a, b, folga = 0.001) => assert.ok(Math.abs(a - b) <= folga, `${a} não é ${b}`);
 
 /** Partida com máquina falsa e parada, e atalhos para pôr cada um onde o teste precisa. */
-function montar(quantos = 1, { extras = {}, niveis = {}, semente = 1, sifoes = 0 } = {}) {
+function montar(quantos = 1, { extras = {}, niveis = {}, arma, semente = 1, sifoes = 0 } = {}) {
   const maquina = { x: 0, z: 300, rotY: 0, estado: 'vagar', ouvidos: [], acertos: 0, derrubar: [], vistos: [] };
   const equipamento = {
     niveis: { tanque: 0, mochila: 0, coldre: 0, ...niveis },
     extras: { municao: 0, iscas: 0, ...extras },
+    arma,
   };
   const ids = ['a', 'b', 'c', 'd'].slice(0, quantos);
   const p = criarPartida(
@@ -970,7 +971,7 @@ test('mirando, anda na metade da velocidade, não corre e atira reto; sem mirar,
   camada(t, 'a', 'Mata');
   const rumos = () => t.eventos.filter((e) => e.nome === 'tiro').map((e) => e.dados.rotY);
   for (let i = 0; i < 4; i++) { t.p.atirar('a', { rotY: 1, rotX: 0 }); t.passar(1); }
-  assert.ok(new Set(rumos()).size === 4 && rumos().every((r) => Math.abs(r - 1) <= CONFIG.arma.dispersao));
+  assert.ok(new Set(rumos()).size === 4 && rumos().every((r) => Math.abs(r - 1) <= CONFIG.armas.lancadora.dispersao.cintura));
   t.p.mirar('a', true);
   t.eventos.length = 0;
   t.p.atirar('a', { rotY: 1, rotX: 0 });
@@ -1007,4 +1008,51 @@ test('a puxada só vem no fim, não faz barulho e é mais fraca que o passo mais
   }
   assert.ok(t.j('a').z - de > 6);
   assert.deepEqual(t.maquina.ouvidos.filter((s) => s.tipo === 'passo'), []);
+});
+
+test('matraca: um clique solta 5 balas no olhar de agora, num barulho só, e começa com 50', () => {
+  const t = montar(1, { arma: 'matraca', extras: { municao: 2 }, niveis: { coldre: 1 } });
+  camada(t, 'a', 'Mata');
+  const { x, z } = t.j('a');
+  assert.equal(t.j('a').arma, 'matraca');
+  const cheia = 50 + 5 * (CONFIG.perfil.coldrePorNivel + 2);
+  assert.equal(t.j('a').municao, cheia);
+  const balas = () => t.eventos.filter((e) => e.nome === 'tiro');
+  t.p.atirar('a', { rotY: 1, rotX: 0 });
+  t.p.mover('a', { x, z, rotY: 2, rotX: 0, postura: 'pe' });
+  t.passar(0.6);
+  assert.equal(balas().length, 5);
+  assert.ok(balas().every((e, i) => e.dados.arma === 'matraca' && Math.abs(e.dados.rotY - (i ? 2 : 1)) <= 0.0601));
+  assert.equal(t.j('a').municao, cheia - 5);
+  assert.deepEqual(t.maquina.ouvidos.filter((s) => s.tipo === 'tiro').map((s) => s.alcance), [CONFIG.armas.matraca.ruido]);
+  t.p.atirar('a', { rotY: 2, rotX: 0 }); // cedo demais
+  t.passar(0.1);
+  assert.equal(balas().length, 5);
+  t.passar(0.2);
+  t.p.atirar('a', { rotY: 2, rotX: 0 });
+  t.passar(0.15);
+  t.p.guardarArma('a', true); // guardar no meio corta a rajada
+  t.passar(1);
+  assert.ok(balas().length > 5 && balas().length < 10);
+});
+
+test('matraca: cinco acertos valem um da lançadora, e uma rajada em cheio mata um sifão', () => {
+  const t = montar(1, { arma: 'matraca', extras: { municao: 5 }, sifoes: 1 });
+  camada(t, 'a', 'Mata');
+  const eu = t.j('a');
+  t.p.mirar('a', true);
+  const rajada = (alvo, centro) => {
+    const olhar = olharPara(t.j('a'), alvo, centro);
+    t.p.mover('a', { x: eu.x, z: eu.z, ...olhar, postura: 'pe' });
+    t.p.atirar('a', olhar);
+    t.passar(0.95);
+  };
+  Object.assign(t.maquina, { x: eu.x, z: eu.z + 8 });
+  rajada(t.maquina, 1.5);
+  assert.equal(t.maquina.acertos, 1);
+  perto(t.p.estado().maquina.vida, 1 - 1 / CONFIG.maquina.vida[0], 0.002);
+  Object.assign(t.maquina, { x: 0, z: 540 });
+  t.p.depurar('sifao', { x: eu.x, z: eu.z + 5 });
+  rajada(t.p.estado().sifoes[0], CONFIG.sifao.centro);
+  assert.deepEqual(t.p.estado().sifoes, []);
 });

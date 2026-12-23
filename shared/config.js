@@ -33,7 +33,7 @@ export const CONFIG = {
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
-           andando: [15.75, 16.5, 19.5, 20], coletar: 8, isca: 130, tiro: 240,
+           andando: [15.75, 16.5, 19.5, 20], coletar: 8, isca: 130, // o do tiro está em `armas`
            guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 }, // para ela, o mesmo em qualquer postura
   // Metros entre um pé e o outro, no som e no balanço da câmera: correndo são 3 passos por segundo, andando 2.
   passadaM: { agachado: 1.05, pe: 1.6, correndo: 1.8 },
@@ -51,11 +51,19 @@ export const CONFIG = {
              viagemDeDentroSeg: 22, raioDaCabine: 1.4 },
   nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
-  arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
+  arma: { alcance: 40, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
           // Guardada, anda e corre mais rápido; ainda abaixo da velocidade da máquina caçando.
           guardadaMult: 1.15, sacarSeg: 0.5,
-          // Sem mirar, cada tiro foge até isto do olhar; mirando, vai reto, mas a pessoa anda devagar.
-          dispersao: 0.035, mirandoMult: 0.5 },
+          mirandoMult: 0.5 }, // da velocidade de quem anda
+  // A escolha de cada um na base. dano: em acertos de `maquina.vida` e de `sifao.vida`. dispersao: rad que o tiro
+  // pode fugir do olhar, da cintura e mirando. municao: a do coldre no nível 0; carga: tiros por ponto do
+  // coldre ou por extra comprado. coice: rad que cada tiro levanta o olhar.
+  armas: {
+    lancadora: { nome: 'Lançadora', municao: 8, carga: 1, rajada: 1, intervaloSeg: 0, cadenciaSeg: 0.6, ruido: 240,
+                 dano: { maquina: 1, sifao: 1 }, dispersao: { cintura: 0.035, mirando: 0 }, coice: 0 },
+    matraca:   { nome: 'Matraca', municao: 50, carga: 5, rajada: 5, intervaloSeg: 0.1, cadenciaSeg: 0.75, ruido: 300,
+                 dano: { maquina: 0.2, sifao: 0.4 }, dispersao: { cintura: 0.06, mirando: 0.012 }, coice: 0.011 },
+  },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   maquina: {
@@ -87,7 +95,7 @@ export const CONFIG = {
   puxada: { comeca: 5 / 6, velocidade: 0.6 },
 
   perfil: {
-    mochila: 6, municao: 8, iscas: 2, compraExtra: 3, extraMax: 5,
+    mochila: 6, iscas: 2, compraExtra: 3, extraMax: 5,
     custoMelhoria: [10, 25, 50],
     tanquePorNivel: 0.1, mochilaPorNivel: 2, coldrePorNivel: 2,
   },

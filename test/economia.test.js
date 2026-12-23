@@ -63,7 +63,7 @@ test('extras são pagos ao começar, perdidos na derrota e devolvidos na extraç
   const { perfil, equipamento } = congelar(iniciarExpedicao(comPontos(10), extras));
   assert.equal(perfil.pontos, 1);
   assert.deepEqual(perfil.emExpedicao, { custo: 9 });
-  assert.deepEqual(equipamento, { niveis: perfil.niveis, extras });
+  assert.deepEqual(equipamento, { niveis: perfil.niveis, extras, arma: 'lancadora' });
 
   const perdeu = aplicarResultado(perfil, resultado('p1', 0, 0), 'eu');
   assert.equal(perdeu.pontos, 1);
@@ -102,9 +102,12 @@ test('equipamento é limitado a níveis 0–3 e extras 0–5', () => {
     validarEquipamento({
       niveis: { tanque: 99, mochila: -1, coldre: 1.9, intruso: 1 }, extras: { municao: 'x', iscas: 50 },
     }),
-    { niveis: { tanque: 3, mochila: 0, coldre: 1 }, extras: { municao: 0, iscas: 5 } },
+    { niveis: { tanque: 3, mochila: 0, coldre: 1 }, extras: { municao: 0, iscas: 5 }, arma: 'lancadora' },
   );
-  const zerado = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } };
+  for (const [mandada, vale] of [['matraca', 'matraca'], ['bazuca', 'lancadora'], ['constructor', 'lancadora'], [{}, 'lancadora']]) {
+    assert.equal(validarEquipamento({ arma: mandada }).arma, vale);
+  }
+  const zerado = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 }, arma: 'lancadora' };
   for (const ruim of [undefined, null, 7, 'x', {}, { niveis: null }]) {
     assert.deepEqual(validarEquipamento(ruim), zerado);
   }

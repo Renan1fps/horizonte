@@ -360,7 +360,7 @@ test('do começo da partida, um tiro na Crista já é ouvido', () => {
   for (let semente = 1; semente <= 40; semente++) {
     const t = montar({ semente, em: null, planetaMin: 1, jogadores: [pessoa('a', { x: 0, z: nave.z + 30 })] });
     t.passar(DT);
-    t.som(t.jogadores[0], CONFIG.ruido.tiro, 'tiro');
+    t.som(t.jogadores[0], CONFIG.armas.lancadora.ruido, 'tiro');
     t.passar(DT);
     assert.equal(t.estado(), 'investigar', `semente ${semente}, máquina em z ${t.m.estado().z}`);
   }

@@ -41,28 +41,29 @@ export function criarEntidades({ scene }) {
   let relogio = 0;
 
   const noChao = (e, acima) => ({ x: e.x, y: altura(e.z) + acima, z: e.z });
+  const leve = (e) => (CONFIG.armas[e.dados?.arma]?.rajada ?? 1) > 1; // uma de várias balas
   const reagir = {
     tiro(e, { meuId, camera }) {
       if (e.autor !== meuId) {
         amigos.atirar(e.autor);
-        efeitos.tiro({ ...noChao(e, ALTURA_DO_TIRO), ...e.dados }, CONFIG.arma.alcance);
+        efeitos.tiro({ ...noChao(e, ALTURA_DO_TIRO), ...e.dados, leve: leve(e) }, CONFIG.arma.alcance);
         return;
       }
       // O meu sai do cano que estou vendo e vai até onde o olhar aponta.
-      arma.atirar();
+      arma.atirar(leve(e));
       const boca = arma.boca();
       const { rotY, rotX } = e.dados;
       const longe = CONFIG.arma.alcance;
       const dx = camera.x - Math.sin(rotY) * Math.cos(rotX) * longe - boca.x;
       const dy = camera.y + Math.sin(rotX) * longe - boca.y;
       const dz = camera.z - Math.cos(rotY) * Math.cos(rotX) * longe - boca.z;
-      efeitos.tiro({ x: boca.x, y: boca.y, z: boca.z, rotY: Math.atan2(-dx, -dz), rotX: Math.atan2(dy, Math.hypot(dx, dz)), meu: true }, longe);
+      efeitos.tiro({ x: boca.x, y: boca.y, z: boca.z, rotY: Math.atan2(-dx, -dz), rotX: Math.atan2(dy, Math.hypot(dx, dz)), meu: true, leve: leve(e) }, longe);
     },
     acerto(e) {
       const sifao = e.dados?.tipo === 'sifao';
       if (sifao) sifoes.get(e.dados.id)?.acertar();
       else maquina.acertar();
-      efeitos.acerto(noChao(e, sifao ? CONFIG.sifao.centro : MEIO_DA_MAQUINA));
+      efeitos.acerto({ ...noChao(e, sifao ? CONFIG.sifao.centro : MEIO_DA_MAQUINA), leve: leve(e) });
     },
     caiu(e) {
       if (e.dados?.motivo === 'maquina') maquina.atacar(e);
