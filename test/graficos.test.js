@@ -34,7 +34,7 @@ test('a escolha guardada vale mais que a placa, e lixo guardado não quebra', ()
 
 test('cada nível pesa menos que o seguinte', () => {
   const { baixa, media, alta } = NIVEIS;
-  for (const chave of ['escala', 'sombra', 'capim', 'particulas']) {
+  for (const chave of ['escala', 'sombra', 'capim', 'particulas', 'simples', 'bichoLeve']) {
     assert.ok(baixa[chave] <= media[chave] && media[chave] <= alta[chave], chave);
   }
 });

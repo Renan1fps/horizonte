@@ -2,22 +2,23 @@
 
 /**
  * O que cada nível liga. `escala` é a resolução; `capim`, a parte dele que é desenhada.
+ * `simples` e `bichoLeve` são as distâncias, em metros, em que a mata e os bichos passam a ter menos lados.
  * @typedef {{escala:number, sombra:number, oclusao:boolean, contato:boolean, volume:boolean, reflexos:boolean,
- *   bloom:boolean, serrilhado:boolean, capim:number, particulas:number}} Tecnicas
+ *   bloom:boolean, serrilhado:boolean, capim:number, particulas:number, simples:number, bichoLeve:number}} Tecnicas
  * @type {Record<'baixa'|'media'|'alta', Tecnicas>}
  */
 export const NIVEIS = {
   baixa: {
     escala: 0.7, sombra: 0, oclusao: false, contato: false, volume: false, reflexos: false, bloom: true,
-    serrilhado: true, capim: 0.45, particulas: 0.5,
+    serrilhado: true, capim: 0.45, particulas: 0.5, simples: 8, bichoLeve: 2,
   },
   media: {
     escala: 0.85, sombra: 1024, oclusao: true, contato: false, volume: false, reflexos: false, bloom: true,
-    serrilhado: true, capim: 0.75, particulas: 1,
+    serrilhado: true, capim: 0.75, particulas: 1, simples: 25, bichoLeve: 8,
   },
   alta: {
     escala: 1, sombra: 2048, oclusao: true, contato: true, volume: true, reflexos: true, bloom: true,
-    serrilhado: true, capim: 1, particulas: 1,
+    serrilhado: true, capim: 1, particulas: 1, simples: Infinity, bichoLeve: 26,
   },
 };
 

@@ -29,13 +29,13 @@ export function formas(parte) {
   };
 }
 
-/** De perto, o modelo inteiro; a mais de LONGE metros, o leve. */
-const LONGE = 26;
+/** De perto, o modelo inteiro; a mais de `metros`, o leve. O nível dos gráficos escolhe (graficos.js). */
+export const LEVE_A = { metros: 26 };
 export function trocarPorDistancia(malha, { perto, longe }, lugar, camera) {
   if (!camera || !longe) return;
   const d = Math.hypot(lugar.x - camera.x, lugar.z - camera.z);
   // Com folga, para não trocar a cada quadro em cima da linha.
-  if (malha.geometry === perto ? d > LONGE + 2 : d < LONGE - 2) malha.geometry = malha.geometry === perto ? longe : perto;
+  if (malha.geometry === perto ? d > LEVE_A.metros + 2 : d < LEVE_A.metros - 2) malha.geometry = malha.geometry === perto ? longe : perto;
 }
 
 /** Leva uma geometria em pé sobre a origem (+Y) para a reta que sai de `de` e vai a `para`. */
