@@ -82,6 +82,8 @@ const CENAS = {
   arma: { z: 220, rotX: 0.02, arma: true },
   guincho: { z: 282, x: 8.5, rotX: 0.02, olhar: { x: 12, z: 290 } },
   copas: { z: 226, rotX: 0.5 },
+  ceu: { z: 50, dx: 2, rotX: 0.24 },
+  'ceu-fundo': { z: 450, dx: -8, rotX: 0.32, olhar: nucleo },
   tronco: { z: 220, rotX: 0.05, olhar: { x: T(220) + 9, z: 224 } },
   cristal: { z: 450, dx: -8, rotX: -0.02, itens: [['cristal', 1.4, 0.3], ['cristal', 12, 3], ['cristal', 25, -5]], alvo: 0, hud: true },
   'cristal-perto': { z: 450, dx: -8, rotX: -0.5, itens: [['cristal', 2, 0.2]] },

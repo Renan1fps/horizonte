@@ -1,4 +1,5 @@
 // O som é o radar do jogo. Decide o que toca e quando; os timbres ficam em sintese/.
+import { forcaDaAtracao } from '../shared/atracao.js';
 import { CONFIG } from '../shared/config.js';
 import { altura } from '../shared/terreno.js';
 import * as timbres from './sintese/timbres.js';
@@ -12,16 +13,16 @@ const VOLUME_PADRAO = 0.8;
 const INSETOS_SOMEM_SEG = 1.5;
 const INSETOS_VOLTAM_SEG = 4;
 const AR_BAIXO = 20;
-const MARE_RONCA_MIN = 10; // últimos minutos do planeta
+const RONCO_COMECA = 0.05; // de atração: perto dos 28 minutos do planeta
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const alcanceDoPasso = (postura, quantos) =>
   ({ agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo })[postura];
 
 const AMBIENTE = {
-  Crista: { hz: 620, agudo: 0.16, grave: 0.1, insetos: 0.02, tom: 1 },
-  Mata: { hz: 330, agudo: 0.1, grave: 0.14, insetos: 0.032, tom: 0.94 },
-  Fundo: { hz: 170, agudo: 0.12, grave: 0.34, insetos: 0.014, tom: 0.62 },
+  Crista: { hz: 420, agudo: 0.11, grave: 0.05, insetos: 0.011, tom: 1 },
+  Mata: { hz: 270, agudo: 0.08, grave: 0.06, insetos: 0.017, tom: 0.94 },
+  Fundo: { hz: 160, agudo: 0.08, grave: 0.14, insetos: 0.009, tom: 0.7 },
 };
 
 /**
@@ -35,8 +36,14 @@ export function nivelDosInsetos(nivel, distMaquina, dt) {
 }
 
 export const forcaDoMotor = (restaSeg) => Math.min(1, Math.max(0, 1 - restaSeg / NAVE.motorSeg));
-export const forcaDaMare = (planetaMin) =>
-  Math.min(1, Math.max(0, (planetaMin - (CONFIG.mareMin - MARE_RONCA_MIN)) / MARE_RONCA_MIN));
+
+/** Quanto se ouve do planeta sendo puxado, de 0 a 1. Com a máquina perto ele recua, para ela ser ouvida. */
+export function nivelDoRonco(planetaMin, distMaquina) {
+  const atracao = forcaDaAtracao(planetaMin);
+  if (atracao <= RONCO_COMECA) return 0;
+  const perto = Math.min(1, Math.max(0, 1 - distMaquina / MAQUINA.raioSilencio));
+  return ((atracao - RONCO_COMECA) / (1 - RONCO_COMECA)) * (1 - 0.6 * perto);
+}
 
 function lerVolume(memoria) {
   try {
@@ -122,9 +129,9 @@ export function criarSom({
   function tocarAmbiente(dt, { eu, distMaquina }) {
     const a = AMBIENTE[eu.camada];
     const vento = manter('vento', true, timbres.vento);
-    const rajada = 0.75 + 0.25 * Math.sin(ctx.currentTime * 0.37) * Math.sin(ctx.currentTime * 0.23 + 1);
-    levar(vento.partes.hz, a.hz * rajada, 0.8);
-    levar(vento.partes.agudo, a.agudo * rajada, 0.8);
+    const rajada = 0.75 + 0.25 * Math.sin(ctx.currentTime * 0.19) * Math.sin(ctx.currentTime * 0.11 + 1);
+    levar(vento.partes.hz, a.hz * rajada, 1.5);
+    levar(vento.partes.agudo, a.agudo * rajada, 1.5);
     levar(vento.partes.grave, a.grave, 0.8);
 
     insetos = nivelDosInsetos(insetos, distMaquina, dt);
@@ -134,7 +141,7 @@ export function criarSom({
     for (const [hz, tom] of canto.partes.hz) levar(hz, tom * a.tom, 0.5);
 
     if (camada !== null && camada !== eu.camada) {
-      tocarAqui(timbres.mudancaDeCamada(eu.camada), { volume: 0.8, prioridade: 5 });
+      tocarAqui(timbres.mudancaDeCamada(eu.camada), { volume: 0.5, prioridade: 5 });
     }
     camada = eu.camada;
   }
@@ -163,7 +170,7 @@ export function criarSom({
     }
   }
 
-  function tocarLugares({ estado, camera }) {
+  function tocarLugares({ estado, camera, distMaquina }) {
     const { pos } = estado.guincho;
     const cabine = { x: GUINCHO.x, z: GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * pos };
     manter('guincho', pos > 0 && pos < 1, timbres.guincho,
@@ -178,9 +185,13 @@ export function criarSom({
       for (const [hz, tom] of motor.partes.tons) levar(hz, tom * (1 + forca * 1.1));
     }
 
-    const mare = forcaDaMare(estado.planetaMin);
-    const ronco = manter('ronco', mare > 0, timbres.ronco);
-    if (ronco) levar(ronco.partes.nivel, mare * 0.8, 0.5);
+    const puxa = nivelDoRonco(estado.planetaMin, distMaquina);
+    const ronco = manter('ronco', puxa > 0, timbres.ronco);
+    if (ronco) {
+      levar(ronco.partes.nivel, puxa * 0.42, 0.8);
+      levar(ronco.partes.brilho, 55 + puxa * 75, 0.8);
+      for (const [hz, tom] of ronco.partes.tons) levar(hz, tom * (1 + puxa * 0.35), 0.8);
+    }
 
     const agora = new Map();
     for (const i of estado.iscas) {
@@ -207,7 +218,7 @@ export function criarSom({
     passo(e, { meuId, eu, estado, camera }) {
       const postura = e.dados?.postura ?? 'pe';
       if (e.autor === meuId) {
-        tocarAqui(timbres.passo(eu.camada, postura), { volume: 0.3, prioridade: 2 });
+        tocarAqui(timbres.passo(eu.camada, postura), { volume: 0.7, prioridade: 2 });
         return;
       }
       const quem = estado.jogadores.find(({ id }) => id === e.autor);

@@ -5,6 +5,7 @@ import { CONFIG } from '../../shared/config.js';
 /** Uniforms compartilhados. `ceu.js` cuida da luz e `cena.js`, da neblina e do vento. */
 export const AR = {
   uParaLuz: { value: new Vector3(0, 1, 0) },
+  uBuraco: { value: new Vector3(0, 0, 1) }, // o centro da sombra dele no céu
   uLuzCor: { value: new Color(1, 1, 1) },
   uNeblina: { value: new Color(0.5, 0.55, 0.6) },
   uEspalha: { value: new Color(1, 0.8, 0.5) },
@@ -14,6 +15,7 @@ export const AR = {
   uFrio: { value: new Color(0.1, 0.13, 0.19) }, // o ar longe do buraco negro, visto do mirante
   uMirante: { value: 0 }, // 1 no alto da Crista, 0 no resto do vale
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
+  uAtracao: { value: 0 }, // quanto o buraco negro puxa o planeta, de 0 a 1
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
@@ -100,6 +102,18 @@ const VENTO = (forca, altura) => /* glsl */ `
   }
 `;
 
+// O buraco negro puxa a peça para ele, no mundo: `forca` é quanto a ponta anda, em alturas da peça.
+const INCLINA = (forca, altura) => /* glsl */ `
+  #ifdef USE_INSTANCING
+  {
+    mat3 m = mat3(instanceMatrix);
+    float puxa = uAtracao * ${numero(forca)} * ${altura} * length(m[1]) * (1. + .1 * sin(uVento * 2.1 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3));
+    vec3 paraLa = vec3(normalize(uParaLuz.xz), -.25).xzy * puxa;
+    transformed += (paraLa * m) / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
+  }
+  #endif
+`;
+
 function trocar(codigo, de, para) {
   if (!codigo.includes(de)) throw new Error(`O shader do Three.js mudou: falta ${de}`);
   return codigo.replace(de, para);
@@ -108,7 +122,7 @@ function trocar(codigo, de, para) {
 /**
  * MeshLambertMaterial com o ar do vale.
  * @param {object} parametros  do MeshLambertMaterial
- * @param {{nome:string, vento?:{forca:number, altura:string}, folhagem?:number,
+ * @param {{nome:string, vento?:{forca:number, altura:string}, inclina?:{forca:number, altura:string}, folhagem?:number,
  *   cor?:string, normal?:string, brilho?:string, neblina?:string, funcoes?:string, atributos?:string, vertice?:string}} partes
  *   trechos GLSL: `cor` muda diffuseColor, `normal` muda normal, `brilho` soma em outgoingLight;
  *   `folhagem` deixa a luz atravessar
@@ -122,12 +136,14 @@ export function criarMaterial(parametros, partes) {
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
       varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
-      uniform float uVento;
+      uniform float uVento, uAtracao;
+      uniform vec3 uParaLuz;
       ${partes.atributos ?? ''}`);
     v = trocar(v, '#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position;
       ${partes.vertice ?? ''}
-      ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}`);
+      ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}
+      ${partes.inclina ? INCLINA(partes.inclina.forca, partes.inclina.altura) : ''}`);
     v = trocar(v, '#include <project_vertex>', `#include <project_vertex>
       {
         ${POSICAO}

@@ -43,7 +43,8 @@ export const POLEN = {
     attribute float sorte;
     varying float vLuz;
     ${GLSL_AR}
-    uniform float uAndou, uEscala;
+    uniform float uAndou, uEscala, uFolga;
+    uniform vec3 uBuraco;
     void main() {
       vec3 lado = vec3(26., 12., 26.);
       vec3 p = position * lado;
@@ -54,7 +55,7 @@ export const POLEN = {
       float d = length(p);
       float contra = max(dot(dir, uParaLuz), 0.);
       vLuz = (.06 + .8 * pow(contra, 4.)) * smoothstep(.6, 2., d) * (1. - smoothstep(8., 13., d));
-      vLuz *= 1. - smoothstep(.978, .99, contra); // nunca na frente do buraco negro
+      vLuz *= 1. - smoothstep(uFolga - .012, uFolga, dot(dir, uBuraco)); // nunca na frente do buraco negro
       vec4 v = viewMatrix * vec4(p + cameraPosition, 1.);
       gl_Position = projectionMatrix * v;
       gl_PointSize = clamp(uEscala * (.010 + .012 * sorte) / max(-v.z, .1), 1., 6.);
@@ -68,6 +69,46 @@ export const POLEN = {
       float a = (1. - smoothstep(.2, 1., r)) * vLuz;
       if (a < .004) discard;
       gl_FragColor = vec4(uLuzCor * .55, a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+};
+
+/** Folhas e, no Fundo, cinza: soltas do chão, voam na direção do buraco negro. */
+export const FOLHAS_AO_VENTO = {
+  vertexShader: /* glsl */ `
+    attribute vec4 lugar; // onde começa, de 0 a 1, e a sorte
+    varying vec2 vP; varying vec3 vMundo; varying float vSorte;
+    ${GLSL_AR}
+    uniform vec3 uDeriva;
+    uniform float uTempo, uAtracao;
+    void main() {
+      vec3 lado = vec3(34., 13., 34.);
+      vec3 p = lugar.xyz * lado + uDeriva * (.6 + .8 * lugar.w);
+      p += .5 * vec3(sin(uTempo * 1.3 + lugar.w * 60.), sin(uTempo * 1.1 + lugar.x * 40.), cos(uTempo * 1.5 + lugar.y * 50.));
+      p = mod(p - cameraPosition + lado * .5, lado) - lado * .5; // a caixa anda com a câmera
+      float d = length(p);
+      vec3 a = vec3(uTempo * (1.5 + 3. * lugar.w) + lugar.x * 6.3, uTempo * (1. + 2. * lugar.y) + lugar.z * 6.3, 0.);
+      vec3 u = vec3(cos(a.x), sin(a.x) * .6, sin(a.x) * .8), v = normalize(cross(u, vec3(sin(a.y), cos(a.y), .3)));
+      float tamanho = mix(.03, .075, lugar.y) * (1. - .55 * noFundo(p.z + cameraPosition.z));
+      tamanho *= smoothstep(lugar.w * .75, lugar.w * .75 + .2, uAtracao) * smoothstep(1., 2.6, d) * (1. - smoothstep(13., 17., d));
+      vec3 pos = p + cameraPosition + (normalize(u) * position.x * .55 + v * position.y) * tamanho;
+      vP = position.xy; vMundo = pos; vSorte = lugar.w;
+      gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    varying vec2 vP; varying vec3 vMundo; varying float vSorte;
+    ${GLSL_AR}
+    void main() {
+      if (abs(vP.x) > 1. - vP.y * vP.y) discard; // folha: duas pontas e a barriga no meio
+      vec3 dir = normalize(vMundo - cameraPosition);
+      float contra = max(dot(dir, uParaLuz), 0.);
+      vec3 cor = mix(vec3(.16, .085, .03), vec3(.3, .17, .05), vSorte);
+      cor = mix(cor, vec3(.035, .03, .03), noFundo(vMundo.z));
+      cor *= uNeblina * 1.2 + uLuzCor * (.07 + .3 * contra * contra * contra);
+      gl_FragColor = vec4(comNeblina(cor, vMundo), 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }

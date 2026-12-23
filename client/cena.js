@@ -8,7 +8,8 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
 import { TRONCOS, altura, centroDaTrilha, gerador } from '../shared/terreno.js';
-import { criarCeu } from './ceu.js';
+import { criarCeu, raioDoBuraco } from './ceu.js';
+import { criarPuxao, tremor } from './puxao.js';
 import { AR, GLSL_RECORTE, criarMaterial, criarSombraComVento } from './shaders/atmosfera.js';
 import { CASCA, CASCA_DO_GALHO, CHAO } from './shaders/chao.js';
 import { POLEN, RAIOS } from './shaders/luzes.js';
@@ -59,7 +60,7 @@ function alturaVisual(x, z) {
   const fim = Math.max(0, z - vale.zMax - 3);
   const atras = Math.max(0, -z - 3);
   // No fim do vale a parede é baixa no meio, para o buraco negro aparecer.
-  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) + atras ** 1.15 * 0.3;
+  sobe += fim ** 1.1 * (0.05 + 0.2 * suave(8, 60, Math.abs(x))) * (1 + 0.4 * ondula(x * 1.1 + 9, z * 0.4)) + atras ** 1.15 * 0.3;
   return base + Math.max(0, sobe) - (lado > 0 ? 0 : 0.02);
 }
 
@@ -422,10 +423,10 @@ function espalharPecas(scene, pecas, geometria, material, { sombra = null, proje
   return malhas;
 }
 
-function folhagem(nome, map, { alphaTest, vento, atravessa, lado, volume, soNaBorda }) {
+function folhagem(nome, map, { alphaTest, vento, inclina, atravessa, lado, volume, soNaBorda }) {
   return criarMaterial(
     { map, alphaTest, side: DoubleSide, alphaToCoverage: true },
-    { nome, vento, folhagem: atravessa, soNaBorda, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
+    { nome, vento, inclina, folhagem: atravessa, soNaBorda, cor: GLSL_RECORTE.replace('RECORTE_LADO', lado.toFixed(1)).replace('RECORTE_VOLUME', volume.toFixed(2)) },
   );
 }
 
@@ -435,8 +436,11 @@ function montarFloresta(scene) {
   const malhas = [];
   const por = (...dados) => malhas.push(...espalharPecas(scene, ...dados));
   const uCasca = { value: texturaDeCasca() };
-  const casca = criarMaterial({}, { ...CASCA, uniforms: { uCasca } });
-  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, uniforms: { uCasca } });
+  // Tronco, galhos e folhas têm a mesma altura e a mesma curva: entortam juntos.
+  const arvoreInclina = { forca: 0.11, altura: 'max(position.y, 0.) * max(position.y, 0.)' };
+  const baixoInclina = { forca: 0.75, altura: 'position.y * position.y' };
+  const casca = criarMaterial({}, { ...CASCA, inclina: arvoreInclina, uniforms: { uCasca } });
+  const cascaDoGalho = criarMaterial({}, { ...CASCA_DO_GALHO, inclina: arvoreInclina, uniforms: { uCasca } });
   const pedra = criarMaterial({}, {
     ...CHAO, nome: 'pedra', uniforms: { uFolhas: { value: AR.uRuido.value } },
     // A pedra usa a rocha das paredes, com musgo por cima.
@@ -454,7 +458,7 @@ function montarFloresta(scene) {
   const samambaia = texturaDeSamambaia();
 
   por(lista.troncos, geometriaDoTronco(), casca);
-  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, atravessa: 1.5, lado: 512, volume: 0.28, soNaBorda: true });
+  const verdes = folhagem('copa', ramo, { alphaTest: 0.4, vento: ventoDaCopa, inclina: arvoreInclina, atravessa: 1.5, lado: 512, volume: 0.28, soNaBorda: true });
   const sombraDaCopa = criarSombraComVento(ramo, ventoDaCopa, 0.4);
   lista.copas.forEach((pecas, i) => {
     const { galhos, folhas } = geometriasDaCopa(100 + i);
@@ -464,12 +468,12 @@ function montarFloresta(scene) {
   por(lista.mortas, geometriasDaCopa(200, true).galhos, cascaDoGalho);
   por(
     lista.samambaias, geometriaDaSamambaia(),
-    folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, atravessa: 1.3, lado: 256, volume: 0.12 }),
+    folhagem('samambaia', samambaia, { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.3, lado: 256, volume: 0.12 }),
     { sombra: criarSombraComVento(samambaia, ventoBaixo, 0.35), alcance: 0.8 },
   );
   por(
     lista.capim, geometriaDoTufo(),
-    folhagem('capim', texturaDeCapim(), { alphaTest: 0.35, vento: ventoBaixo, atravessa: 1.1, lado: 256, volume: 0.2 }),
+    folhagem('capim', texturaDeCapim(), { alphaTest: 0.35, vento: ventoBaixo, inclina: baixoInclina, atravessa: 1.1, lado: 256, volume: 0.2 }),
     { projeta: false, alcance: 0.55 },
   );
   por(lista.pedras, geometriaDaPedra(), pedra);
@@ -503,7 +507,7 @@ function montarPolen(scene) {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(Float32Array.from({ length: POLENS * 3 }, sorteio), 3));
   g.setAttribute('sorte', new BufferAttribute(Float32Array.from({ length: POLENS }, sorteio), 1));
-  const uniforms = { ...AR, uAndou: { value: 0 }, uEscala: { value: 1000 } };
+  const uniforms = { ...AR, uAndou: { value: 0 }, uEscala: { value: 1000 }, uFolga: { value: 1 } };
   const pontos = new Points(g, new ShaderMaterial({ ...POLEN, uniforms, transparent: true, depthWrite: false }));
   pontos.frustumCulled = false;
   pontos.renderOrder = 21;
@@ -518,6 +522,14 @@ function corNaTela(cor, exposicao, saida) {
     return limitar((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081), 0, 1);
   };
   return saida.setRGB(curva(cor.r), curva(cor.g), curva(cor.b));
+}
+
+function balancoLigado() {
+  try {
+    return localStorage.getItem('horizonte.balanco') !== '0';
+  } catch {
+    return true;
+  }
 }
 
 /** @param {{renderer: import('three').WebGLRenderer}} opcoes */
@@ -545,6 +557,28 @@ export function criarCena({ renderer }) {
   const malhas = montarFloresta(scene);
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
+  const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(), alturaEm: alturaVisual });
+
+  // O tremor obedece à tecla B, a mesma do balanço da câmera, guardada por jogador.js.
+  const menosMovimento = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const tremeu = { x: 0, z: 0, ficouX: NaN, ficouZ: NaN, tempo: 0, conferirEm: 0, ligado: true };
+  function tremer(dt) {
+    tremeu.tempo += dt;
+    if (tremeu.tempo >= tremeu.conferirEm) {
+      tremeu.conferirEm = tremeu.tempo + 0.5;
+      tremeu.ligado = !menosMovimento?.matches && balancoLigado();
+    }
+    const { rotation } = camera;
+    // Se ninguém girou a câmera desde o último quadro, tira o tremor antigo antes de pôr o novo.
+    if (rotation.x === tremeu.ficouX && rotation.z === tremeu.ficouZ) {
+      rotation.x -= tremeu.x;
+      rotation.z -= tremeu.z;
+    }
+    const { x, z } = tremeu.ligado ? tremor(tremeu.tempo, AR.uAtracao.value) : { x: 0, z: 0 };
+    rotation.x += x;
+    rotation.z += z;
+    Object.assign(tremeu, { x, z, ficouX: rotation.x, ficouZ: rotation.z });
+  }
 
   const agora = { ...AMBIENTES.Crista, densidade: densidadePara(AMBIENTES.Crista.vista) };
   /** O que a neblina já cobriu não é desenhado. */
@@ -594,6 +628,9 @@ export function criarCena({ renderer }) {
     /** @param {number} dt @param {Visao} visao  chame depois de mover a câmera */
     atualizar(dt, visao) {
       ceu.atualizar(dt, visao);
+      tremer(dt);
+      puxao.atualizar(dt, camera, AR.uAtracao.value);
+      polen.uniforms.uFolga.value = Math.cos(raioDoBuraco(visao.estado.planetaMin) * 1.3);
       respirar(dt, visao.eu.fator);
       ceu.seguir(camera);
     },
@@ -601,6 +638,7 @@ export function criarCena({ renderer }) {
     qualidade(nivel) {
       const alta = nivel !== 'baixa';
       ceu.sombra(alta);
+      puxao.qualidade(alta);
       polen.pontos.geometry.setDrawRange(0, alta ? POLENS : POLENS / 2);
       renderer.setPixelRatio(devicePixelRatio * (alta ? 1 : 0.75));
     },

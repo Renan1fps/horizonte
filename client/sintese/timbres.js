@@ -26,22 +26,63 @@ function batida(voz, t, { de, para, pico, queda, tipo = 'sine' }) {
   voz.ligar(o, g);
 }
 
-const CHAO = {
-  Crista: { hz: 2600, corpo: 95 }, // capim seco
-  Mata: { hz: 1300, corpo: 78 }, // folhas sobre terra
-  Fundo: { hz: 620, corpo: 60 }, // chão molhado
+/** Uma sequência de estalidos curtos e desiguais: capim que quebra, folha que amassa, água que pinga. */
+function graos(voz, t, { hz, q = 1, quantos, dura, pico, cada = 0.012, tipo = 'bandpass' }) {
+  const g = voz.ganho(0);
+  const passo = dura / quantos;
+  for (let i = 0; i < quantos; i++) {
+    const em = t + (i + Math.random() * 0.6) * passo;
+    g.gain.setValueAtTime(0.0001, em);
+    g.gain.linearRampToValueAtTime(pico * (0.25 + Math.random() * 0.75), em + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, em + 0.002 + Math.min(cada, passo * 0.4));
+  }
+  voz.ligar(voz.ruido(0.8 + Math.random() * 0.4), voz.filtro(tipo, hz, q), g);
+}
+
+/** Um sopro que cresce e some devagar, com o filtro andando: a sola que arrasta ou afunda. */
+function arrasto(voz, t, { de, para, q = 0.6, pico, ataque, queda, tipo = 'bandpass' }) {
+  const g = voz.ganho(0);
+  golpe(g.gain, t, pico, ataque, queda);
+  const f = voz.filtro(tipo, de, q);
+  descer(f.frequency, t, de, para, ataque + queda);
+  voz.ligar(voz.ruido(), f, g);
+}
+
+const PESO = { agachado: 0.3, pe: 0.65, correndo: 1.1 };
+let pe = 1; // esquerdo e direito não soam iguais
+
+// Nenhum passo tem nota: só o peso abafado do calcanhar, a ponta do pé logo depois e o que há no chão.
+const PISAR = {
+  // Terra seca com capim: abafado, com um roçar fino por cima.
+  Crista(voz, t, peso, tom, rola) {
+    estalo(voz, t, { hz: 190 * tom, q: 0.5, pico: 1.5 * peso, ataque: 0.007, queda: 0.075, tipo: 'lowpass' });
+    estalo(voz, t + rola, { hz: 260 * tom, q: 0.5, pico: 0.6 * peso, ataque: 0.012, queda: 0.07, tipo: 'lowpass' });
+    arrasto(voz, t + 0.01, { de: 2600 * tom, para: 1700, pico: 0.14 * peso, ataque: 0.03, queda: 0.13 });
+    graos(voz, t + 0.015, { hz: 3600 * tom, q: 0.8, quantos: 6, dura: 0.15, pico: 0.2 * peso, cada: 0.009 });
+  },
+  // Folhas sobre terra fofa: o peso quase some, e as folhas estalam enquanto o pé rola.
+  Mata(voz, t, peso, tom, rola) {
+    estalo(voz, t, { hz: 140 * tom, q: 0.5, pico: 1.5 * peso, ataque: 0.01, queda: 0.09, tipo: 'lowpass' });
+    arrasto(voz, t, { de: 1500 * tom, para: 800, pico: 0.2 * peso, ataque: 0.025, queda: 0.14 });
+    graos(voz, t + 0.005, { hz: 2300 * tom, q: 0.7, quantos: 8, dura: 0.12, pico: 0.42 * peso, cada: 0.014 });
+    graos(voz, t + rola, { hz: 1500 * tom, q: 0.7, quantos: 6, dura: 0.11, pico: 0.3 * peso, cada: 0.018 });
+  },
+  // Pedrisco molhado: a sola afunda, a água fecha em volta e a lama solta o pé.
+  Fundo(voz, t, peso, tom, rola) {
+    estalo(voz, t, { hz: 210 * tom, q: 0.6, pico: 1.3 * peso, ataque: 0.006, queda: 0.08, tipo: 'lowpass' });
+    arrasto(voz, t + 0.008, { de: 1100 * tom, para: 380, q: 1.1, pico: 0.42 * peso, ataque: 0.018, queda: 0.12 });
+    arrasto(voz, t + rola + 0.03, { de: 420 * tom, para: 1250, q: 1.8, pico: 0.26 * peso, ataque: 0.04, queda: 0.07 });
+    graos(voz, t + 0.03, { hz: 2900 * tom, q: 2.2, quantos: 5, dura: 0.2, pico: 0.16 * peso, cada: 0.02 });
+  },
 };
-const PESO = { agachado: 0.35, pe: 0.7, correndo: 1.15 };
 
 export const passo = (camada, postura) => ({
-  dura: 0.3,
+  dura: 0.42,
   montar(voz, t) {
-    const { hz, corpo } = CHAO[camada];
-    const peso = PESO[postura] ?? PESO.pe;
-    const varia = 0.88 + Math.random() * 0.24;
-    estalo(voz, t, { hz: hz * varia, q: 0.8, pico: 0.55 * peso, queda: 0.09 });
-    estalo(voz, t + 0.05, { hz: hz * 1.6 * varia, q: 1.2, pico: 0.22 * peso, queda: 0.12 });
-    batida(voz, t, { de: corpo * 1.4 * varia, para: corpo * 0.7, pico: 0.6 * peso, queda: 0.1 });
+    pe = -pe;
+    const tom = 1 + pe * 0.04 + (Math.random() - 0.5) * 0.16;
+    const peso = (PESO[postura] ?? PESO.pe) * (0.85 + Math.random() * 0.3);
+    PISAR[camada](voz, t, peso, tom, { agachado: 0.12, correndo: 0.055 }[postura] ?? 0.085);
   },
 });
 
@@ -215,24 +256,27 @@ export const decolagem = () => ({
 // Sons que duram enquanto a situação dura. Cada um devolve em `voz.mudar` o que pode variar.
 
 export function vento(voz) {
-  const f = voz.filtro('bandpass', 400, 0.6);
+  // Dois filtros em fila tiram o chiado: sobra o ar passando, sem a areia do ruído puro.
+  const f = voz.filtro('bandpass', 400, 0.5);
   const g = voz.ganho(0);
   const grave = voz.ganho(0);
-  voz.ligar(voz.ruido(), f, g);
-  voz.ligar(voz.ruido(0.31), voz.filtro('lowpass', 130), grave);
+  voz.ligar(voz.ruido(0.7), voz.filtro('lowpass', 700, 0.5), f, g);
+  voz.ligar(voz.ruido(0.31), voz.filtro('lowpass', 110, 0.5), grave);
   voz.partes = { hz: f.frequency, agudo: g.gain, grave: grave.gain };
 }
 
-/** Dois cantos com ritmos diferentes, para nunca soarem como um só. */
+/** Três grilos distantes. Cada um canta em frases que crescem e somem, em tempos que não se repetem juntos. */
 export function insetos(voz) {
   const nivel = voz.ganho(0);
   const hz = [];
-  for (const [tom, treme, quanto] of [[4150, 23, 0.5], [5230, 31, 0.32], [3380, 7.3, 0.28]]) {
-    const g = voz.ganho(0.5);
-    voz.osc('square', treme).connect(voz.ganho(0.5)).connect(g.gain);
-    const o = voz.osc('triangle', tom);
+  for (const [tom, treme, frase, quanto] of [[3150, 11, 0.13, 0.5], [3720, 14.5, 0.083, 0.36], [2680, 5.2, 0.057, 0.3]]) {
+    const canto = voz.ganho(0.5);
+    voz.osc('sine', treme).connect(voz.ganho(0.5)).connect(canto.gain);
+    const respira = voz.ganho(0.62);
+    voz.osc('sine', frase).connect(voz.ganho(0.38)).connect(respira.gain);
+    const o = voz.osc('sine', tom);
     hz.push([o.frequency, tom]);
-    o.connect(g).connect(voz.ganho(quanto)).connect(nivel);
+    o.connect(canto).connect(respira).connect(voz.ganho(quanto)).connect(nivel);
   }
   voz.ligar(nivel);
   voz.partes = { nivel: nivel.gain, hz };
@@ -278,11 +322,19 @@ export function motor(voz) {
   voz.partes = { nivel: nivel.gain, brilho: f.frequency, tons: [[o.frequency, 28], [o2.frequency, 28.4]] };
 }
 
+/** O planeta cedendo: dois graves quase iguais que batem entre si, e o chão que range por baixo. */
 export function ronco(voz) {
   const nivel = voz.ganho(0);
-  const onda = voz.ganho(0.8);
+  const onda = voz.ganho(0.75);
   voz.osc('sine', 0.13).connect(voz.ganho(0.25)).connect(onda.gain);
-  voz.ligar(voz.ruido(0.22), voz.filtro('lowpass', 85, 1), onda, nivel);
-  voz.ligar(voz.osc('sine', 33), voz.ganho(0.5), nivel);
-  voz.partes = { nivel: nivel.gain };
+  const f = voz.filtro('lowpass', 60, 0.8);
+  voz.ligar(voz.ruido(0.22), f, onda, nivel);
+  // Os dois de cima são para caixinhas e fones que não tocam os graves.
+  const tons = [[33, 0.4], [33.7, 0.32], [49.6, 0.14], [66.5, 0.16], [98.8, 0.07]].map(([hz, quanto]) => {
+    const o = voz.osc('sine', hz);
+    o.connect(voz.ganho(quanto)).connect(nivel);
+    return [o.frequency, hz];
+  });
+  voz.ligar(nivel);
+  voz.partes = { nivel: nivel.gain, brilho: f.frequency, tons };
 }
