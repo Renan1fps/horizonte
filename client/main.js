@@ -15,7 +15,7 @@ import { criarHud } from './hud.js';
 import { criarJogador } from './jogador.js';
 import { criarRede } from './rede.js';
 import { criarRitmo } from './ritmo.js';
-import { criarSom } from './som.js';
+import { criarSom, iniciarNoGesto } from './som.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
@@ -357,8 +357,7 @@ function jogar() {
     if (expedicao) andar(dt, agora); // fora dela, as telas cobrem tudo
   });
 
-  // Depois de recarregar a página, só um clique libera o som.
-  elemento.addEventListener('pointerdown', () => som.iniciar());
+  iniciarNoGesto(globalThis, () => som.iniciar());
 
   if (DEPURAR) {
     const camada = (i) => () => ({ cmd: 'camada', arg: { id: meuId, camada: CONFIG.camadas[i].nome } });
