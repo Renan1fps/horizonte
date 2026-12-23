@@ -199,10 +199,10 @@ const LUZ_QUE_CHEGA = /* glsl */ `
     reflectedLight.indirectDiffuse *= computeMultiBounceOcclusion(ao, diffuseColor.rgb) * ceuAqui;
     reflectedLight.indirectSpecular *= gEspelho * computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ao, material.roughness);
     reflectedLight.directDiffuse *= tela.y;
-    reflectedLight.indirectDiffuse *= 1. + 1.8 * uAtracao; // no céu vermelho, o chão na sombra ainda mostra o caminho
+    reflectedLight.indirectDiffuse *= 1. + (1.8 + 4. * (1. - ceuAqui.r)) * uAtracao; // no céu vermelho, o chão na sombra ainda mostra o caminho
     reflectedLight.directSpecular *= tela.y * gEspelho;
     // O reflexo do buraco negro na lama molhada satura aos poucos, sem virar um recorte branco.
-    reflectedLight.directSpecular /= 1. + .2 * max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g);
+    reflectedLight.directSpecular /= 1. + .4 * max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g);
   }
 `;
 

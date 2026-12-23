@@ -113,3 +113,9 @@ Os do link público ficam no servidor de lá e somem a cada publicação.
 | Sem som | Clique na página uma vez: o navegador só libera o som depois de um clique ou tecla. |
 | Imagem lenta | Feche outras abas pesadas e veja se a aceleração de hardware do navegador está ligada. |
 | O mouse não gira a câmera | Clique na tela do jogo. Logo depois do `Esc`, o navegador pode levar um segundo para aceitar. |
+
+## Gráficos
+
+A tela de entrada e a base têm três níveis (Baixo, Médio e Alto) e a opção de desligar o desfoque de movimento. A escolha fica no navegador de cada um. Se o jogo engasgar, desça um nível.
+
+O caminho da imagem está em `client/pos.js`, a luz do céu em `client/ambiente.js` e os níveis em `client/graficos.js`. Para medir a placa: `node ferramentas/fotos.js <pasta> F3@5 --medir`, com `--baixa` ou `--media` para os outros níveis e `--tecnicas` para o custo de cada técnica.
