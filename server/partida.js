@@ -1,6 +1,77 @@
-// ESQUELETO: as regras da expedição são da T05. Aqui só o formato de retorno.
+// As regras da expedição, sem rede, sem relógio do sistema e sem sorteio fora da semente.
+//
+// Direção do olhar, igual à câmera do Three.js: com rotY 0 olha para -Z (a nave), e com rotY π
+// olha para +Z (o Fundo). rotX positivo olha para cima.
 import { CONFIG } from '../shared/config.js';
+import { calcularTempo, camadaEm, gastoDeAr, multiplicadorDaFome } from '../shared/tempo.js';
+import {
+  TRONCOS, altura, centroDaTrilha, espalhar, gerador, resolverColisao,
+} from '../shared/terreno.js';
 import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
+
+/** @typedef {import('../shared/contratos.js').Estado} Estado */
+/** @typedef {import('../shared/contratos.js').Resultado} Resultado */
+
+const {
+  ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, nave: NAVE,
+  nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, velocidade: VELOCIDADE,
+} = CONFIG;
+
+const RAIO_DO_JOGADOR = 0.4;
+const FOLGA_DA_POSICAO = 0.01; // diferença aceita entre a posição enviada e a colisão do servidor
+const SALDO_DE_MOVIMENTO_SEG = 1; // quanto movimento atrasado pode chegar de uma vez
+const FOLGA_DO_FOLEGO = 1.2;
+const FOLEGO_PARA_VOLTAR_A_CORRER_SEG = 1; // depois de esgotar
+const PULSO_SEG = 1; // guincho e motor
+const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
+const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
+const AVISOS_DA_MARE_MIN = [10, 3]; // minutos do planeta que faltam
+const CAPSULAS_POR_CAMADA = { Crista: 1, Fundo: 2 }; // o resto fica na Mata
+const RUIDO_DA_POSTURA = { agachado: RUIDO.agachado, pe: RUIDO.andando, correndo: RUIDO.correndo };
+
+const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const dentroDaNave = (p) => distancia(p, NAVE) <= NAVE.raio;
+const arredondar = (n) => Math.round(n * 1000) / 1000;
+const direcao = (rotY) => ({ x: -Math.sin(rotY), z: -Math.cos(rotY) });
+const estacao = (pos) => ({ x: GUINCHO.x, z: pos === 0 ? GUINCHO.zCima : GUINCHO.zBaixo });
+
+/** Quanto do segmento já passou quando ele entra no círculo, de 0 a 1, ou null se não entra. */
+function entradaNoCirculo(origem, passo, centro, raio) {
+  const ox = origem.x - centro.x;
+  const oz = origem.z - centro.z;
+  const a = passo.x ** 2 + passo.z ** 2;
+  const b = ox * passo.x + oz * passo.z;
+  const c = ox ** 2 + oz ** 2 - raio ** 2;
+  const delta = b * b - a * c;
+  if (a === 0 || delta < 0) return null;
+  const t = (-b - Math.sqrt(delta)) / a;
+  return t >= 0 && t <= 1 ? t : null;
+}
+
+function sortearMundo(semente) {
+  const sorteio = gerador(semente);
+  const novaSemente = () => Math.floor(sorteio() * 2 ** 32);
+  const [crista, mata, fundo] = CONFIG.camadas;
+
+  const itens = Object.entries(CONFIG.itens)
+    .filter(([, dados]) => typeof dados === 'object')
+    .flatMap(([tipo, { quantidade, zMin, zMax }]) =>
+      espalhar(novaSemente(), quantidade, zMin, zMax).map((p) => ({ tipo, ...p })));
+
+  const { Crista, Fundo } = CAPSULAS_POR_CAMADA;
+  const longeDaNave = NAVE.z + 5 * NAVE.raio;
+  const capsulas = [
+    [Crista, Math.max(crista.zMin, longeDaNave), mata.zMin],
+    [AR.quantasCapsulas - Crista - Fundo, mata.zMin, fundo.zMin],
+    [Fundo, fundo.zMin, ITENS.cristal.zMax],
+  ].flatMap(([quantas, zMin, zMax]) => espalhar(novaSemente(), quantas, zMin, zMax));
+
+  return {
+    itens: itens.map((item, i) => ({ id: `i${i}`, ...item })),
+    capsulas: capsulas.map((p, i) => ({ id: `c${i}`, ...p })),
+    aleatorioDaMaquina: gerador(novaSemente()),
+  };
+}
 
 /**
  * @param {{partidaId:string, semente:number,
@@ -8,78 +79,804 @@ import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
  * @param {{criarMaquina?: typeof criarMaquinaPadrao}} [trocas] só em teste
  */
 export function criarPartida(
-  { partidaId, semente, jogadores },
+  { partidaId, semente, jogadores: inscritos },
   { criarMaquina = criarMaquinaPadrao } = {},
 ) {
-  const maquina = criarMaquina({ aleatorio: () => 0 });
+  const sorteado = sortearMundo(semente);
+  let { itens, capsulas } = sorteado;
+  const maquina = criarMaquina({ aleatorio: sorteado.aleatorioDaMaquina });
+
+  let seq = 0;
+  let tSeg = 0;
+  let planetaMin = 0;
+  let ritmo = 1;
+  let versao = 1;
+  let recargasDaNave = AR.recargasDaNave;
+  let motorRestaSeg = null;
+  let pulsoDoMotor = 0;
+  let proximoId = 0;
+  let estadoDaMaquina = maquina.estado().estado;
+  let ultimoSom = null; // o último som que a máquina podia ouvir
+  /** @type {Resultado|null} */
+  let resultado = null;
+  let eventos = [];
+  let sons = [];
+  let iscas = [];
+
+  const nucleo = { x: NUCLEO.x, z: NUCLEO.z, ativo: false, portador: null, tiradoEm: null };
+  // ponta: a última em que parou. passageiros: só durante a viagem.
+  const guincho = { pos: 0, ponta: 0, operador: null, passageiros: [], andando: false, pulso: 0 };
+  const contagem = {
+    juntoSeg: 0, separadoSeg: 0, viagensDoGuincho: 0, guinchoSeg: 0,
+    recargas: 0, capsulas: 0, divisoes: 0, socorros: 0, quedasPorMaquina: 0, quedasPorAr: 0, mortes: 0,
+  };
+
+  const jogadores = inscritos.map(({ id, nome, cor, equipamento: { niveis, extras } }, i) => ({
+    id,
+    nome,
+    cor,
+    niveis,
+    extras,
+    x: NAVE.x + (i - (inscritos.length - 1) / 2) * 1.2,
+    z: NAVE.z + 2,
+    rotY: Math.PI,
+    rotX: 0,
+    postura: 'pe',
+    camada: 'Crista',
+    ritmo: 1,
+    fator: 1,
+    ar: 100,
+    estado: 'ativo',
+    restaSeg: 0,
+    antesDeSair: null, // { estado, restaSeg } de quem está ausente
+    mochila: [], // { tipo, coletadoSeg }
+    espacos: PERFIL.mochila + PERFIL.mochilaPorNivel * niveis.mochila,
+    municao: PERFIL.municao + PERFIL.coldrePorNivel * niveis.coldre + extras.municao,
+    iscas: PERFIL.iscas + extras.iscas,
+    noGuincho: false,
+    segurando: false,
+    alvo: null,
+    progresso: 0,
+    saldoSeg: SALDO_DE_MOVIMENTO_SEG,
+    folegoSeg: CONFIG.folegoSeg * FOLGA_DO_FOLEGO,
+    correuSeg: 0,
+    cansado: false,
+    passoSeg: 0,
+    atirouEm: -Infinity,
+    segPorCamada: { Crista: 0, Mata: 0, Fundo: 0 },
+    arGasto: 0,
+  }));
+  const porId = new Map(jogadores.map((j) => [j.id, j]));
+
+  const conta = (j) => j.estado === 'ativo' || j.estado === 'caido';
+  const leva = (j) => nucleo.portador === j.id;
+  const jogando = (id) => {
+    const j = porId.get(id);
+    return !resultado && j?.estado === 'ativo' ? j : null;
+  };
+
+  function avisar(nome, lugar, autor, dados) {
+    const evento = { nome };
+    if (lugar) Object.assign(evento, { x: arredondar(lugar.x), z: arredondar(lugar.z) });
+    if (autor) evento.autor = autor;
+    if (dados) evento.dados = dados;
+    eventos.push(evento);
+  }
+
+  function fazerSom(tipo, { x, z }, alcance, autor = null) {
+    sons.push({ x, z, alcance, tipo, autor });
+  }
+
+  // Movimento
+
+  function posturaEfetiva(j, postura) {
+    const podeCorrer = j.ar > 0 && !leva(j) && !j.cansado;
+    return postura === 'correndo' && !podeCorrer ? 'pe' : postura;
+  }
+
+  function velocidadeDe(j) {
+    if (j.ar <= 0) return VELOCIDADE.semAr;
+    const daPostura = {
+      pe: VELOCIDADE.andar, correndo: VELOCIDADE.correr, agachado: VELOCIDADE.agachar,
+    }[j.postura];
+    return leva(j) ? Math.min(daPostura, VELOCIDADE.nucleo) : daPostura;
+  }
+
+  function seguirPortador(j) {
+    if (leva(j)) Object.assign(nucleo, { x: j.x, z: j.z });
+  }
+
+  function mover(id, { x, z, rotY, rotX, postura }) {
+    const j = porId.get(id);
+    if (resultado || !j || !conta(j)) return null;
+    if (![x, z, rotY, rotX].every(Number.isFinite)) return { x: j.x, z: j.z };
+    j.rotY = rotY;
+    j.rotX = rotX;
+    if (j.noGuincho) return null; // a cabine leva
+    const andou = Math.hypot(x - j.x, z - j.z);
+    if (j.estado === 'caido') return andou > FOLGA_DA_POSICAO ? { x: j.x, z: j.z } : null;
+
+    j.postura = posturaEfetiva(j, postura);
+    const velocidade = velocidadeDe(j);
+    const custoSeg = andou / (velocidade * CONFIG.toleranciaVelocidade);
+    if (custoSeg > j.saldoSeg) return { x: j.x, z: j.z };
+    const livre = resolverColisao(x, z, RAIO_DO_JOGADOR);
+
+    j.saldoSeg -= custoSeg;
+    // Medir pela distância não depende de quantas mensagens chegam em cada passo do servidor.
+    j.passoSeg += andou / velocidade;
+    if (j.postura === 'correndo') j.correuSeg += andou / velocidade;
+    j.x = livre.x;
+    j.z = livre.z;
+    seguirPortador(j);
+    return Math.hypot(x - livre.x, z - livre.z) > FOLGA_DA_POSICAO ? livre : null;
+  }
+
+  // Núcleo, queda e morte
+
+  function largarNucleo(j, lugar) {
+    Object.assign(nucleo, { x: lugar.x, z: lugar.z, portador: null });
+    avisar('nucleoLargado', nucleo, j.id);
+  }
+
+  function pararDeAgir(j) {
+    if (leva(j)) largarNucleo(j, j);
+    guincho.passageiros = guincho.passageiros.filter((id) => id !== j.id);
+    if (j.noGuincho) sairDaCabine(j);
+    Object.assign(j, { segurando: false, alvo: null, progresso: 0 });
+  }
+
+  function cair(j, motivo) {
+    pararDeAgir(j);
+    j.estado = 'caido';
+    j.restaSeg = CAIDO.limiteSeg;
+    if (motivo === 'maquina') contagem.quedasPorMaquina++;
+    else contagem.quedasPorAr++;
+    const dados = { motivo };
+    if (motivo === 'maquina' && ultimoSom) {
+      dados.som = ultimoSom.tipo;
+      dados.autorDoSom = ultimoSom.autor;
+    }
+    avisar('caiu', j, j.id, dados);
+  }
+
+  function morrer(j) {
+    j.estado = 'morto';
+    j.restaSeg = 0;
+    contagem.mortes++;
+    if (j.mochila.length > 0) {
+      j.mochila.forEach(({ tipo }, i) => {
+        const angulo = (i / j.mochila.length) * Math.PI * 2;
+        const lugar = resolverColisao(j.x + Math.cos(angulo), j.z + Math.sin(angulo), RAIO_DO_JOGADOR);
+        itens.push({ id: `s${proximoId++}`, tipo, ...lugar });
+      });
+      j.mochila = [];
+      versao++;
+    }
+    avisar('morreu', j, j.id);
+  }
+
+  // Interações. A ordem é a prioridade.
+
+  const ACOES = [
+    {
+      tipo: 'socorrer',
+      duracao: CAIDO.socorroSeg,
+      alvos: (j) => jogadores.filter((o) => o !== j && o.estado === 'caido'),
+      texto: (o) => `Socorrer ${o.nome}`,
+      concluir(j, o) {
+        o.estado = 'ativo';
+        o.restaSeg = 0;
+        o.ar = Math.max(o.ar, CAIDO.arMinimoAoLevantar);
+        o.saldoSeg = SALDO_DE_MOVIMENTO_SEG;
+        contagem.socorros++;
+        avisar('socorrido', o, j.id, { quem: o.id });
+      },
+    },
+    {
+      tipo: 'dividir',
+      duracao: AR.dividirSeg,
+      alvos: (j) => (j.ar > AR.dividirMinimoProprio
+        ? jogadores.filter((o) => o !== j && o.estado === 'ativo' && !o.noGuincho
+          && o.ar < AR.dividirAmigoAbaixoDe)
+        : []),
+      texto: (o) => `Dividir ar com ${o.nome}`,
+      concluir(j, o) {
+        j.ar -= AR.dividir;
+        o.ar = Math.min(100, o.ar + AR.dividir);
+        contagem.divisoes++;
+        avisar('arDividido', o, j.id, { quem: o.id });
+      },
+    },
+    {
+      tipo: 'tirarNucleo',
+      duracao: NUCLEO.retirarSeg,
+      alvos: () => (nucleo.ativo ? [] : [{ id: 'nucleo', x: nucleo.x, z: nucleo.z }]),
+      texto: () => 'Tirar o Núcleo',
+      concluir(j) {
+        nucleo.ativo = true;
+        nucleo.tiradoEm = tSeg;
+        nucleo.portador = j.id;
+        avisar('nucleoSolto', nucleo, j.id);
+        seguirPortador(j);
+      },
+    },
+    {
+      tipo: 'pegarNucleo',
+      duracao: 0,
+      alvos: () => (nucleo.ativo && nucleo.portador === null
+        ? [{ id: 'nucleo', x: nucleo.x, z: nucleo.z }] : []),
+      texto: () => 'Pegar o Núcleo',
+      concluir(j) {
+        nucleo.portador = j.id;
+        seguirPortador(j);
+      },
+    },
+    {
+      tipo: 'coletar',
+      duracao: ITENS.coletarSeg,
+      alvos: (j) => (j.mochila.length < j.espacos ? itens : []),
+      texto: (item) => `Coletar ${item.tipo}`,
+      concluir(j, item) {
+        itens = itens.filter((i) => i !== item);
+        versao++;
+        j.mochila.push({ tipo: item.tipo, coletadoSeg: arredondar(tSeg) });
+        fazerSom('coletar', item, RUIDO.coletar, j.id);
+        avisar('coleta', item, j.id, { tipo: item.tipo });
+      },
+    },
+    {
+      tipo: 'capsula',
+      duracao: 0,
+      alvos: (j) => (j.ar < 100 ? capsulas : []),
+      texto: () => 'Usar cápsula de ar',
+      concluir(j, capsula) {
+        capsulas = capsulas.filter((c) => c !== capsula);
+        versao++;
+        j.ar = Math.min(100, j.ar + AR.capsula);
+        contagem.capsulas++;
+        avisar('capsula', capsula, j.id);
+      },
+    },
+    {
+      tipo: 'guincho',
+      duracao: Infinity, // vale enquanto segurar; quem move a cabine é passoDoGuincho
+      alvos: (j) => (guincho.operador === null || guincho.operador === j.id
+        ? [{ id: 'guincho', ...estacao(0) }] : []),
+      texto: () => 'Operar o guincho',
+    },
+    {
+      tipo: 'recarregar',
+      duracao: AR.recargaSeg,
+      alvos: (j) => (recargasDaNave > 0 && j.ar < AR.recargaAbaixoDe
+        ? [{ id: 'nave', x: NAVE.x, z: NAVE.z }] : []),
+      texto: () => 'Recarregar o ar',
+      concluir(j) {
+        recargasDaNave--;
+        versao++;
+        j.ar = 100;
+        contagem.recargas++;
+        avisar('recarga', NAVE, j.id);
+      },
+    },
+    {
+      tipo: 'alavanca',
+      duracao: NAVE.alavancaSeg,
+      alvos: () => (motorRestaSeg === null ? [{ id: 'nave', x: NAVE.x, z: NAVE.z }] : []),
+      texto: () => 'Ligar o motor',
+      concluir: (j) => ligarMotor(j.id),
+    },
+  ];
+
+  function ligarMotor(autor) {
+    if (motorRestaSeg !== null) return;
+    motorRestaSeg = NAVE.motorSeg;
+    pulsoDoMotor = 0;
+    avisar('motorLigou', NAVE, autor);
+  }
+
+  function escolherAlvo(j) {
+    for (const acao of ACOES) {
+      let melhor = null;
+      let menor = CONFIG.alcanceInteracao;
+      for (const alvo of acao.alvos(j)) {
+        const d = distancia(j, alvo);
+        if (d > CONFIG.alcanceInteracao) continue;
+        // Quem já está no meio de uma ação não troca de alvo por alguns centímetros.
+        if (j.progresso > 0 && j.alvo?.tipo === acao.tipo && j.alvo.id === alvo.id) {
+          return { acao, alvo };
+        }
+        if (d <= menor) {
+          melhor = alvo;
+          menor = d;
+        }
+      }
+      if (melhor) return { acao, alvo: melhor };
+    }
+    return null;
+  }
+
+  function passoDasInteracoes(dt) {
+    guincho.operador = porId.get(guincho.operador)?.segurando ? guincho.operador : null;
+    let operador = null;
+    for (const j of jogadores) {
+      const escolha = j.estado === 'ativo' && !j.noGuincho ? escolherAlvo(j) : null;
+      if (!escolha) {
+        j.alvo = null;
+        j.progresso = 0;
+        continue;
+      }
+      const { acao, alvo } = escolha;
+      if (j.alvo?.tipo !== acao.tipo || j.alvo.id !== alvo.id) {
+        j.alvo = { tipo: acao.tipo, id: alvo.id, texto: acao.texto(alvo) };
+        j.progresso = 0;
+      }
+      if (!j.segurando) {
+        j.progresso = 0;
+      } else if (acao.tipo === 'guincho') {
+        operador = j.id;
+        guincho.operador = j.id;
+      } else {
+        j.progresso = acao.duracao === 0 ? 1 : j.progresso + dt / acao.duracao;
+        if (j.progresso >= 1 - 1e-9) {
+          acao.concluir(j, alvo);
+          // Precisa soltar e apertar de novo, para não emendar noutra ação sem querer.
+          Object.assign(j, { segurando: false, alvo: null, progresso: 0 });
+        }
+      }
+    }
+    guincho.operador = operador;
+  }
+
+  // Guincho
+
+  function sairDaCabine(j) {
+    j.noGuincho = false;
+    j.saldoSeg = SALDO_DE_MOVIMENTO_SEG;
+    Object.assign(j, resolverColisao(j.x, j.z, RAIO_DO_JOGADOR));
+    seguirPortador(j);
+  }
+
+  function esperandoEm(pos) {
+    return jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && j.id !== guincho.operador
+      && distancia(j, estacao(pos)) <= GUINCHO.raio);
+  }
+
+  function destinoDoGuincho() {
+    if (guincho.operador === null) return null;
+    const oposta = 1 - guincho.ponta;
+    if (guincho.passageiros.length > 0) return oposta;
+    const parada = guincho.pos === guincho.ponta;
+    if (parada) {
+      const embarcam = esperandoEm(guincho.ponta);
+      if (embarcam.length > 0) {
+        guincho.passageiros = embarcam.map((j) => j.id);
+        for (const j of embarcam) Object.assign(j, { noGuincho: true, alvo: null, progresso: 0, segurando: false });
+        return oposta;
+      }
+    }
+    if (esperandoEm(oposta).length > 0) return oposta;
+    if (!parada && esperandoEm(guincho.ponta).length > 0) return guincho.ponta;
+    return null;
+  }
+
+  function passoDoGuincho(dt) {
+    const destino = destinoDoGuincho();
+    if (destino === null) {
+      if (guincho.andando) {
+        guincho.andando = false;
+        avisar('guinchoParou', estacao(0));
+      }
+      return;
+    }
+    if (!guincho.andando) {
+      guincho.andando = true;
+      guincho.pulso = 0;
+      if (guincho.pos === guincho.ponta) contagem.viagensDoGuincho++;
+      avisar('guinchoAndou', estacao(0), guincho.operador);
+    }
+
+    contagem.guinchoSeg += dt;
+    const passo = dt / GUINCHO.viagemSeg;
+    const falta = destino - guincho.pos;
+    const chegou = Math.abs(falta) <= passo + 1e-9;
+    guincho.pos = chegou ? destino : guincho.pos + Math.sign(falta) * passo;
+    for (const id of guincho.passageiros) {
+      const j = porId.get(id);
+      j.x = GUINCHO.x;
+      j.z = GUINCHO.zCima + (GUINCHO.zBaixo - GUINCHO.zCima) * guincho.pos;
+      seguirPortador(j);
+    }
+
+    if (guincho.pulso <= 1e-9) {
+      guincho.pulso += PULSO_SEG;
+      fazerSom('guincho', estacao(0), RUIDO.guincho, guincho.operador);
+    }
+    guincho.pulso -= dt;
+    if (chegou) {
+      guincho.ponta = destino;
+      guincho.andando = false;
+      for (const id of guincho.passageiros) sairDaCabine(porId.get(id));
+      guincho.passageiros = [];
+      // Sem isto, a cabine levaria de volta quem acabou de chegar.
+      porId.get(guincho.operador).segurando = false;
+      avisar('guinchoParou', estacao(destino));
+    }
+  }
+
+  // Tempo, sons, máquina e fim
+
+  function recalcularTempo() {
+    const tempo = calcularTempo(jogadores, nucleo);
+    ritmo = tempo.ritmo;
+    for (const j of jogadores) Object.assign(j, tempo.porId[j.id]);
+  }
+
+  function passoDoTempo(dt) {
+    recalcularTempo();
+    const antes = planetaMin;
+    planetaMin += (ritmo * dt) / 60;
+    for (const faltam of AVISOS_DA_MARE_MIN) {
+      const limite = CONFIG.mareMin - faltam;
+      if (antes < limite && planetaMin >= limite) avisar('mareProxima', null, null, { faltamMin: faltam });
+    }
+
+    const presentes = jogadores.filter(conta);
+    for (const j of presentes) {
+      const camada = camadaEm(j.z);
+      if (camada !== j.camada) {
+        avisar('mudouCamada', j, j.id, { de: j.camada, para: camada });
+        j.camada = camada;
+      }
+      j.segPorCamada[camada] += dt;
+      if (j.estado !== 'ativo' || j.ar <= 0) continue;
+      const gasto = Math.min(j.ar, gastoDeAr(j.fator, j.niveis.tanque, dt));
+      j.ar = j.ar - gasto < 1e-9 ? 0 : j.ar - gasto;
+      j.arGasto += gasto;
+    }
+    if (presentes.length > 1) {
+      const juntos = presentes.every((j) => j.camada === presentes[0].camada);
+      contagem[juntos ? 'juntoSeg' : 'separadoSeg'] += dt;
+    }
+  }
+
+  function passoDosSons(dt) {
+    for (const j of jogadores) {
+      j.saldoSeg = Math.min(SALDO_DE_MOVIMENTO_SEG, j.saldoSeg + dt);
+      if (j.correuSeg > 0) {
+        j.folegoSeg = Math.max(0, j.folegoSeg - j.correuSeg);
+        j.correuSeg = 0;
+      } else {
+        const recupera = (CONFIG.folegoSeg / CONFIG.folegoRecuperaSeg) * FOLGA_DO_FOLEGO * dt;
+        j.folegoSeg = Math.min(CONFIG.folegoSeg * FOLGA_DO_FOLEGO, j.folegoSeg + recupera);
+      }
+      if (j.folegoSeg <= 0) j.cansado = true;
+      else if (j.folegoSeg >= FOLEGO_PARA_VOLTAR_A_CORRER_SEG) j.cansado = false;
+      while (j.passoSeg >= RUIDO.intervaloPassoSeg) {
+        j.passoSeg -= RUIDO.intervaloPassoSeg;
+        fazerSom('passo', j, RUIDO_DA_POSTURA[j.postura], j.id);
+        avisar('passo', j, j.id, { postura: j.postura });
+      }
+    }
+
+    for (const isca of iscas) {
+      if (isca.pulso <= 1e-9) {
+        isca.pulso += ISCA.pulsoSeg;
+        fazerSom('isca', isca, RUIDO.isca, isca.autor);
+      }
+      isca.pulso -= dt;
+      isca.restaSeg -= dt;
+    }
+    iscas = iscas.filter((i) => i.restaSeg > 1e-9);
+
+    if (motorRestaSeg !== null) {
+      if (pulsoDoMotor <= 1e-9) {
+        pulsoDoMotor += PULSO_SEG;
+        fazerSom('motor', NAVE, RUIDO.motor);
+      }
+      pulsoDoMotor -= dt;
+    }
+
+    const fome = multiplicadorDaFome(planetaMin);
+    const ouvinte = maquina.estado();
+    let maior = 0;
+    for (const som of sons) {
+      maquina.ouvir(som);
+      const sobra = som.alcance * fome - distancia(som, ouvinte);
+      if (sobra >= maior) {
+        maior = sobra;
+        ultimoSom = som;
+      }
+    }
+    sons = [];
+  }
+
+  function passoDaMaquina(dt) {
+    const visiveis = jogadores
+      .filter((j) => !j.noGuincho) // na cabine, ninguém é atacado
+      .map(({ id, x, z, estado }) => ({ id, x, z, estado }));
+    const { derrubados } = maquina.passo(dt, { jogadores: visiveis, planetaMin });
+    const agora = maquina.estado();
+    if (agora.estado !== estadoDaMaquina) {
+      estadoDaMaquina = agora.estado;
+      avisar('maquinaEstado', agora, null, { estado: agora.estado });
+      if (agora.estado === 'atordoada') avisar('atordoada', agora);
+    }
+    return derrubados;
+  }
+
+  function passoDasQuedas(dt, derrubados) {
+    const jaCaidos = new Set(jogadores.filter((j) => j.estado === 'caido'));
+    for (const id of derrubados) {
+      const j = porId.get(id);
+      if (j?.estado === 'ativo' && !j.noGuincho) cair(j, 'maquina');
+    }
+    for (const j of jogadores) {
+      if (j.estado === 'ativo') {
+        if (j.ar > 0) {
+          j.restaSeg = 0;
+        } else if (j.restaSeg === 0) {
+          j.restaSeg = AR.semArSeg;
+        } else {
+          j.restaSeg = Math.max(0, j.restaSeg - dt);
+          if (j.restaSeg <= 1e-9) cair(j, 'ar');
+        }
+      } else if (jaCaidos.has(j) || j.estado === 'ausente') {
+        j.restaSeg -= dt;
+        if (j.restaSeg <= 1e-9) morrer(j);
+      }
+    }
+  }
+
+  function terminar(motivo) {
+    const saiu = motivo === 'decolagem';
+    const nucleoExtraido = saiu && nucleo.ativo && dentroDaNave(nucleo);
+    for (const j of jogadores) {
+      j.estado = saiu && conta(j) && dentroDaNave(j) ? 'extraido' : 'perdido';
+      Object.assign(j, { alvo: null, progresso: 0, segurando: false, restaSeg: 0 });
+    }
+    if (saiu) avisar('decolou', NAVE);
+
+    const valorDaMochila = (j) => j.mochila.reduce((soma, { tipo }) => soma + ITENS[tipo].valor, 0);
+    // Os tiros e iscas de sempre são gastos primeiro; o que sobrar até o comprado é extra.
+    const extrasQueSobraram = (j) =>
+      Math.min(j.municao, j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
+
+    resultado = {
+      partidaId,
+      motivo,
+      duracaoSeg: arredondar(tSeg),
+      planetaMin: arredondar(planetaMin),
+      nucleoExtraido,
+      jogadores: jogadores.map((j) => {
+        const extraido = j.estado === 'extraido';
+        return {
+          id: j.id,
+          nome: j.nome,
+          extraido,
+          ganho: extraido ? valorDaMochila(j) + (nucleoExtraido ? NUCLEO.valor : 0) : 0,
+          extrasDevolvidos: extraido ? extrasQueSobraram(j) * PERFIL.compraExtra : 0,
+          segPorCamada: Object.fromEntries(
+            Object.entries(j.segPorCamada).map(([camada, seg]) => [camada, arredondar(seg)]),
+          ),
+          arGasto: arredondar(j.arGasto),
+        };
+      }),
+    };
+  }
+
+  function passoDoFim(dt) {
+    if (motorRestaSeg !== null) {
+      motorRestaSeg = Math.max(0, motorRestaSeg - dt);
+      if (motorRestaSeg <= 1e-9) return terminar('decolagem');
+    }
+    if (planetaMin >= CONFIG.mareMin - 1e-9) return terminar('mare');
+    const alguem = jogadores.some((j) => j.estado === 'ativo' || j.estado === 'ausente');
+    if (!alguem) terminar('todos-perdidos');
+  }
+
+  recalcularTempo();
 
   return {
-    /** @returns {{x:number, z:number}|null} */
-    mover(id, m) {
-      return null;
+    mover,
+
+    interagir(id, segurando) {
+      const j = jogando(id);
+      if (!j || j.noGuincho) return;
+      j.segurando = segurando;
+      if (!segurando) j.progresso = 0;
     },
-    interagir(id, segurando) {},
-    largar(id) {},
-    atirar(id, { rotY, rotX }) {},
-    lancarIsca(id, { rotY, rotX }) {},
-    acenar(id) {},
-    ausentar(id) {},
-    voltar(id) {},
-    passo(dt) {},
-    /** @returns {import('../shared/contratos.js').Estado} */
+
+    /** G: sai da cabine ou larga o Núcleo 1 m à frente. */
+    largar(id) {
+      const j = jogando(id);
+      if (!j) return;
+      if (j.noGuincho) {
+        guincho.passageiros = guincho.passageiros.filter((outro) => outro !== id);
+        sairDaCabine(j);
+      } else if (leva(j)) {
+        const frente = direcao(j.rotY);
+        largarNucleo(j, resolverColisao(j.x + frente.x, j.z + frente.z, RAIO_DO_JOGADOR));
+      }
+    },
+
+    atirar(id, { rotY, rotX }) {
+      const j = jogando(id);
+      // Um passo de folga, porque a mensagem pode chegar adiantada em relação à anterior.
+      const pronta = j && tSeg - j.atirouEm >= ARMA.cadenciaSeg - 1 / CONFIG.tickHz - 1e-9;
+      if (!pronta || leva(j) || j.municao <= 0) return;
+      j.municao--;
+      j.atirouEm = tSeg;
+      fazerSom('tiro', j, RUIDO.tiro, id);
+      avisar('tiro', j, id, { rotY, rotX });
+
+      const alvo = maquina.estado();
+      const plano = direcao(rotY);
+      const reto = Math.cos(rotX);
+      const dir = { x: plano.x * reto, y: Math.sin(rotX), z: plano.z * reto };
+      const ate = {
+        x: alvo.x - j.x,
+        y: altura(alvo.z) + CENTRO_DA_MAQUINA - altura(j.z) - OLHOS[j.postura],
+        z: alvo.z - j.z,
+      };
+      const ao = ate.x * dir.x + ate.y * dir.y + ate.z * dir.z; // até o ponto mais perto dela
+      const erro = Math.hypot(ate.x - dir.x * ao, ate.y - dir.y * ao, ate.z - dir.z * ao);
+      if (ao < 0 || ao > ARMA.alcance || erro > CONFIG.maquina.raioCorpo) return;
+      const caminho = { x: dir.x * ao, z: dir.z * ao };
+      if (TRONCOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
+      maquina.acertar();
+      avisar('acerto', alvo, id);
+    },
+
+    /** Cai onde o olhar encontra o chão, a até 20 m. */
+    lancarIsca(id, { rotY, rotX }) {
+      const j = jogando(id);
+      if (!j || leva(j) || j.iscas <= 0) return;
+      j.iscas--;
+      const frente = direcao(rotY);
+      const olhos = altura(j.z) + OLHOS[j.postura];
+      let longe = 0;
+      while (longe < ISCA.alcance) {
+        longe = Math.min(ISCA.alcance, longe + 0.5);
+        if (olhos + Math.tan(rotX) * longe <= altura(j.z + frente.z * longe)) break;
+      }
+      const lugar = resolverColisao(j.x + frente.x * longe, j.z + frente.z * longe, 0.1);
+      iscas.push({ id: `l${proximoId++}`, ...lugar, restaSeg: ISCA.duracaoSeg, pulso: 0, autor: id });
+      avisar('isca', lugar, id);
+    },
+
+    acenar(id) {
+      const j = jogando(id);
+      if (j) avisar('aceno', j, id);
+    },
+
+    ausentar(id) {
+      const j = porId.get(id);
+      if (resultado || !j || !conta(j)) return;
+      pararDeAgir(j);
+      j.antesDeSair = { estado: j.estado, restaSeg: j.restaSeg };
+      j.estado = 'ausente';
+      j.restaSeg = CONFIG.ausenteSeg;
+    },
+
+    /** Só traz de volta quem está ausente: quem morreu continua morto. */
+    voltar(id) {
+      const j = porId.get(id);
+      if (resultado || j?.estado !== 'ausente') return;
+      Object.assign(j, j.antesDeSair, { antesDeSair: null, saldoSeg: SALDO_DE_MOVIMENTO_SEG });
+    },
+
+    passo(dt) {
+      if (resultado) return;
+      seq++;
+      tSeg += dt;
+      passoDoTempo(dt);
+      passoDasInteracoes(dt);
+      passoDoGuincho(dt);
+      passoDosSons(dt);
+      const derrubados = passoDaMaquina(dt);
+      passoDasQuedas(dt, derrubados);
+      passoDoFim(dt);
+    },
+
+    /** @returns {Estado} */
     estado() {
       return {
-        seq: 0,
-        tSeg: 0,
-        planetaMin: 0,
-        ritmo: 1,
-        motorRestaSeg: null,
-        jogadores: jogadores.map(({ id, nome, cor }) => ({
-          id,
-          nome,
-          cor,
-          x: CONFIG.nave.x,
-          z: CONFIG.nave.z,
-          rotY: 0,
-          rotX: 0,
-          postura: 'pe',
-          camada: 'Crista',
-          ritmo: 1,
-          fator: 1,
-          ar: 100,
-          estado: 'ativo',
-          restaSeg: 0,
-          mochila: [],
-          espacos: CONFIG.perfil.mochila,
-          municao: CONFIG.perfil.municao,
-          iscas: CONFIG.perfil.iscas,
-          nucleo: false,
-          noGuincho: false,
-          alvo: null,
-          progresso: 0,
+        seq,
+        tSeg: arredondar(tSeg),
+        planetaMin: arredondar(planetaMin),
+        ritmo,
+        motorRestaSeg: motorRestaSeg === null ? null : arredondar(motorRestaSeg),
+        jogadores: jogadores.map((j) => ({
+          id: j.id,
+          nome: j.nome,
+          cor: j.cor,
+          x: arredondar(j.x),
+          z: arredondar(j.z),
+          rotY: arredondar(j.rotY),
+          rotX: arredondar(j.rotX),
+          postura: j.postura,
+          camada: j.camada,
+          ritmo: j.ritmo,
+          fator: j.fator,
+          ar: arredondar(j.ar),
+          estado: j.estado,
+          restaSeg: arredondar(j.restaSeg),
+          mochila: j.mochila.map(({ tipo }) => tipo),
+          espacos: j.espacos,
+          municao: j.municao,
+          iscas: j.iscas,
+          nucleo: leva(j),
+          noGuincho: j.noGuincho,
+          alvo: j.alvo && { ...j.alvo },
+          progresso: arredondar(j.progresso),
         })),
         maquina: maquina.estado(),
-        guincho: { pos: 0, operador: null, passageiros: [] },
-        nucleo: { x: CONFIG.nucleo.x, z: CONFIG.nucleo.z, ativo: false, portador: null },
-        iscas: [],
+        guincho: {
+          pos: arredondar(guincho.pos), operador: guincho.operador, passageiros: [...guincho.passageiros],
+        },
+        nucleo: {
+          x: arredondar(nucleo.x), z: arredondar(nucleo.z), ativo: nucleo.ativo, portador: nucleo.portador,
+        },
+        iscas: iscas.map(({ id, x, z, restaSeg }) => ({
+          id, x: arredondar(x), z: arredondar(z), restaSeg: arredondar(restaSeg),
+        })),
       };
     },
+
     /** @returns {import('../shared/contratos.js').Mundo} */
     mundo() {
-      return { versao: 0, itens: [], capsulas: [], recargasDaNave: CONFIG.ar.recargasDaNave };
+      return { versao, itens: [...itens], capsulas: [...capsulas], recargasDaNave };
     },
+
     /** @returns {import('../shared/contratos.js').Evento[]} */
     drenarEventos() {
-      return [];
+      const novos = eventos;
+      eventos = [];
+      return novos;
     },
-    /** @returns {import('../shared/contratos.js').Resultado|null} */
-    resultado() {
-      return null;
-    },
-    /** @returns {object} dados do registro, sem nomes */
+
+    resultado: () => resultado,
+
+    /** Dados do registro, sem nomes nem ids: cada pessoa é a sua cor, de 0 a 3. */
     resumo() {
-      return {};
+      const { juntoSeg, separadoSeg, viagensDoGuincho, guinchoSeg, ...resto } = contagem;
+      return {
+        semente,
+        grupo: { juntoSeg: arredondar(juntoSeg), separadoSeg: arredondar(separadoSeg) },
+        guincho: { viagens: viagensDoGuincho, seg: arredondar(guinchoSeg) },
+        ...resto,
+        nucleoTiradoSeg: nucleo.tiradoEm === null ? null : arredondar(nucleo.tiradoEm),
+        itensExtraidos: jogadores
+          .filter((j) => j.estado === 'extraido')
+          .flatMap((j) => j.mochila.map((item) => ({ ...item, jogador: j.cor }))),
+      };
     },
-    depurar(cmd) {},
+
+    /**
+     * Atalhos de teste. `arg.id` escolhe a pessoa:
+     * 'camada' `{ id, camada }`, 'ar' `{ id }`, 'maquina' `{ x, z }` ou `{ id }` (a 30 m), 'motor'.
+     */
+    depurar(cmd, arg) {
+      if (resultado) return;
+      const j = porId.get(arg?.id);
+      if (cmd === 'camada' && j) {
+        const camada = CONFIG.camadas.find(({ nome }) => nome === arg.camada);
+        if (!camada) return;
+        if (j.noGuincho) this.largar(j.id);
+        const z = Math.max(camada.zMin, NAVE.z) + 10;
+        Object.assign(j, { x: centroDaTrilha(z), z });
+        seguirPortador(j);
+      } else if (cmd === 'ar' && j) {
+        j.ar = 100;
+      } else if (cmd === 'maquina') {
+        const lugar = j ? { x: 0, z: j.z + (j.z + 30 <= CONFIG.vale.zMax ? 30 : -30) } : arg;
+        if (!Number.isFinite(lugar?.x) || !Number.isFinite(lugar?.z)) return;
+        const livre = resolverColisao(lugar.x, lugar.z, CONFIG.maquina.raioCorpo);
+        maquina.posicionar?.(livre.x, livre.z);
+      } else if (cmd === 'motor') {
+        ligarMotor(null);
+      }
+    },
   };
 }

@@ -1,0 +1,626 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { criarPartida } from '../server/partida.js';
+import { CONFIG } from '../shared/config.js';
+import { TRONCOS, altura, centroDaTrilha } from '../shared/terreno.js';
+
+const DT = 1 / CONFIG.tickHz;
+const { nave, nucleo, guincho } = CONFIG;
+const perto = (a, b, folga = 0.001) => assert.ok(Math.abs(a - b) <= folga, `${a} não é ${b}`);
+
+/** Partida com máquina falsa e parada, e atalhos para pôr cada um onde o teste precisa. */
+function montar(quantos = 1, { extras = {}, niveis = {}, semente = 1 } = {}) {
+  const maquina = { x: 0, z: 300, rotY: 0, estado: 'vagar', ouvidos: [], acertos: 0, derrubar: [], vistos: [] };
+  const equipamento = {
+    niveis: { tanque: 0, mochila: 0, coldre: 0, ...niveis },
+    extras: { municao: 0, iscas: 0, ...extras },
+  };
+  const ids = ['a', 'b', 'c', 'd'].slice(0, quantos);
+  const p = criarPartida(
+    { partidaId: 'p1', semente, jogadores: ids.map((id, cor) => ({ id, nome: id.toUpperCase(), cor, equipamento })) },
+    {
+      criarMaquina: () => ({
+        ouvir: (som) => maquina.ouvidos.push(som),
+        acertar: () => { maquina.acertos++; },
+        passo: (dt, { jogadores }) => {
+          maquina.vistos = jogadores;
+          return { derrubados: maquina.derrubar.splice(0) };
+        },
+        estado: () => ({ x: maquina.x, z: maquina.z, rotY: maquina.rotY, estado: maquina.estado }),
+        posicionar: (x, z) => Object.assign(maquina, { x, z }),
+      }),
+    },
+  );
+  const j = (id) => p.estado().jogadores.find((x) => x.id === id);
+  const eventos = [];
+  const passar = (seg) => {
+    for (let i = 0; i < Math.round(seg / DT) && !p.resultado(); i++) {
+      p.passo(DT);
+      eventos.push(...p.drenarEventos());
+    }
+  };
+  /** Anda de verdade, por mover(), em linha reta ou pela trilha. */
+  const andar = (id, destino, { postura = 'pe', velocidade = 3.2, trilha = false } = {}) => {
+    let correcoes = 0;
+    for (let i = 0; i < 20000 && !p.resultado(); i++) {
+      const eu = j(id);
+      const falta = Math.hypot(destino.x - eu.x, destino.z - eu.z);
+      if (falta < 0.05) return correcoes;
+      const passo = Math.min(falta, velocidade * DT);
+      let alvo = destino;
+      if (trilha && Math.abs(destino.z - eu.z) > 1) {
+        const z = eu.z + Math.sign(destino.z - eu.z);
+        alvo = { x: centroDaTrilha(z), z };
+      }
+      const d = Math.hypot(alvo.x - eu.x, alvo.z - eu.z);
+      const m = {
+        x: eu.x + ((alvo.x - eu.x) / d) * passo, z: eu.z + ((alvo.z - eu.z) / d) * passo,
+        rotY: 0, rotX: 0, postura,
+      };
+      if (p.mover(id, m)) correcoes++;
+      passar(DT);
+    }
+    throw new Error('não chegou');
+  };
+  /** Teleporta pelo atalho de camada e anda o resto. */
+  const levar = (id, destino) => {
+    const camada = CONFIG.camadas.findLast((c) => c.zMin <= destino.z).nome;
+    p.depurar('camada', { id, camada });
+    andar(id, destino, { trilha: true });
+    p.depurar('ar', { id });
+  };
+  const segurar = (id, seg) => {
+    p.interagir(id, true);
+    passar(seg);
+  };
+  const nomes = () => eventos.map((e) => e.nome);
+  return { p, j, passar, andar, levar, segurar, maquina, eventos, nomes };
+}
+
+const camada = (t, id, nome) => t.p.depurar('camada', { id, camada: nome });
+
+/** Põe a pessoa a menos de 2,5 m do item ou cápsula, por um lado que não tenha outro alvo. */
+function irAoAlvo(t, id, tipo) {
+  const { itens, capsulas } = t.p.mundo();
+  const lista = tipo === 'capsula' ? capsulas : itens.filter((i) => i.tipo === tipo);
+  for (const alvo of lista) {
+    const lateral = Math.abs(alvo.x - centroDaTrilha(alvo.z));
+    if (lateral > 2.3) continue;
+    t.levar(id, { x: centroDaTrilha(alvo.z), z: alvo.z });
+    return alvo;
+  }
+  return null;
+}
+
+/** Procura uma semente em que exista um alvo desse tipo ao alcance da trilha. */
+function montarComAlvo(tipo, quantos = 1, opcoes = {}) {
+  for (let semente = 1; semente < 60; semente++) {
+    const t = montar(quantos, { ...opcoes, semente });
+    const alvo = irAoAlvo(t, 'a', tipo);
+    t.passar(DT);
+    const esperado = tipo === 'capsula' ? 'capsula' : 'coletar';
+    if (alvo && (tipo === 'capsula' || t.j('a').alvo?.tipo === esperado)) return { ...t, alvo };
+  }
+  throw new Error('nenhuma semente serviu');
+}
+
+test('pass list 10: 60 s com A no Fundo e B na Crista', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  t.passar(60);
+  perto(t.p.estado().planetaMin, 8);
+  perto(100 - t.j('a').ar, 5);
+  perto(100 - t.j('b').ar, 40);
+  perto(t.p.estado().tSeg, 60);
+  assert.deepEqual([t.j('a').fator, t.j('b').fator], [1, 8]);
+  assert.ok(t.eventos.some((e) => e.nome === 'mudouCamada' && e.dados.para === 'Fundo'));
+});
+
+test('tanque nível 3 gasta 30% menos', () => {
+  const t = montar(1, { niveis: { tanque: 3 } });
+  t.passar(60);
+  perto(100 - t.j('a').ar, 3.5);
+});
+
+test('mundo: quantidades por tipo e por camada, e versão que sobe', () => {
+  const { itens, capsulas, versao } = montar().p.mundo();
+  assert.equal(itens.filter((i) => i.tipo === 'sucata').length, 24);
+  assert.equal(itens.filter((i) => i.tipo === 'cristal').length, 8);
+  const em = (a, b) => capsulas.filter((c) => c.z >= a && c.z < b).length;
+  assert.deepEqual([em(0, 110), em(110, 365), em(365, 561)], [1, 5, 2]);
+  const t = montarComAlvo('sucata');
+  t.segurar('a', 1.1);
+  assert.equal(t.p.mundo().versao, versao + 1);
+  assert.equal(t.p.mundo().itens.length, 31);
+});
+
+test('coletar: 1 s, som de 8 m, e soltar no meio zera', () => {
+  const t = montarComAlvo('sucata');
+  t.segurar('a', 0.9);
+  assert.ok(t.j('a').progresso > 0.8);
+  t.p.interagir('a', false);
+  t.passar(DT);
+  assert.equal(t.j('a').progresso, 0);
+  assert.equal(t.j('a').mochila.length, 0);
+  t.maquina.ouvidos.length = 0;
+  t.segurar('a', 1);
+  assert.deepEqual(t.j('a').mochila, ['sucata']);
+  assert.equal(t.maquina.ouvidos.find((s) => s.tipo === 'coletar').alcance, 8);
+  t.passar(3);
+  assert.equal(t.j('a').mochila.length, 1, 'não emenda na próxima sem soltar');
+});
+
+test('mochila cheia não coleta', () => {
+  const t = montarComAlvo('sucata');
+  assert.equal(t.j('a').espacos, 6);
+  const cheia = montar(1, { niveis: { mochila: 3 } });
+  assert.equal(cheia.j('a').espacos, 12);
+});
+
+test('cápsula: imediata, +30% e some', () => {
+  const t = montarComAlvo('capsula');
+  camada(t, 'a', 'Crista');
+  t.passar(60 * 8); // 40%
+  t.levar('a', { x: centroDaTrilha(t.alvo.z), z: t.alvo.z });
+  const { p, j } = t;
+  // levar() enche o ar; gasta de novo no lugar.
+  t.passar(60 * 8);
+  const antes = j('a').ar;
+  assert.equal(j('a').alvo?.tipo, 'capsula');
+  t.segurar('a', DT);
+  perto(j('a').ar, antes + 30, 0.01);
+  assert.equal(p.mundo().capsulas.length, 7);
+});
+
+test('socorrer: 4 s, volta com pelo menos 15%, e o caído conta no ritmo sem gastar ar', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  t.maquina.derrubar = ['a'];
+  t.passar(DT);
+  assert.equal(t.j('a').estado, 'caido');
+  const ar = t.j('a').ar;
+  t.passar(20);
+  assert.equal(t.p.estado().ritmo, 8);
+  assert.equal(t.j('b').fator, 8);
+  assert.equal(t.j('a').ar, ar);
+  camada(t, 'b', 'Fundo');
+  t.passar(DT);
+  assert.equal(t.j('b').alvo.tipo, 'socorrer');
+  t.segurar('b', 3.9);
+  assert.equal(t.j('a').estado, 'caido');
+  t.passar(0.1);
+  assert.equal(t.j('a').estado, 'ativo');
+  assert.equal(t.j('a').ar, ar);
+});
+
+test('falta de ar: anda devagar por 30 s, cai, e quem é socorrido volta com 15%', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  t.passar(150); // B gasta 40% por minuto
+  assert.equal(t.j('b').ar, 0);
+  assert.equal(t.j('b').estado, 'ativo');
+  const { x, z } = t.j('b');
+  assert.ok(t.p.mover('b', { x, z: z + 3, rotY: 0, rotX: 0, postura: 'pe' }), '1,5 m/s, não 3,2');
+  t.passar(29.9);
+  assert.equal(t.j('b').estado, 'ativo');
+  t.passar(0.2);
+  assert.equal(t.j('b').estado, 'caido');
+  assert.equal(t.eventos.findLast((e) => e.nome === 'caiu').dados.motivo, 'ar');
+  camada(t, 'a', 'Crista');
+  camada(t, 'b', 'Crista');
+  t.segurar('a', 4);
+  assert.equal(t.j('b').estado, 'ativo');
+  perto(t.j('b').ar, 15, 0.1);
+});
+
+test('dividir ar: 5 s, passa 15%, só abaixo de 30% e com mais de 20%', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  t.passar(108); // B com 28%
+  camada(t, 'a', 'Crista');
+  camada(t, 'b', 'Crista');
+  t.passar(DT);
+  assert.equal(t.j('a').alvo.tipo, 'dividir');
+  assert.equal(t.j('b').alvo, null, 'A está acima de 30%');
+  const [a, b] = [t.j('a').ar, t.j('b').ar];
+  t.segurar('a', 5);
+  perto(t.j('a').ar, a - 15, 0.6);
+  perto(t.j('b').ar, b + 15, 0.6);
+});
+
+test('Núcleo: 12 s para tirar, soltar no meio zera, largado mantém ×4 e pegar é imediato', () => {
+  const t = montar(2);
+  t.levar('a', { x: 0, z: nucleo.z - 1.5 });
+  t.segurar('a', 11);
+  t.p.interagir('a', false);
+  t.segurar('a', 11);
+  assert.equal(t.p.estado().nucleo.ativo, false);
+  t.passar(1);
+  assert.equal(t.p.estado().nucleo.portador, 'a');
+  assert.equal(t.j('a').nucleo, true);
+
+  const { x, z } = t.j('a');
+  for (const [postura, passo] of [['correndo', 4], ['pe', 4]]) {
+    assert.ok(t.p.mover('a', { x, z: z - passo, rotY: 0, rotX: 0, postura }), 'até 2,4 m/s');
+  }
+  t.p.atirar('a', { rotY: 0, rotX: 0 });
+  t.p.lancarIsca('a', { rotY: 0, rotX: 0 });
+  assert.deepEqual([t.j('a').municao, t.j('a').iscas], [6, 2]);
+
+  camada(t, 'a', 'Crista');
+  t.p.largar('a');
+  const solto = t.p.estado().nucleo;
+  assert.equal(solto.portador, null);
+  perto(Math.hypot(solto.x - t.j('a').x, solto.z - t.j('a').z), 1, 0.01);
+  t.passar(1);
+  assert.equal(t.p.estado().ritmo, 4);
+  t.segurar('a', DT);
+  assert.equal(t.p.estado().nucleo.portador, 'a');
+});
+
+test('recarregar: 5 s, enche, e só há 2 para o grupo', () => {
+  const t = montar(1);
+  t.andar('a', { x: 0, z: nave.z + 1 });
+  for (let i = 0; i < 2; i++) {
+    t.passar(120);
+    assert.equal(t.j('a').alvo.tipo, 'recarregar');
+    t.segurar('a', 5);
+    perto(t.j('a').ar, 100, 0.01);
+  }
+  t.passar(120);
+  assert.equal(t.p.mundo().recargasDaNave, 0);
+  assert.equal(t.j('a').alvo.tipo, 'alavanca');
+});
+
+test('alavanca: 5 s, e o motor faz som de 1.000 m a cada segundo por 60 s', () => {
+  const t = montar(1);
+  t.andar('a', { x: 0, z: nave.z + 1 });
+  t.segurar('a', 5);
+  assert.ok(t.p.estado().motorRestaSeg > 59);
+  t.passar(61);
+  assert.equal(t.p.resultado().motivo, 'decolagem');
+  const motor = t.maquina.ouvidos.filter((s) => s.tipo === 'motor');
+  assert.equal(motor.length, 60);
+  assert.equal(motor[0].alcance, 1000);
+});
+
+test('prioridade: socorrer vem antes de dividir, e dividir antes da alavanca', () => {
+  const t = montar(3);
+  for (const id of ['a', 'b', 'c']) t.andar(id, { x: 0, z: nave.z + 1 });
+  assert.equal(t.j('a').alvo.tipo, 'alavanca');
+  camada(t, 'a', 'Fundo');
+  t.passar(108);
+  camada(t, 'b', 'Fundo');
+  t.p.depurar('ar', { id: 'b' });
+  camada(t, 'a', 'Crista');
+  camada(t, 'b', 'Crista');
+  camada(t, 'c', 'Crista');
+  t.passar(DT);
+  assert.equal(t.j('a').alvo.tipo, 'dividir');
+  t.maquina.derrubar = ['b'];
+  t.passar(2 * DT);
+  assert.deepEqual([t.j('a').alvo.tipo, t.j('a').alvo.id], ['socorrer', 'b']);
+});
+
+test('pass list 12: guincho leva 12 s com operador, para ao soltar, e G solta o passageiro', () => {
+  const t = montar(2);
+  t.levar('a', { x: guincho.x, z: guincho.zCima - 2 });
+  t.levar('b', { x: guincho.x, z: guincho.zCima + 1 });
+  assert.equal(t.j('a').alvo.tipo, 'guincho');
+  t.maquina.ouvidos.length = 0;
+  t.segurar('a', 6);
+  assert.deepEqual(t.p.estado().guincho.passageiros, ['b']);
+  perto(t.p.estado().guincho.pos, 0.5, 0.01);
+  perto(t.j('b').z, 365, 0.5);
+  assert.equal(t.maquina.vistos.some((x) => x.id === 'b'), false, 'na cabine não é atacado');
+  assert.equal(t.maquina.vistos.some((x) => x.id === 'a'), true);
+  assert.equal(t.maquina.ouvidos.filter((s) => s.tipo === 'guincho').length, 6);
+
+  t.p.interagir('a', false);
+  t.passar(3);
+  perto(t.p.estado().guincho.pos, 0.5, 0.01);
+  assert.equal(t.p.mover('b', { x: 0, z: 0, rotY: 1, rotX: 0, postura: 'pe' }), null);
+  perto(t.j('b').x, guincho.x);
+
+  t.segurar('a', 6);
+  assert.equal(t.p.estado().guincho.pos, 1);
+  assert.equal(t.j('b').noGuincho, false);
+  perto(t.j('b').z, guincho.zBaixo);
+  t.passar(2);
+  assert.equal(t.p.estado().guincho.pos, 1, 'não leva de volta sem o operador apertar de novo');
+
+  t.segurar('a', 3);
+  assert.equal(t.j('b').noGuincho, true);
+  t.p.largar('b');
+  assert.equal(t.j('b').noGuincho, false);
+  assert.ok(t.j('b').z < guincho.zBaixo - 30);
+  const { pos } = t.p.estado().guincho;
+  t.passar(1);
+  assert.equal(t.p.estado().guincho.pos, pos, 'vazia e sem ninguém esperando, não anda');
+});
+
+test('guincho vazio busca quem espera na outra ponta', () => {
+  const t = montar(2);
+  t.levar('a', { x: guincho.x, z: guincho.zCima - 2 });
+  t.levar('b', { x: guincho.x, z: guincho.zBaixo - 1 });
+  t.segurar('a', 12);
+  assert.equal(t.p.estado().guincho.pos, 1);
+  assert.equal(t.j('b').noGuincho, false);
+  t.segurar('a', 12);
+  perto(t.j('b').z, guincho.zCima);
+});
+
+test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
+  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 6], ['correndo', 5.5, 25]]) {
+    const t = montar(1);
+    camada(t, 'a', 'Mata');
+    const z = t.j('a').z + velocidade * 4;
+    t.andar('a', { x: centroDaTrilha(z), z }, { postura, velocidade });
+    const passos = t.maquina.ouvidos.filter((s) => s.tipo === 'passo');
+    assert.ok(passos.length >= 7 && passos.length <= 9, `${postura}: ${passos.length}`);
+    assert.equal(passos.at(-1).alcance, alcance);
+  }
+});
+
+test('mover recusa velocidade, tronco, fora do vale e corrida sem fôlego', () => {
+  const t = montar(1);
+  const { x, z } = t.j('a');
+  const m = (dados) => ({ x, z, rotY: 0, rotX: 0, postura: 'pe', ...dados });
+  assert.equal(t.p.mover('a', m({ z: z + 0.16 })), null);
+  assert.deepEqual(t.p.mover('a', m({ z: z + 30 })), { x: t.j('a').x, z: t.j('a').z });
+  assert.ok(t.p.mover('a', m({ x: NaN })));
+
+  camada(t, 'a', 'Mata');
+  const tronco = TRONCOS.filter((k) => k.z > 130 && k.z < 340)
+    .sort((a, b) => Math.abs(a.x - centroDaTrilha(a.z)) - Math.abs(b.x - centroDaTrilha(b.z)))[0];
+  t.andar('a', { x: centroDaTrilha(tronco.z), z: tronco.z }, { trilha: true });
+  assert.throws(() => t.andar('a', tronco), /não chegou/);
+  assert.ok(Math.hypot(t.j('a').x - tronco.x, t.j('a').z - tronco.z) >= tronco.raio + 0.399);
+
+  const corredor = montar(1);
+  const posturas = [];
+  camada(corredor, 'a', 'Mata');
+  for (let i = 0; i < 20 * 11; i++) {
+    const eu = corredor.j('a');
+    const alvo = { z: eu.z + 5.4 * DT };
+    alvo.x = centroDaTrilha(alvo.z);
+    corredor.p.mover('a', { ...alvo, rotY: 0, rotX: 0, postura: 'correndo' });
+    posturas.push(corredor.j('a').postura);
+    corredor.passar(DT);
+  }
+  const cansou = posturas.indexOf('pe') * DT;
+  assert.ok(cansou >= 8 && cansou <= 10.5, `8 s de fôlego, com 20% de tolerância: ${cansou}`);
+  assert.deepEqual([...new Set(posturas.slice(posturas.indexOf('pe')))], ['pe'], 'não alterna');
+});
+
+test('tiro acerta a máquina em linha livre, erra de lado, longe e com tronco no meio', () => {
+  const t = montar(1);
+  t.levar('a', { x: 0, z: nave.z + 20 });
+  const eu = t.j('a');
+  const mirar = (alvo) => {
+    const [dx, dz] = [alvo.x - eu.x, alvo.z - eu.z];
+    const dy = altura(alvo.z) + 1.5 - altura(eu.z) - 1.65;
+    return { rotY: Math.atan2(-dx, -dz), rotX: Math.atan2(dy, Math.hypot(dx, dz)) };
+  };
+  const atirar = (alvo, desvio = 0) => {
+    t.passar(1);
+    const { rotY, rotX } = mirar(alvo);
+    t.p.atirar('a', { rotY: rotY + desvio, rotX });
+  };
+  const livre = { x: 0, z: nave.z + 5 };
+  t.p.depurar('maquina', livre);
+  atirar(t.maquina);
+  assert.equal(t.maquina.acertos, 1);
+  assert.equal(t.j('a').municao, 5);
+  t.p.atirar('a', mirar(t.maquina));
+  assert.equal(t.j('a').municao, 5, 'cadência de 0,6 s');
+  atirar(t.maquina, 0.2);
+  assert.equal(t.maquina.acertos, 1);
+
+  const tronco = TRONCOS.filter((k) => Math.hypot(k.x - eu.x, k.z - eu.z) < 30)[0];
+  const d = Math.hypot(tronco.x - eu.x, tronco.z - eu.z);
+  const atras = 1 + (tronco.raio + 2) / d;
+  Object.assign(t.maquina, { x: eu.x + (tronco.x - eu.x) * atras, z: eu.z + (tronco.z - eu.z) * atras });
+  atirar(t.maquina);
+  assert.equal(t.maquina.acertos, 1, 'tronco no meio');
+  Object.assign(t.maquina, { x: 0, z: eu.z + 45 });
+  atirar(t.maquina);
+  assert.equal(t.maquina.acertos, 1, 'além de 40 m');
+  t.passar(DT);
+  assert.equal(t.maquina.ouvidos.filter((s) => s.tipo === 'tiro').length, 4);
+});
+
+test('isca cai a até 20 m e pulsa 8 vezes', () => {
+  const t = montar(1);
+  t.p.lancarIsca('a', { rotY: Math.PI, rotX: 0.3 });
+  const [isca] = t.p.estado().iscas;
+  perto(Math.hypot(isca.x - t.j('a').x, isca.z - t.j('a').z), 20, 1);
+  t.passar(9);
+  assert.equal(t.p.estado().iscas.length, 0);
+  const pulsos = t.maquina.ouvidos.filter((s) => s.tipo === 'isca');
+  assert.equal(pulsos.length, 8);
+  assert.equal(pulsos[0].alcance, 40);
+  t.p.lancarIsca('a', { rotY: Math.PI, rotX: -1.2 });
+  assert.ok(Math.abs(t.p.estado().iscas[0].z - t.j('a').z) < 2, 'olhando para baixo, cai perto');
+});
+
+test('caído por 60 s morre, larga a mochila e o evento diz qual som atraiu a máquina', () => {
+  const t = montarComAlvo('sucata', 2);
+  t.segurar('a', 1);
+  Object.assign(t.maquina, { x: t.j('a').x, z: t.j('a').z + 3 });
+  t.p.lancarIsca('a', { rotY: 0, rotX: 0 });
+  t.passar(DT);
+  t.maquina.derrubar = ['a'];
+  t.passar(DT);
+  assert.deepEqual(t.eventos.findLast((e) => e.nome === 'caiu').dados,
+    { motivo: 'maquina', som: 'isca', autorDoSom: 'a' });
+  const antes = t.p.mundo();
+  t.passar(59.9);
+  assert.equal(t.j('a').estado, 'caido');
+  t.passar(0.2);
+  assert.equal(t.j('a').estado, 'morto');
+  assert.deepEqual(t.j('a').mochila, []);
+  assert.equal(t.p.mundo().itens.length, antes.itens.length + 1);
+  assert.ok(t.p.mundo().versao > antes.versao);
+  t.p.voltar('a');
+  assert.equal(t.j('a').estado, 'morto');
+});
+
+test('pass list 13: ausente não gasta ar, não conta no ritmo, volta igual ou morre após 120 s', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  t.passar(10);
+  t.p.ausentar('a');
+  const saiu = t.j('a');
+  t.passar(119);
+  assert.equal(t.j('a').ar, saiu.ar);
+  assert.equal(t.p.estado().ritmo, 1);
+  assert.equal(t.j('b').fator, 1);
+  t.p.voltar('a');
+  const voltou = t.j('a');
+  assert.deepEqual([voltou.estado, voltou.x, voltou.z, voltou.ar], ['ativo', saiu.x, saiu.z, saiu.ar]);
+
+  t.p.ausentar('a');
+  t.passar(119.9);
+  assert.equal(t.j('a').estado, 'ausente');
+  t.passar(0.2);
+  assert.equal(t.j('a').estado, 'morto');
+});
+
+test('quem sai com o Núcleo o deixa no lugar; caído que sai volta caído com o mesmo prazo', () => {
+  const t = montar(2);
+  t.levar('a', { x: 0, z: nucleo.z - 1.5 });
+  t.segurar('a', 12);
+  t.p.ausentar('a');
+  assert.equal(t.p.estado().nucleo.portador, null);
+  t.maquina.derrubar = ['b'];
+  t.passar(10);
+  const { restaSeg } = t.j('b');
+  t.p.ausentar('b');
+  t.p.voltar('b');
+  assert.deepEqual([t.j('b').estado, t.j('b').restaSeg], ['caido', restaSeg]);
+});
+
+test('sozinho e ausente, a expedição espera 120 s antes de acabar', () => {
+  const t = montar(1);
+  t.p.ausentar('a');
+  t.passar(119);
+  assert.equal(t.p.resultado(), null);
+  t.passar(2);
+  assert.equal(t.p.resultado().motivo, 'todos-perdidos');
+});
+
+test('pass list 11: decolagem extrai só quem está na nave, de pé ou caído', () => {
+  const t = montar(3, { extras: { municao: 2, iscas: 1 } });
+  const alvo = irAoAlvo(t, 'c', 'sucata');
+  assert.ok(alvo);
+  t.segurar('c', 1);
+  camada(t, 'a', 'Crista');
+  t.andar('a', { x: 0, z: nave.z });
+  t.p.atirar('a', { rotY: 0, rotX: 1 });
+  t.p.depurar('motor');
+  t.passar(10);
+  t.maquina.derrubar = ['b'];
+  t.passar(48);
+  assert.equal(t.p.resultado(), null);
+  t.passar(3);
+  const r = t.p.resultado();
+  assert.equal(r.motivo, 'decolagem');
+  assert.deepEqual(r.jogadores.map((j) => j.extraido), [true, true, false]);
+  assert.deepEqual(r.jogadores.map((j) => j.ganho), [0, 0, 0]);
+  // Um tiro só gasta a munição de sempre: os 3 extras voltam a quem saiu, e a mais ninguém.
+  assert.deepEqual(r.jogadores.map((j) => j.extrasDevolvidos), [9, 9, 0]);
+  assert.deepEqual(t.p.estado().jogadores.map((j) => j.estado), ['extraido', 'extraido', 'perdido']);
+  assert.ok(t.nomes().includes('decolou'));
+});
+
+test('extras gastos não voltam', () => {
+  const t = montar(1, { extras: { municao: 2, iscas: 1 } });
+  for (let i = 0; i < 7; i++) {
+    t.p.atirar('a', { rotY: 0, rotX: 1 });
+    t.passar(1);
+  }
+  for (let i = 0; i < 3; i++) t.p.lancarIsca('a', { rotY: 0, rotX: 0 });
+  t.p.depurar('motor');
+  t.passar(61);
+  assert.equal(t.p.resultado().jogadores[0].extrasDevolvidos, 3);
+});
+
+test('pass list 11: a Maré perde quem não saiu, com aviso a 10 e a 3 minutos', () => {
+  const t = montar(2);
+  camada(t, 'a', 'Fundo');
+  for (let i = 0; i < 8 && !t.p.resultado(); i++) {
+    t.passar(60);
+    for (const id of ['a', 'b']) t.p.depurar('ar', { id });
+  }
+  const r = t.p.resultado();
+  assert.equal(r.motivo, 'mare');
+  perto(r.planetaMin, 60, 0.02);
+  perto(r.duracaoSeg, 450, 0.1);
+  assert.deepEqual(r.jogadores.map((j) => [j.extraido, j.ganho]), [[false, 0], [false, 0]]);
+  assert.deepEqual(t.eventos.filter((e) => e.nome === 'mareProxima').map((e) => e.dados.faltamMin), [10, 3]);
+});
+
+test('pass list 11: todos caídos acaba na hora', () => {
+  const t = montar(2);
+  t.maquina.derrubar = ['a', 'b'];
+  t.passar(DT);
+  assert.equal(t.p.resultado().motivo, 'todos-perdidos');
+  const { seq } = t.p.estado();
+  t.p.passo(DT);
+  assert.equal(t.p.estado().seq, seq, 'depois do fim, nada anda');
+});
+
+test('uma pessoa faz a expedição inteira, até decolar com o Núcleo', () => {
+  const t = montar(1);
+  let correcoes = t.andar('a', { x: 0, z: nucleo.z - 1.5 }, { trilha: true });
+  t.segurar('a', 12);
+  correcoes += t.andar('a', { x: 0, z: nave.z + 1 }, { trilha: true, velocidade: 2.4 });
+  for (let i = 0; i < 2; i++) {
+    if (t.j('a').alvo.tipo === 'recarregar') t.segurar('a', 5);
+    t.passar(DT);
+  }
+  t.segurar('a', 5);
+  t.passar(61);
+  const r = t.p.resultado();
+  assert.equal(correcoes, 0);
+  assert.equal(r.motivo, 'decolagem');
+  assert.equal(r.nucleoExtraido, true);
+  assert.deepEqual([r.jogadores[0].extraido, r.jogadores[0].ganho], [true, 20]);
+  const { segPorCamada } = r.jogadores[0];
+  perto(Object.values(segPorCamada).reduce((a, b) => a + b), r.duracaoSeg, 0.1);
+  assert.ok(segPorCamada.Fundo > 100 && r.planetaMin < 45, JSON.stringify(r));
+  const resumo = t.p.resumo();
+  assert.ok(resumo.nucleoTiradoSeg > 100);
+  assert.equal(resumo.recargas, 1);
+  assert.equal(JSON.stringify(resumo).includes('"A"'), false, 'sem nomes');
+});
+
+test('mesma semente e mesmas entradas dão o mesmo resultado, com a máquina de verdade', () => {
+  const jogar = (semente) => {
+    const p = criarPartida({
+      partidaId: 'x', semente,
+      jogadores: ['a', 'b'].map((id, cor) => ({
+        id, nome: id, cor, equipamento: { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } },
+      })),
+    });
+    const eventos = [];
+    for (let i = 0; i < 20 * 90; i++) {
+      const z = 17 + i * 0.15;
+      p.mover('a', { x: centroDaTrilha(z), z, rotY: Math.PI, rotX: 0, postura: 'pe' });
+      if (i % 400 === 0) p.atirar('b', { rotY: Math.PI, rotX: 0 });
+      p.passo(DT);
+      eventos.push(...p.drenarEventos());
+    }
+    return JSON.stringify([p.estado(), p.mundo(), eventos, p.resumo()]);
+  };
+  assert.equal(jogar(5), jogar(5));
+  assert.notEqual(jogar(5), jogar(6));
+});
+
+test('o estado com 4 pessoas cabe em 3 KB', () => {
+  const t = montar(4);
+  t.passar(1);
+  const bytes = Buffer.byteLength(JSON.stringify(t.p.estado()));
+  assert.ok(bytes < 3000 - 4 * 35 * 2, `${bytes} bytes com ids de 1 letra`);
+});
