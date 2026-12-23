@@ -176,6 +176,56 @@ export const coleta = () => ({
   },
 });
 
+/** Ar sob pressão saindo por uma válvula: abre, sopra com o tom subindo e seca. */
+function sopro(voz, t, { de, para, q = 0.8, pico, abre, dura }) {
+  const f = voz.filtro('bandpass', de, q);
+  f.frequency.setValueAtTime(de, t);
+  f.frequency.exponentialRampToValueAtTime(para, t + dura);
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(pico, t + abre);
+  g.gain.linearRampToValueAtTime(pico * 0.55, t + dura * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dura);
+  voz.ligar(voz.ruido(), f, g);
+}
+
+/** A cápsula de ar: o lacre estala, o gás entra no capacete e a pessoa puxa o ar. */
+export const capsula = () => ({
+  dura: 1.7,
+  montar(voz, t) {
+    estalo(voz, t, { hz: 2700, q: 3, pico: 0.9, ataque: 0.001, queda: 0.035 });
+    batida(voz, t, { de: 430, para: 190, pico: 0.35, queda: 0.09, tipo: 'triangle' });
+    sopro(voz, t + 0.05, { de: 5200, para: 3000, pico: 0.4, abre: 0.02, dura: 0.5 });
+    sopro(voz, t + 0.55, { de: 700, para: 1300, q: 1.4, pico: 0.55, abre: 0.4, dura: 1 });
+  },
+});
+
+/** A recarga na nave termina: o último sopro sobe com a pressão, a trava fecha e o engate solta. */
+export const recarga = () => ({
+  dura: 1.8,
+  montar(voz, t) {
+    sopro(voz, t, { de: 1100, para: 4200, q: 1.2, pico: 0.5, abre: 0.12, dura: 0.95 });
+    batida(voz, t + 0.9, { de: 210, para: 85, pico: 0.9, queda: 0.16 });
+    estalo(voz, t + 0.9, { hz: 1700, q: 3, pico: 0.8, ataque: 0.001, queda: 0.06 });
+    estalo(voz, t + 1.08, { hz: 2500, q: 4, pico: 0.55, ataque: 0.001, queda: 0.04 });
+    sopro(voz, t + 1.1, { de: 3800, para: 1800, pico: 0.22, abre: 0.01, dura: 0.55 });
+  },
+});
+
+/** Alguém volta a si: duas batidas do coração, a fivela do traje e um fôlego fundo. */
+export const socorro = () => ({
+  dura: 2.2,
+  montar(voz, t) {
+    for (const [em, pico] of [[0, 1.2], [0.2, 0.85]]) {
+      batida(voz, t + em, { de: 105, para: 52, pico, queda: 0.2 });
+      estalo(voz, t + em, { hz: 230, q: 0.6, pico: pico * 0.5, ataque: 0.008, queda: 0.08, tipo: 'lowpass' });
+    }
+    estalo(voz, t + 0.42, { hz: 2300, q: 4, pico: 0.6, ataque: 0.001, queda: 0.04 });
+    sopro(voz, t + 0.55, { de: 620, para: 1500, q: 1.3, pico: 0.8, abre: 0.5, dura: 0.8 });
+    sopro(voz, t + 1.45, { de: 800, para: 430, q: 1.2, pico: 0.4, abre: 0.12, dura: 0.7 });
+  },
+});
+
 export const passoDaMaquina = (rapidez) => ({
   dura: 0.75,
   montar(voz, t) {

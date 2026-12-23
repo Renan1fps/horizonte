@@ -16,6 +16,7 @@ const AR_BAIXO = 20;
 const RONCO_COMECA = 0.05; // de atração: perto dos 28 minutos do planeta
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
+const ALCANCE_DO_CUIDADO = 15; // cápsula, recarga e socorro: só para quem está junto, pois ela não os ouve
 const alcanceDoPasso = (postura, quantos) =>
   ({ agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo })[postura];
 
@@ -214,7 +215,16 @@ export function criarSom({
     tocarAqui(timbres.respiracao(falta), { volume: 0.45, prioridade: 5 });
   }
 
+  /** Alto e sem direção em quem viveu aquilo; baixo e vindo do lugar para os outros. */
+  function tocarCuidado(som, e, quem, { meuId, camera }) {
+    if (quem === meuId) tocarAqui(som, { volume: 0.7, prioridade: 5 });
+    else tocarEm(e, ALCANCE_DO_CUIDADO, som, camera, { volume: 0.8, prioridade: 3 });
+  }
+
   const reagir = {
+    capsula: (e, visao) => tocarCuidado(timbres.capsula(), e, e.autor, visao),
+    recarga: (e, visao) => tocarCuidado(timbres.recarga(), e, e.autor, visao),
+    socorrido: (e, visao) => tocarCuidado(timbres.socorro(), e, e.dados?.quem, visao),
     passo(e, { meuId, eu, estado, camera }) {
       const postura = e.dados?.postura ?? 'pe';
       if (e.autor === meuId) {
