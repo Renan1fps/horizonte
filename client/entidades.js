@@ -5,6 +5,7 @@ import { altura } from '../shared/terreno.js';
 import { criarAmigos } from './modelos/amigo.js';
 import { criarArmaNaMao } from './modelos/arma.js';
 import { criarArremesso } from './modelos/arremesso.js';
+import { criarCabanas } from './modelos/cabanas.js';
 import { criarEfeitos } from './modelos/efeitos.js';
 import { criarGuincho, criarNave, criarNucleo } from './modelos/lugares.js';
 import { criarMaquinaVisivel, geometriaDaMaquina } from './modelos/maquina.js';
@@ -33,6 +34,7 @@ export function criarEntidades({ scene }) {
   const corpos = new Map(); // id -> { modelo, corpo }
   const objetos = criarObjetos({ scene });
   const municoes = criarMunicoes({ scene });
+  const cabanas = criarCabanas({ scene });
   const nave = criarNave({ scene });
   const guincho = criarGuincho({ scene });
   const nucleo = criarNucleo({ scene });
@@ -183,7 +185,7 @@ export function criarEntidades({ scene }) {
     },
     /** Extra: tira tudo da cena e libera a memória, para começar outra expedição. */
     destruir() {
-      for (const parte of [amigos, maquina, objetos, municoes, nave, guincho, nucleo, efeitos, arma, arremesso,
+      for (const parte of [amigos, maquina, objetos, municoes, cabanas, nave, guincho, nucleo, efeitos, arma, arremesso,
         ...sifoes.values(), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
       for (const g of [...Object.values(daMaquina), ...Object.values(doSifao)]) g.dispose();
     },
