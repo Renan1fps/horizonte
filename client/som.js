@@ -4,6 +4,7 @@ import { CONFIG } from '../shared/config.js';
 import { validarArma } from '../shared/economia.js';
 import { altura } from '../shared/terreno.js';
 import * as timbres from './sintese/timbres.js';
+import { DISPAROS, calcularDisparo } from './sintese/disparo.js';
 import { criarVozes } from './sintese/vozes.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
@@ -19,6 +20,9 @@ const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
+const VERSOES = 3;
+const TIRO_LONGE = 45; // m: daí em diante chega abafado, e o eco pesa mais
+const VOLUME_DO_TIRO = { lancadora: 2.6, matraca: 1.7, agulha: 3.2 };
 const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
 const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 0.42 }; // correr já nasce mais forte no timbre
 const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte
@@ -106,6 +110,7 @@ export function criarSom({
     param.setTargetAtTime(valor, ctx.currentTime, em);
   }
 
+  const disparos = new Map(); // arma e distância -> versões calculadas
   const folegos = new Map(); // id do sifão -> segundos até o próximo sopro
 
   const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
@@ -290,6 +295,25 @@ export function criarSom({
     else tocarEm(e, ALCANCE_DO_CUIDADO, som, camera, { volume: 0.8, prioridade: 3 });
   }
 
+  /** Três versões de cada, para dois tiros seguidos não soarem iguais. Prontas antes da primeira vez. */
+  function disparoDe(arma, longe) {
+    const chave = `${arma}/${longe}`;
+    if (!disparos.has(chave)) disparos.set(chave, []);
+    const lista = disparos.get(chave);
+    if (lista.length < VERSOES) lista.push(calcularDisparo(arma, ctx.sampleRate, { longe }));
+    return lista[Math.floor(Math.random() * lista.length)];
+  }
+
+  function prepararDisparos() {
+    const faltam = Object.keys(DISPAROS).flatMap((arma) => [false, true].flatMap((longe) => Array(VERSOES).fill([arma, longe])));
+    const proximo = () => {
+      if (faltam.length === 0) return;
+      disparoDe(...faltam.shift());
+      globalThis.requestIdleCallback?.(proximo);
+    };
+    globalThis.requestIdleCallback?.(proximo);
+  }
+
   const reagir = {
     capsula: (e, visao) => tocarCuidado(timbres.capsula(), e, e.autor, visao),
     recarga: (e, visao) => tocarCuidado(timbres.recarga(), e, e.autor, visao),
@@ -305,10 +329,19 @@ export function criarSom({
       tocarEm(e, alcanceDoPasso(postura, estado.jogadores.length), timbres.passo(quem?.camada ?? eu.camada, postura), camera);
     },
     tiro(e, { meuId, camera }) {
-      const { rajada, ruido } = CONFIG.armas[validarArma(e.dados?.arma)];
-      const timbre = rajada > 1 ? timbres.tiroDeRajada : timbres.tiro;
-      if (e.autor === meuId) tocarAqui(timbre(true), { prioridade: 7 });
-      else tocarEm(e, ruido, timbre(), camera, { prioridade: 6 });
+      const arma = validarArma(e.dados?.arma);
+      const { dura } = DISPAROS[arma];
+      if (e.autor === meuId) {
+        tocarAqui(timbres.tiro(disparoDe(arma, false), { dura }), { volume: VOLUME_DO_TIRO[arma], prioridade: 7 });
+        tocarAqui(timbres.ferrolho(arma), { volume: 0.6, prioridade: 3 });
+        return;
+      }
+      const d = Math.hypot(e.x - camera.x, e.z - camera.z);
+      const som = timbres.tiro(disparoDe(arma, d > TIRO_LONGE), { dura, atraso: d / 340 });
+      tocarEm(e, CONFIG.armas[arma].ruido, som, camera, { volume: VOLUME_DO_TIRO[arma], prioridade: 6 });
+    },
+    recarregou(e, visao) {
+      tocarCuidado(timbres.recarregar(CONFIG.armas[validarArma(e.dados?.arma)].recarregarSeg), e, e.autor, visao);
     },
     caiu(e, { meuId, camera }) {
       if (e.dados?.motivo !== 'maquina') return;
@@ -350,6 +383,7 @@ export function criarSom({
         mundo = ctx.createGain();
         mundo.connect(geral);
         vozes = criarVozes(ctx, mundo);
+        prepararDisparos();
       }
       return ctx.resume?.();
     },

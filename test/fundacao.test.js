@@ -75,7 +75,7 @@ test('criarPartida devolve os métodos do contrato', async () => {
     jogadores: [{ id: 'a', nome: 'A', cor: 0, equipamento }],
   });
   conferirMetodos(partida, [
-    'mover', 'interagir', 'largar', 'largarItem', 'usarCapsula', 'guardarArma', 'pular', 'atirar', 'lancarIsca', 'acenar', 'ausentar', 'voltar',
+    'mover', 'interagir', 'largar', 'largarItem', 'usarCapsula', 'recarregar', 'gatilho', 'guardarArma', 'pular', 'atirar', 'lancarIsca', 'acenar', 'ausentar', 'voltar',
     'passo', 'estado', 'mundo', 'drenarEventos', 'resultado', 'resumo', 'depurar',
   ]);
   assert.equal(partida.resultado(), null);

@@ -43,23 +43,38 @@ test('frente e lado seguem o olhar, e a aceleração leva uns 0,15 s', () => {
   perto(v, 3.2 * 0.95, 0.05);
 });
 
-test('fôlego: 8 s de corrida, 12 s para recuperar, e não alterna quando esgota', () => {
+test('segurar Shift mantém a corrida, sem limite de tempo', () => {
   let m = movimentoEm(0, 480);
-  let correu = 0;
-  const ida = { ...PARADA, correr: true };
-  for (let i = 0; i < 60 * 9; i++) {
-    m = mover(m, { ...ida, frente: i % 120 < 60 ? 1 : -1 }, QUADRO);
-    if (m.postura === 'correndo') correu += QUADRO;
+  for (let i = 0; i < 60 * 60; i++) {
+    m = mover(m, { ...PARADA, correr: true, frente: i % 120 < 60 ? 1 : -1 }, QUADRO);
+    assert.equal(m.postura, 'correndo');
   }
-  perto(correu, 8, 0.05);
-  assert.equal(m.postura, 'pe');
-  let descanso = 0;
-  m = { ...m, folego: 0, cansado: true };
-  while (m.folego < CONFIG.folegoSeg) {
-    m = mover(m, PARADA, QUADRO);
-    descanso += QUADRO;
-  }
-  perto(descanso, 12, 0.05);
+});
+
+test('a automática: um clique é um tiro, segurar avisa o servidor, e soltar ou o pente vazio param', (t) => {
+  const j = montar(t);
+  j.visao.eu.arma = 'matraca';
+  j.passar(0.1);
+  j.clicar(0); // só captura o mouse
+  j.clicar(0);
+  j.soltarBotao(0);
+  j.passar(0.5);
+  assert.equal(j.tirar('atirar').length, 1);
+  assert.equal(j.tirar('gatilho').length, 0);
+  j.clicar(0);
+  j.passar(0.4);
+  assert.deepEqual(j.tirar('gatilho').map((g) => g.apertado), [true]);
+  j.soltarBotao(0);
+  assert.deepEqual(j.tirar('gatilho').map((g) => g.apertado), [true, false]);
+  j.visao.eu.municao = 0;
+  j.passar(0.2);
+  j.clicar(0);
+  assert.equal(j.tirar('atirar').length, 2);
+  assert.equal(j.tirar('recarregar').length, 1, 'clicar vazio também recarrega');
+  j.tecla('KeyR');
+  assert.equal(j.tirar('recarregar').length, 2);
+  j.tecla('KeyV');
+  assert.equal(j.tirar('usarCapsula').length, 1);
 });
 
 test('andar contra um tronco desliza, sem travar nem tremer', () => {

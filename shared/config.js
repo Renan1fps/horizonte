@@ -29,7 +29,6 @@ export const CONFIG = {
   velocidade: { andar: 3.2, correr: 5.5, agachar: 1.5, nucleo: 2.4, semAr: 1.5 },
   // No último minuto a gravidade cai 55%: o pulo passa de 0,6 m para 1,3 m e dura o dobro.
   pulo: { impulso: 3.4, gravidade: 9.8, alivioNoFim: 0.55 },
-  folegoSeg: 8, folegoRecuperaSeg: 12,
 
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
@@ -51,18 +50,24 @@ export const CONFIG = {
              viagemDeDentroSeg: 22, raioDaCabine: 1.4 },
   nave: { x: 0, z: 15, raio: 5, alavancaSeg: 5, motorSeg: 60, embarcarSeg: 0.4, todosABordoSeg: 10 },
 
-  arma: { alcance: 40, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
+  arma: { acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
           // Guardada, anda e corre mais rápido; ainda abaixo da velocidade da máquina caçando.
           guardadaMult: 1.15, sacarSeg: 0.5,
           mirandoMult: 0.5 }, // da velocidade de quem anda
-  // A escolha de cada um na base. dano: em acertos de `maquina.vida` e de `sifao.vida`. dispersao: rad que o tiro
-  // pode fugir do olhar, da cintura e mirando. municao: a do coldre no nível 0; carga: tiros por ponto do
-  // coldre ou por extra comprado. coice: rad que cada tiro levanta o olhar.
+  // A escolha de cada um na base. dano: em acertos de `maquina.vida` e de `sifao.vida`; com
+  // `tirosNaMaquina`, bastam esses acertos em qualquer tamanho de grupo. dispersao: rad que o tiro pode fugir do
+  // olhar, da cintura e mirando. municao: a do coldre no nível 0, já com a do pente. coice: rad que cada tiro levanta o olhar.
+  // automatica: segurar o botão continua atirando, depois de `seguraSeg`, para um clique ser sempre um tiro só. ruidoCadaSeg: no fogo contínuo, um barulho a cada tanto.
+  // vista: graus de abertura ao mirar.
   armas: {
-    lancadora: { nome: 'Lançadora', municao: 8, carga: 1, rajada: 1, intervaloSeg: 0, cadenciaSeg: 0.6, ruido: 240,
+    lancadora: { nome: 'Lançadora', pente: 4, municao: 8, porColdre: 2, porExtra: 1, recarregarSeg: 2, cadenciaSeg: 0.6, ruido: 240, alcance: 40, vista: 42,
                  dano: { maquina: 1, sifao: 1 }, dispersao: { cintura: 0.035, mirando: 0 }, coice: 0 },
-    matraca:   { nome: 'Matraca', municao: 50, carga: 5, rajada: 5, intervaloSeg: 0.1, cadenciaSeg: 0.75, ruido: 300,
+    matraca:   { nome: 'Matraca', pente: 10, municao: 50, porColdre: 10, porExtra: 5, recarregarSeg: 1.8,
+                 automatica: true, seguraSeg: 0.2, cadenciaSeg: 0.1, ruido: 300, ruidoCadaSeg: 0.75,
+                 alcance: 40, vista: 42,
                  dano: { maquina: 0.2, sifao: 0.4 }, dispersao: { cintura: 0.06, mirando: 0.012 }, coice: 0.011 },
+    agulha:    { nome: 'Agulha', pente: 2, municao: 4, porColdre: 1, porExtra: 1, recarregarSeg: 2.8, cadenciaSeg: 2, ruido: 400, alcance: 150, vista: 13, luneta: true,
+                 tirosNaMaquina: 2, dano: { sifao: 2 }, dispersao: { cintura: 0.12, mirando: 0 }, coice: 0.05 },
   },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
@@ -75,29 +80,37 @@ export const CONFIG = {
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
-    raioAtaque: 2, raioCorpo: 1.2, raioSilencio: 40,
+    raioAtaque: 2, raioCorpo: 1.2,
+    // A cabeça vai à frente do corpo e também não entra em árvore. olha: até onde ela procura caminho.
+    cabeca: { aFrente: 1.8, raio: 0.45 }, folga: 1.25, olha: 7,
+     raioSilencio: 40,
     fome: [{ ate: 1 / 3, mult: 0.8 }, { ate: 2 / 3, mult: 1 }, { ate: 1, mult: 1.3 }], // partes da Maré
   },
 
   // Pequeno, surdo e atraído por quem respira: suga o ar de perto, até se fartar. Não derruba ninguém.
   sifao: {
-    vivos: [1, 2, 2, 3], total: [4, 6, 8, 10], // com 1 a 4 jogadores; o total limita os corpos
-    vida: 2, renasceSeg: 45, nasceLonge: 70, zMin: 125, zMax: 530, territorio: 28,
+    // Sorteados a cada partida, de tanto a tanto, com 1 a 4 jogadores. O total limita os corpos.
+    vivos: [[2, 3], [3, 5], [4, 7], [5, 9]], total: [[6, 9], [9, 13], [12, 17], [14, 21]],
+    vida: 2, renasceSeg: [20, 70], emBando: 0.4, bandoA: 7, mudaDeNinho: 0.25, nasceLonge: 70, zMin: 125, zMax: 530, territorio: 28,
     faro: { agachado: 6, pe: 15, correndo: 24 }, esqueceSeg: 4,
     // Mais lento que quem anda e mais rápido que quem leva o Núcleo.
     vagar: 1.1, seguir: 2.8, fugir: 3.6,
     sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 15, saciadoSeg: 25, feridoSeg: 0.7,
-    raioCorpo: 0.55, centro: 0.75, recuoDaNave: 9,
+    raioCorpo: 0.55, folga: 0.75, olha: 4, centro: 0.75, recuoDaNave: 9,
   },
   corposMax: 14,
 
   // No último sexto do tempo, em m/s na direção do Fundo. O passo mais lento é 1,5.
   puxada: { comeca: 5 / 6, velocidade: 0.6 },
 
+  // No último minuto do planeta os bichos perdem o chão: não caçam mais, sobem e são levados para o Fundo.
+  // erguem: metros acima do chão na Maré. leva: m/s.
+  soltos: { minutos: 1, maquinaErgue: 2.5, sifaoErgue: 4, leva: 5, giro: 1.1 },
+
   perfil: {
     mochila: 6, iscas: 2, compraExtra: 3, extraMax: 5,
     custoMelhoria: [10, 25, 50],
-    tanquePorNivel: 0.1, mochilaPorNivel: 2, coldrePorNivel: 2,
+    tanquePorNivel: 0.1, mochilaPorNivel: 2,
   },
   alcanceInteracao: 2.5,
   ausenteSeg: 120,

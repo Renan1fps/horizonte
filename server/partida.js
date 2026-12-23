@@ -19,14 +19,12 @@ import { criarSifao } from './sifao.js';
 
 const {
   ar: AR, arma: ARMA, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, nave: NAVE,
-  nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, velocidade: VELOCIDADE,
+  nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
 const RAIO_DO_JOGADOR = 0.4;
 const FOLGA_DA_POSICAO = 0.01; // diferença aceita entre a posição enviada e a colisão do servidor
 const SALDO_DE_MOVIMENTO_SEG = 1; // quanto movimento atrasado pode chegar de uma vez
-const FOLGA_DO_FOLEGO = 1.2;
-const FOLEGO_PARA_VOLTAR_A_CORRER_SEG = 1; // depois de esgotar
 const PEDIDO_DE_PULO_SEG = 0.2; // quem aperta um instante antes de tocar o chão pula ao tocar
 const LUGAR_NA_CABINE = 0.65; // m do centro, com mais de uma pessoa
 const PULSO_SEG = 1; // guincho e motor
@@ -97,7 +95,7 @@ function sortearMundo(semente) {
  */
 export function criarPartida(
   { partidaId, semente, jogadores: inscritos },
-  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes = SIFAO.vivos[inscritos.length - 1] } = {},
+  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes } = {},
 ) {
   const sorteado = sortearMundo(semente);
   let { itens, capsulas } = sorteado;
@@ -128,7 +126,9 @@ export function criarPartida(
   let pancada = 0; // dano que ainda não somou um acerto inteiro, para o atordoamento
   let maquinaVoltaEm = null; // tSeg em que chega outra, enquanto a última está morta
   let sifoes = []; // { id, bicho, vida }
-  let nascimentos = Array(quantosSifoes).fill(0); // tSeg em que cada sifão que falta chega
+  const deTantoATanto = ([min, max]) => min + Math.floor(sorteio() * (max - min + 1));
+  const totalDeSifoes = deTantoATanto(SIFAO.total[inscritos.length - 1]);
+  let nascimentos = Array(quantosSifoes ?? deTantoATanto(SIFAO.vivos[inscritos.length - 1])).fill(0); // tSeg em que cada sifão que falta chega
   let sifoesNascidos = 0;
   let corpos = []; // { id, tipo, x, z, rotY, em }
 
@@ -167,7 +167,9 @@ export function criarPartida(
     mochila: [], // { tipo, coletadoSeg }
     espacos: PERFIL.mochila + PERFIL.mochilaPorNivel * niveis.mochila,
     arma: validarArma(arma),
-    municao: armaDe(arma).municao + armaDe(arma).carga * (PERFIL.coldrePorNivel * niveis.coldre + extras.municao),
+    municao: armaDe(arma).pente, // o que está no pente
+    reserva: armaDe(arma).municao - armaDe(arma).pente + armaDe(arma).porColdre * niveis.coldre + armaDe(arma).porExtra * extras.municao,
+    recarregaSeg: null, // quanto falta para o pente novo
     iscas: PERFIL.iscas + extras.iscas,
     salto: noChao(),
     pediuPuloEm: -Infinity,
@@ -181,13 +183,11 @@ export function criarPartida(
     alvo: null,
     progresso: 0,
     saldoSeg: SALDO_DE_MOVIMENTO_SEG,
-    folegoSeg: CONFIG.folegoSeg * FOLGA_DO_FOLEGO,
-    correuSeg: 0,
-    cansado: false,
     passoSeg: 0,
     passadaM: 0,
     atirouEm: -Infinity,
-    rajada: { faltam: 0, proximoEm: 0 }, // balas que ainda saem do último disparo
+    gatilho: false, // a arma automática continua atirando
+    fezBarulhoEm: -Infinity, // o do tiro
     segPorCamada: { Crista: 0, Mata: 0, Fundo: 0 },
     arGasto: 0,
   }));
@@ -215,7 +215,7 @@ export function criarPartida(
   // Movimento
 
   function posturaEfetiva(j, postura) {
-    const podeCorrer = j.ar > 0 && !leva(j) && !j.cansado && !j.mirando;
+    const podeCorrer = j.ar > 0 && !leva(j) && !j.mirando;
     return postura === 'correndo' && !podeCorrer ? 'pe' : postura;
   }
 
@@ -258,7 +258,6 @@ export function criarPartida(
       j.passoSeg += andou / velocidade;
       j.passadaM += andou;
     }
-    if (j.postura === 'correndo') j.correuSeg += andou / velocidade;
     j.x = livre.x;
     j.z = livre.z;
     seguirPortador(j);
@@ -277,7 +276,7 @@ export function criarPartida(
     guincho.passageiros = guincho.passageiros.filter((id) => id !== j.id);
     if (j.noGuincho) sairDaCabine(j);
     if (j.naNave) descerDaNave(j);
-    Object.assign(j, { segurando: false, alvo: null, progresso: 0, mirando: false });
+    Object.assign(j, { segurando: false, alvo: null, progresso: 0, mirando: false, gatilho: false, recarregaSeg: null });
   }
 
   function cair(j, motivo) {
@@ -693,15 +692,6 @@ export function criarPartida(
       j.saldoSeg = Math.min(SALDO_DE_MOVIMENTO_SEG, j.saldoSeg + dt);
       const puxada = j.estado === 'ativo' && !j.noGuincho && !j.naNave ? velocidadeDaPuxada(planetaMin, j) : 0;
       j.puxadoM = Math.min(puxada * SALDO_DE_MOVIMENTO_SEG, j.puxadoM + puxada * dt);
-      if (j.correuSeg > 0) {
-        j.folegoSeg = Math.max(0, j.folegoSeg - j.correuSeg);
-        j.correuSeg = 0;
-      } else {
-        const recupera = (CONFIG.folegoSeg / CONFIG.folegoRecuperaSeg) * FOLGA_DO_FOLEGO * dt;
-        j.folegoSeg = Math.min(CONFIG.folegoSeg * FOLGA_DO_FOLEGO, j.folegoSeg + recupera);
-      }
-      if (j.folegoSeg <= 0) j.cansado = true;
-      else if (j.folegoSeg >= FOLEGO_PARA_VOLTAR_A_CORRER_SEG) j.cansado = false;
       while (j.passoSeg >= RUIDO.intervaloPassoSeg) {
         j.passoSeg -= RUIDO.intervaloPassoSeg;
         fazerSom('passo', j, RUIDO_DA_POSTURA[j.postura], j.id);
@@ -786,6 +776,15 @@ export function criarPartida(
     return melhor;
   }
 
+  /** Às vezes ele chega em bando: ao lado de outro que esteja longe de todos. */
+  function pertoDeOutro() {
+    if (sifoes.length === 0 || sorteio() >= SIFAO.emBando) return null;
+    const { x, z } = sifoes[Math.floor(sorteio() * sifoes.length)].bicho.estado();
+    const giro = sorteio() * Math.PI * 2;
+    const ponto = resolverColisao(x + Math.sin(giro) * SIFAO.bandoA, z + Math.cos(giro) * SIFAO.bandoA, SIFAO.folga);
+    return jogadores.every((j) => distancia(j, ponto) >= SIFAO.nasceLonge) ? ponto : null;
+  }
+
   function deixarCorpo(tipo, id, { x, z, rotY }, autor) {
     corpos.push({ id, tipo, x: arredondar(x), z: arredondar(z), rotY: arredondar(rotY), em: arredondar(tSeg) });
     if (corpos.length > CONFIG.corposMax) {
@@ -795,6 +794,9 @@ export function criarPartida(
     versao++;
     avisar('monstroMorreu', { x, z }, autor, { tipo, id });
   }
+
+  /** Quanto os bichos já perderam o chão, de 0 a 1. */
+  const solto = () => Math.min(1, Math.max(0, 1 - (CONFIG.mareMin - planetaMin) / SOLTOS.minutos));
 
   function ferirMaquina(autor, dano) {
     vidaDaMaquina -= dano;
@@ -816,17 +818,48 @@ export function criarPartida(
     if (alvo.vida > 1e-9) return;
     contagem.sifoesMortos++;
     sifoes = sifoes.filter((s) => s !== alvo);
-    nascimentos.push(tSeg + SIFAO.renasceSeg);
+    nascimentos.push(tSeg + deTantoATanto(SIFAO.renasceSeg));
     deixarCorpo('sifao', alvo.id, alvo.bicho.estado(), autor);
   }
 
   // Tiros
 
-  const podeAtirar = (j) => j.estado === 'ativo' && !leva(j) && !j.naNave && !j.armaGuardada && j.municao > 0;
+  /** Metros acima do chão de um bicho solto. Cada sifão sobe um tanto. */
+  const alturaSolta = (id, ate) => arredondar(ate * solto() ** 2 * (1 - 0.35 * ((Number(id.slice(1)) * 0.618) % 1)));
+
+  const comArma = (j) => j.estado === 'ativo' && !leva(j) && !j.naNave && !j.armaGuardada;
+  const podeAtirar = (j) => comArma(j) && j.recarregaSeg === null && j.municao > 0;
+
+  /** O que o estado diz de um bicho solto. Antes do fim, nada: poupa a rede. */
+  const soltoEm = (id, ate) => (solto() > 0 ? { solto: arredondar(solto()), ergue: alturaSolta(id, ate) } : null);
+
+  function comecarRecarga(j) {
+    if (!comArma(j) || j.recarregaSeg !== null || j.reserva <= 0 || j.municao >= armaDe(j.arma).pente) return;
+    j.recarregaSeg = armaDe(j.arma).recarregarSeg;
+    j.gatilho = false;
+    avisar('recarregou', j, j.id, { arma: j.arma });
+  }
+
+  /** As balas que sobraram no pente voltam para a reserva. Largar a arma no meio perde só o tempo. */
+  function passoDasRecargas(dt) {
+    for (const j of jogadores) {
+      if (j.recarregaSeg === null) continue;
+      if (!comArma(j)) {
+        j.recarregaSeg = null;
+        continue;
+      }
+      j.recarregaSeg -= dt;
+      if (j.recarregaSeg > 1e-9) continue;
+      const entram = Math.min(armaDe(j.arma).pente - j.municao, j.reserva);
+      j.municao += entram;
+      j.reserva -= entram;
+      j.recarregaSeg = null;
+    }
+  }
 
   function soltarBala(j, rotY, rotX) {
     j.municao--;
-    const { dispersao, dano } = armaDe(j.arma);
+    const { dispersao, dano, tirosNaMaquina, alcance } = armaDe(j.arma);
     const maior = dispersao[j.mirando ? 'mirando' : 'cintura'];
     if (maior > 0) {
       const foge = Math.sqrt(sorteado.aleatorioDaMira()) * maior;
@@ -848,11 +881,11 @@ export function criarPartida(
       };
       const ao = ate.x * dir.x + ate.y * dir.y + ate.z * dir.z;
       const erro = Math.hypot(ate.x - dir.x * ao, ate.y - dir.y * ao, ate.z - dir.z * ao);
-      return ao < 0 || ao > ARMA.alcance || erro > raio ? null : ao;
+      return ao < 0 || ao > alcance || erro > raio ? null : ao;
     };
-    const naMira = sifoes.map((sifao) => ({ sifao, lugar: sifao.bicho.estado(), raio: SIFAO.raioCorpo, centro: SIFAO.centro }));
+    const naMira = sifoes.map((sifao) => ({ sifao, lugar: sifao.bicho.estado(), raio: SIFAO.raioCorpo, centro: SIFAO.centro + alturaSolta(sifao.id, SOLTOS.sifaoErgue) }));
     if (maquinaVoltaEm === null) {
-      naMira.push({ sifao: null, lugar: maquina.estado(), raio: CONFIG.maquina.raioCorpo, centro: CENTRO_DA_MAQUINA });
+      naMira.push({ sifao: null, lugar: maquina.estado(), raio: CONFIG.maquina.raioCorpo, centro: CENTRO_DA_MAQUINA + alturaSolta('m0', SOLTOS.maquinaErgue) });
     }
     const tocado = naMira
       .map((a) => ({ ...a, ao: ateOnde(a.lugar, a.centro, a.raio) }))
@@ -861,25 +894,33 @@ export function criarPartida(
     if (!tocado) return;
     const caminho = { x: dir.x * tocado.ao, z: dir.z * tocado.ao };
     if (TRONCOS.some((t) => entradaNoCirculo(j, caminho, t, t.raio) !== null)) return;
-    avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma });
+    avisar('acerto', tocado.lugar, j.id, { tipo: tocado.sifao ? 'sifao' : 'maquina', id: tocado.sifao?.id, arma: j.arma, ...(solto() > 0 && { ergue: alturaSolta(tocado.sifao?.id ?? 'm0', tocado.sifao ? SOLTOS.sifaoErgue : SOLTOS.maquinaErgue) }) });
     if (tocado.sifao) ferirSifao(tocado.sifao, j.id, dano.sifao);
-    else ferirMaquina(j.id, dano.maquina);
+    else ferirMaquina(j.id, tirosNaMaquina ? VIDA_DA_MAQUINA / tirosNaMaquina : dano.maquina);
   }
 
-  function passoDasRajadas() {
+  /** Um tiro, com o barulho dele: em fogo contínuo, a máquina ouve um a cada `ruidoCadaSeg`. */
+  function disparar(j, rotY, rotX) {
+    const { ruido, ruidoCadaSeg = 0 } = armaDe(j.arma);
+    j.atirouEm = tSeg;
+    if (tSeg - j.fezBarulhoEm >= ruidoCadaSeg - 1e-9) {
+      j.fezBarulhoEm = tSeg;
+      fazerSom('tiro', j, ruido, j.id);
+    }
+    soltarBala(j, rotY, rotX);
+    if (j.municao === 0) comecarRecarga(j); // vazio, troca sozinho
+  }
+
+  function passoDosGatilhos() {
     for (const j of jogadores) {
-      if (j.rajada.faltam <= 0 || tSeg < j.rajada.proximoEm - 1e-9) continue;
-      if (!podeAtirar(j)) {
-        j.rajada.faltam = 0;
-        continue;
-      }
-      j.rajada.faltam--;
-      j.rajada.proximoEm += armaDe(j.arma).intervaloSeg;
-      soltarBala(j, j.rotY, j.rotX);
+      if (!j.gatilho) continue;
+      if (!podeAtirar(j)) j.gatilho = false;
+      else if (tSeg - j.atirouEm >= armaDe(j.arma).cadenciaSeg - 1e-9) disparar(j, j.rotY, j.rotX);
     }
   }
 
   function passoDosNascimentos() {
+    if (solto() > 0) return; // ninguém mais chega
     if (maquinaVoltaEm !== null && tSeg >= maquinaVoltaEm) {
       const { maquina: M } = CONFIG;
       const ponto = sortearNascimento(M.nasceLonge, M.ronda.zMin, CONFIG.vale.zMax, M.raioCorpo);
@@ -894,14 +935,18 @@ export function criarPartida(
     if (chegam.length === 0) return;
     nascimentos = nascimentos.filter((em) => em > tSeg);
     for (const _ of chegam) {
-      if (sifoesNascidos >= SIFAO.total[inscritos.length - 1]) break;
+      if (sifoesNascidos >= totalDeSifoes) break;
       sifoesNascidos++;
-      const ponto = sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin, SIFAO.zMax, SIFAO.raioCorpo);
+      const ponto = pertoDeOutro() ?? sortearNascimento(SIFAO.nasceLonge, SIFAO.zMin, SIFAO.zMax, SIFAO.folga);
       sifoes.push({ id: `s${proximoId++}`, bicho: criarSifao({ ...ponto, aleatorio: sorteio }), vida: SIFAO.vida });
     }
   }
 
   function passoDosSifoes(dt) {
+    if (solto() > 0) {
+      for (const { bicho } of sifoes) bicho.arrastar(dt, solto());
+      return;
+    }
     const aoAlcance = jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && !j.naNave);
     for (const { id, bicho } of sifoes) {
       const { sugando, ar, comecou } = bicho.passo(dt, aoAlcance);
@@ -915,6 +960,10 @@ export function criarPartida(
 
   function passoDaMaquina(dt) {
     if (maquinaVoltaEm !== null) return [];
+    if (solto() > 0) {
+      maquina.arrastar?.(dt, solto());
+      return [];
+    }
     const visiveis = jogadores
       .filter((j) => !j.noGuincho && !j.naNave) // na cabine, ninguém é atacado
       .map(({ id, x, z, estado }) => ({ id, x, z, estado }));
@@ -964,7 +1013,7 @@ export function criarPartida(
     const valorDaMochila = (j) => j.mochila.reduce((soma, { tipo }) => soma + ITENS[tipo].valor, 0);
     // Os tiros e iscas de sempre são gastos primeiro; o que sobrar até o comprado é extra.
     const extrasQueSobraram = (j) =>
-      Math.min(Math.floor(j.municao / armaDe(j.arma).carga), j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
+      Math.min(Math.floor((j.municao + j.reserva) / armaDe(j.arma).porExtra), j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
 
     resultado = {
       partidaId,
@@ -993,7 +1042,7 @@ export function criarPartida(
   function comecarColapso() {
     colapsoRestaSeg = CONFIG.colapsoSeg;
     planetaMin = CONFIG.mareMin;
-    for (const j of jogadores) Object.assign(j, { segurando: false, alvo: null, progresso: 0, mirando: false, postura: 'pe' });
+    for (const j of jogadores) Object.assign(j, { segurando: false, alvo: null, progresso: 0, mirando: false, gatilho: false, postura: 'pe' });
     avisar('mareChegou');
   }
 
@@ -1063,7 +1112,13 @@ export function criarPartida(
       avisar('largouItem', lugar, id, { tipo });
     },
 
-    /** R: respira uma cápsula guardada na mochila. */
+    /** R: troca o pente. */
+    recarregar(id) {
+      const j = jogando(id);
+      if (j) comecarRecarga(j);
+    },
+
+    /** V: respira uma cápsula guardada na mochila. */
     usarCapsula(id) {
       const j = jogando(id);
       const i = j ? j.mochila.findIndex(({ tipo }) => tipo === 'capsula') : -1;
@@ -1077,7 +1132,7 @@ export function criarPartida(
       const j = jogando(id);
       if (!j || j.armaGuardada === guardada) return;
       j.armaGuardada = guardada;
-      if (guardada) j.mirando = false;
+      if (guardada) Object.assign(j, { mirando: false, gatilho: false, recarregaSeg: null });
       if (!guardada) j.atirouEm = Math.max(j.atirouEm, tSeg + ARMA.sacarSeg - armaDe(j.arma).cadenciaSeg);
     },
 
@@ -1086,17 +1141,18 @@ export function criarPartida(
       if (j) j.pediuPuloEm = tSeg;
     },
 
-    /** Um disparo: um tiro, ou uma rajada que continua sozinha para onde a pessoa estiver olhando. */
+    /** Um tiro. */
     atirar(id, { rotY, rotX }) {
       const j = jogando(id);
-      if (!j) return;
-      const { cadenciaSeg, rajada, intervaloSeg, ruido } = armaDe(j.arma);
       // Um passo de folga, porque a mensagem pode chegar adiantada em relação à anterior.
-      if (tSeg - j.atirouEm < cadenciaSeg - 1 / CONFIG.tickHz - 1e-9 || !podeAtirar(j)) return;
-      j.atirouEm = tSeg;
-      j.rajada = { faltam: rajada - 1, proximoEm: tSeg + intervaloSeg };
-      fazerSom('tiro', j, ruido, id); // a rajada inteira é um barulho só, e mais longo
-      soltarBala(j, rotY, rotX);
+      if (!j || !podeAtirar(j) || tSeg - j.atirouEm < armaDe(j.arma).cadenciaSeg - 1 / CONFIG.tickHz - 1e-9) return;
+      disparar(j, rotY, rotX);
+    },
+
+    /** O botão continua apertado: a arma automática atira sozinha para onde a pessoa olha, até soltar. */
+    gatilho(id, apertado) {
+      const j = jogando(id);
+      if (j) j.gatilho = apertado && armaDe(j.arma).automatica === true && podeAtirar(j);
     },
 
     /** Botão direito: anda devagar e atira reto. */
@@ -1146,7 +1202,8 @@ export function criarPartida(
       passoDoTempo(dt);
       passoDasInteracoes(dt);
       passoDosSaltos(dt);
-      passoDasRajadas();
+      passoDasRecargas(dt);
+      passoDosGatilhos();
       passoDoGuincho(dt);
       passoDosSons(dt);
       passoDosNascimentos();
@@ -1184,6 +1241,8 @@ export function criarPartida(
           mochila: j.mochila.map(({ tipo }) => tipo),
           espacos: j.espacos,
           municao: j.municao,
+          reserva: j.reserva,
+          recarregaSeg: j.recarregaSeg === null ? null : arredondar(j.recarregaSeg),
           iscas: j.iscas,
           arma: j.arma,
           armaGuardada: j.armaGuardada,
@@ -1195,9 +1254,14 @@ export function criarPartida(
           progresso: arredondar(j.progresso),
         })),
         maquina: maquinaVoltaEm === null
-          ? { ...maquina.estado(), ...(colapsoRestaSeg !== null && { estado: 'vagar' }), vida: arredondar(Math.max(0, vidaDaMaquina) / VIDA_DA_MAQUINA) }
+          ? {
+            ...maquina.estado(), vida: arredondar(Math.max(0, vidaDaMaquina) / VIDA_DA_MAQUINA),
+            ...soltoEm('m0', SOLTOS.maquinaErgue),
+          }
           : { ...maquina.estado(), estado: 'morta', vida: 0 },
-        sifoes: sifoes.map(({ id, bicho }) => ({ id, ...bicho.estado(), ...(colapsoRestaSeg !== null && { estado: 'vagar' }) })),
+        sifoes: sifoes.map(({ id, bicho }) => ({
+          id, ...bicho.estado(), ...soltoEm(id, SOLTOS.sifaoErgue),
+        })),
         guincho: {
           pos: arredondar(guincho.pos), operador: guincho.operador, passageiros: [...guincho.passageiros],
           destino: guincho.destino,

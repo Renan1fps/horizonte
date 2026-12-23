@@ -28,6 +28,11 @@ function misturarAngulo(a, b, t) {
 
 const misturarPosicao = (a, b, t) => ({ x: misturar(a.x, b.x, t), z: misturar(a.z, b.z, t) });
 
+/** O quanto um bicho já perdeu o chão no fim. */
+const misturarSolto = (a, b, t) => ({
+  solto: misturar(a.solto ?? 0, b.solto ?? 0, t), ergue: misturar(a.ergue ?? 0, b.ergue ?? 0, t),
+});
+
 /** O que é contínuo é misturado; o resto vem do estado mais novo. */
 function misturarEstados(a, b, t) {
   const antes = new Map(a.jogadores.map((j) => [j.id, j]));
@@ -55,10 +60,13 @@ function misturarEstados(a, b, t) {
       ...b.maquina,
       ...misturarPosicao(a.maquina, b.maquina, t),
       rotY: misturarAngulo(a.maquina.rotY, b.maquina.rotY, t),
+      ...misturarSolto(a.maquina, b.maquina, t),
     },
     sifoes: (b.sifoes ?? []).map((s) => {
       const anterior = sifoesAntes.get(s.id);
-      return anterior ? { ...s, ...misturarPosicao(anterior, s, t), rotY: misturarAngulo(anterior.rotY, s.rotY, t) } : s;
+      return anterior ? {
+        ...s, ...misturarPosicao(anterior, s, t), rotY: misturarAngulo(anterior.rotY, s.rotY, t), ...misturarSolto(anterior, s, t),
+      } : s;
     }),
     guincho: { ...b.guincho, pos: misturar(a.guincho.pos, b.guincho.pos, t) },
     nucleo: { ...b.nucleo, ...misturarPosicao(a.nucleo, b.nucleo, t) },

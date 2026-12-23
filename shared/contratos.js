@@ -2,7 +2,7 @@
 /** @typedef {'ativo'|'caido'|'morto'|'ausente'|'extraido'|'perdido'} EstadoJogador */
 /** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'|'morta'} EstadoMaquina */
 /** @typedef {'vagar'|'seguir'|'sugar'|'saciado'|'ferido'} EstadoSifao */
-/** @typedef {'lancadora'|'matraca'} Arma  as chaves de CONFIG.armas */
+/** @typedef {'lancadora'|'matraca'|'agulha'} Arma  as chaves de CONFIG.armas */
 /** @typedef {'sucata'|'cristal'|'capsula'} TipoItem */
 /** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
 /** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
@@ -33,7 +33,9 @@
  *  @property {EstadoJogador} estado
  *  @property {number} restaSeg            queda, falta de ar ou ausência
  *  @property {TipoItem[]} mochila @property {number} espacos
- *  @property {number} municao @property {number} iscas
+ *  @property {number} municao  no pente @property {number} reserva
+ *  @property {number|null} recarregaSeg  quanto falta para o pente novo
+ *  @property {number} iscas
  *  @property {Arma} arma                 a escolhida na base; não muda até o fim
  *  @property {boolean} armaGuardada       anda mais rápido e não atira
  *  @property {boolean} mirando            botão direito: anda devagar e atira reto
@@ -51,9 +53,10 @@
  *  @property {number|null} colapsoRestaSeg  da Maré ao resumo, de CONFIG.colapsoSeg a 0; antes dela, nulo. Nesse
  *    tempo o mundo do servidor fica parado, ninguém controla nada e o estado de cada um é o do momento da Maré
  *  @property {JogadorEstado[]} jogadores
- *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina,vida:number}} maquina  vida de 0 a 1;
+ *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina,vida:number,
+ *    solto:number,ergue:number}} maquina  vida de 0 a 1; solto: quanto já perdeu o chão, de 0 a 1; ergue: metros acima dele (os dois só no fim);
  *    'morta' até a próxima chegar: o corpo dela está em Mundo.corpos
- *  @property {{id:string,x:number,z:number,rotY:number,estado:EstadoSifao}[]} sifoes  só os vivos
+ *  @property {{id:string,x:number,z:number,rotY:number,estado:EstadoSifao,solto:number,ergue:number}[]} sifoes  só os vivos
  *  @property {{pos:number, operador:string|null, passageiros:string[], destino:0|1|null}} guincho  pos 0 em
  *    cima, 1 embaixo; destino é nulo com a cabine parada
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo

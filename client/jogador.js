@@ -15,7 +15,6 @@ const { velocidade: VELOCIDADE, nave: NAVE } = CONFIG;
 
 export const RAIO = 0.4;
 const ACELERACAO_SEG = 0.05; // constante de tempo: 95% da velocidade em 0,15 s
-const FOLEGO_PARA_VOLTAR_A_CORRER = 1; // o mesmo de server/partida.js
 const DT_MAXIMO = 0.1;
 
 const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05, caido: 0.45 };
@@ -37,8 +36,8 @@ const CHAVE_DO_BALANCO = 'horizonte.balanco';
 const ESPECTADOR = { distancia: 3.2, altura: 2.1 };
 
 // A queda vista por quem cai: vira para a máquina, leva o golpe e tomba, ainda olhando para ela.
-/** Botão direito: a vista fecha e o mouse fica mais lento na mesma medida. */
-const ABERTURA = { normal: 70, mirando: 42, porSeg: 13 };
+/** Botão direito: a vista fecha até a `vista` da arma, e o mouse fica mais lento na mesma medida. */
+const ABERTURA = { normal: 70, porSeg: 13 };
 
 const QUEDA = { vira: 0.25, golpe: 0.4, tomba: 0.55, fim: 1.9, olhar: 0.2, olharCaido: 0.3, inclina: 0.85 };
 
@@ -47,7 +46,7 @@ const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
 
 /**
  * Um passo do movimento, puro: serve ao jogo e ao teste.
- * @typedef {{x:number, z:number, vx:number, vz:number, folego:number, cansado:boolean,
+ * @typedef {{x:number, z:number, vx:number, vz:number,
  *   postura:'pe'|'agachado'|'correndo'}} Movimento
  * @param {Movimento} m
  * @param {{frente:number, lado:number, correr:boolean, agachar:boolean, rotY:number,
@@ -60,7 +59,7 @@ export function mover(m, entrada, dt) {
   const tamanho = Math.hypot(frente, lado);
   const parado = tamanho === 0;
 
-  const correndo = entrada.correr && !parado && !semAr && !nucleo && !m.cansado && !entrada.mirando;
+  const correndo = entrada.correr && !parado && !semAr && !nucleo && !entrada.mirando;
   const postura = correndo ? 'correndo' : entrada.agachar ? 'agachado' : 'pe';
   const leve = entrada.armaGuardada ? CONFIG.arma.guardadaMult : 1;
   let velocidade = { pe: VELOCIDADE.andar * leve, correndo: VELOCIDADE.correr * leve, agachado: VELOCIDADE.agachar }[postura];
@@ -80,16 +79,12 @@ export function mover(m, entrada, dt) {
   if (parado && Math.hypot(vx, vz) < 0.01) vx = vz = 0;
 
   const { x, z } = resolverColisao(m.x + vx * dt, m.z + vz * dt, RAIO);
-  const folego = correndo
-    ? Math.max(0, m.folego - dt)
-    : Math.min(CONFIG.folegoSeg, m.folego + (CONFIG.folegoSeg / CONFIG.folegoRecuperaSeg) * dt);
-  const cansado = folego === 0 || (m.cansado && folego < FOLEGO_PARA_VOLTAR_A_CORRER);
-  return { x, z, vx, vz, folego, cansado, postura };
+  return { x, z, vx, vz, postura };
 }
 
 /** @returns {Movimento} */
 export function movimentoEm(x, z) {
-  return { x, z, vx: 0, vz: 0, folego: CONFIG.folegoSeg, cansado: false, postura: 'pe' };
+  return { x, z, vx: 0, vz: 0, postura: 'pe' };
 }
 
 function lerNumero(chave, padrao, min, max) {
@@ -138,7 +133,8 @@ export function criarJogador({ camera, elemento, enviar }) {
   let passada = 0; // meia volta por pé
   let passos = []; // posturas dos pés que tocaram o chão desde a última leitura
   let forcaDoBalanco = 0;
-  let gatilho = false; // o botão esquerdo continua apertado
+  let gatilho = null; // com o botão esquerdo apertado, há quantos segundos
+  let emFogo = false; // o servidor já sabe que a arma automática deve continuar
   let recuo = 0; // rad que os tiros levantaram o olhar e ainda não voltaram
   let ultimoTiro = -Infinity;
   let relogio = 0;
@@ -173,6 +169,15 @@ export function criarJogador({ camera, elemento, enviar }) {
     enviar('mirar', { mirando });
   }
 
+  /** A vista só fecha com a arma pronta: trocando o pente, o olho sai da mira. */
+  const naMira = () => mirando && eu.recarregaSeg == null;
+
+  function soltarGatilho() {
+    gatilho = null;
+    if (emFogo) enviar('gatilho', { apertado: false });
+    emFogo = false;
+  }
+
   const maosLivres = () => eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !colapso;
 
   /** Põe a isca na mão, com o arco à vista. A mesma tecla guarda de volta. */
@@ -184,7 +189,7 @@ export function criarJogador({ camera, elemento, enviar }) {
 
   function soltarTudo() {
     teclas.clear();
-    gatilho = false;
+    soltarGatilho();
     mirar(false);
     interagir(false);
   }
@@ -216,15 +221,22 @@ export function criarJogador({ camera, elemento, enviar }) {
   const minhaArma = () => CONFIG.armas[validarArma(eu?.arma)];
 
   function disparar() {
-    if (eu.municao <= 0 || relogio - ultimoTiro < minhaArma().cadenciaSeg) return;
+    if (eu.municao <= 0) enviar('recarregar');
+    if (eu.municao <= 0 || eu.recarregaSeg != null || relogio - ultimoTiro < minhaArma().cadenciaSeg) return;
     ultimoTiro = relogio;
     enviar('atirar', { rotY, rotX });
   }
 
-  /** O botão preso repete a rajada. E cada tiro que sai levanta o olhar, que volta sozinho. */
+  /** Um clique é um tiro. Segurando a automática, o servidor atira até soltar ou esvaziar o pente. E cada tiro que sai levanta o olhar, que volta sozinho. */
   function passoDaArma(dt, eventos = []) {
-    if (!maosLivres() || armaGuardada || iscaNaMao) gatilho = false;
-    else if (gatilho && minhaArma().rajada > 1) disparar();
+    if (!maosLivres() || armaGuardada || iscaNaMao || eu.municao <= 0 || eu.recarregaSeg != null) soltarGatilho();
+    else if (gatilho !== null && minhaArma().automatica && !emFogo) {
+      gatilho += dt;
+      if (gatilho >= minhaArma().seguraSeg) {
+        emFogo = true;
+        enviar('gatilho', { apertado: true });
+      }
+    }
     const { coice } = minhaArma();
     for (const e of eventos) {
       if (e.nome !== 'tiro' || e.autor !== eu.id || coice === 0) continue;
@@ -266,7 +278,8 @@ export function criarJogador({ camera, elemento, enviar }) {
   const aoApertar = {
     Space: pular,
     KeyF: () => guardarArma(!armaGuardada),
-    KeyR: () => enviar('usarCapsula'),
+    KeyR: () => enviar('recarregar'),
+    KeyV: () => enviar('usarCapsula'),
     KeyI: () => mostrarInventario(!inventario),
     KeyC: () => { agachado = !agachado; },
     KeyE: () => interagir(true),
@@ -320,13 +333,13 @@ export function criarJogador({ camera, elemento, enviar }) {
       return;
     }
     if (e.button === 0) {
-      gatilho = true;
+      gatilho = 0;
       disparar();
     }
   }
 
   function aoSoltarBotao(e) {
-    if (e.button === 0) gatilho = false;
+    if (e.button === 0) soltarGatilho();
     if (e.button === 2) mirar(false);
   }
 
@@ -414,7 +427,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function fecharVista(dt) {
-    const alvo = mirando ? ABERTURA.mirando : ABERTURA.normal;
+    const alvo = naMira() ? minhaArma().vista : ABERTURA.normal;
     if (camera.fov === alvo) return;
     const fov = camera.fov + (alvo - camera.fov) * (1 - Math.exp(-dt * ABERTURA.porSeg));
     camera.fov = Math.abs(fov - alvo) < 0.05 ? alvo : fov;
@@ -549,7 +562,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       const antes = m;
       let postura = 'caido';
       if (eu.noGuincho) {
-        m = { ...movimentoEm(noServidor.x, noServidor.z), folego: m.folego, cansado: m.cansado };
+        m = movimentoEm(noServidor.x, noServidor.z);
         postura = agachado ? 'agachado' : 'pe';
       } else if (eu.estado === 'caido') {
         m = { ...m, vx: 0, vz: 0, postura: 'pe' };
@@ -592,7 +605,7 @@ export function criarJogador({ camera, elemento, enviar }) {
     },
 
     /** Botão direito e tecla `T`: o que está nas mãos, para a arma, o arco e a interface. */
-    maos: () => ({ mirando, iscaNaMao }),
+    maos: () => ({ mirando: eu !== null && naMira(), iscaNaMao }),
 
     /** Os meus passos desde a última chamada, no instante em que a câmera baixa. */
     passos: () => passos.splice(0),
