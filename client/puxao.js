@@ -4,6 +4,7 @@ import {
   BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh,
   Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
+import { CONFIG } from '../shared/config.js';
 import { gerador } from '../shared/terreno.js';
 import { AR, GLSL_INCLINACAO, criarMaterial } from './shaders/atmosfera.js';
 import { GLSL_ROCHA } from './shaders/chao.js';
@@ -11,6 +12,7 @@ import { FOLHAS_AO_VENTO } from './shaders/luzes.js';
 
 const PEDRAS = { quantas: 80, lado: 44 }; // num quadrado que anda com a câmera
 const BLOCOS = { quantos: 54 };
+const PEDACOS = { quantos: 44, lado: 150 }; // arrancados das paredes do vale, fora do corredor
 const FOLHAS = 520;
 const COMECA = 0.04; // de atração; antes disto nada é desenhado
 
@@ -44,9 +46,10 @@ function instancias(scene, geometria, material, quantas) {
 
 /**
  * @param {{scene: import('three').Scene, geometria: import('three').BufferGeometry,
- *   texturas: object, alturaEm: (x:number, z:number) => number}} opcoes  geometria de uma pedra de raio 1
+ *   texturas: object, alturaEm: (x:number, z:number) => number}} opcoes  geometria de uma pedra de raio 1;
+ *   geometriaDoPedaco é a mesma, mais simples
  */
-export function criarPuxao({ scene, geometria, texturas, alturaEm }) {
+export function criarPuxao({ scene, geometria, geometriaDoPedaco, texturas, alturaEm }) {
   const sorteio = gerador(149);
   // A rocha é presa à pedra, que gira no ar; por isso `vLocal`, e não o lugar no mundo.
   const daRocha = (nome) => ({
@@ -63,6 +66,7 @@ export function criarPuxao({ scene, geometria, texturas, alturaEm }) {
     neblina: `mix(gl_FragColor.rgb, corDoAr(normalize(vMundo - cameraPosition)) * .8,
       mix(.3, .9, uFechado) + .3 * smoothstep(500., 1900., distance(vMundo, cameraPosition)) * (1. - uFechado))`,
   }), BLOCOS.quantos);
+  const paredes = instancias(scene, geometriaDoPedaco, criarMaterial({}, daRocha('pedaco-da-parede')), PEDACOS.quantos);
   const folhas = folhasAoVento(scene);
 
   const eixo = () => new Vector3(sorteio() - 0.5, sorteio() - 0.5, sorteio() - 0.5).normalize();
@@ -77,6 +81,11 @@ export function criarPuxao({ scene, geometria, texturas, alturaEm }) {
       sorte: sorteio(), fase: sorteio(), tamanho: 3 + sorteio() ** 2.5 * 19, eixo: eixo(),
     };
   });
+
+  const pedacos = Array.from({ length: PEDACOS.quantos }, () => ({
+    x: (sorteio() < 0.5 ? -1 : 1) * (CONFIG.vale.meiaLargura + 3 + sorteio() ** 1.5 * 45), z: sorteio() * PEDACOS.lado,
+    sorte: sorteio(), fase: sorteio(), tamanho: 0.7 + sorteio() ** 2.5 * 3.4, eixo: eixo(),
+  }));
 
   let tempo = 0;
   const matriz = new Matrix4();
@@ -129,17 +138,43 @@ export function criarPuxao({ scene, geometria, texturas, alturaEm }) {
     longe.instanceMatrix.needsUpdate = true;
   }
 
+  const EIXO_Z = new Vector3(0, 0, 1);
+  const puxa = new Vector3();
+  const solto = new Quaternion();
+  /** Saem da parede devagar, aceleram e se esticam na direção do buraco negro. */
+  function moverPedacos(camera, desfez) {
+    const { lado } = PEDACOS;
+    puxa.copy(AR.uParaLuz.value).setY(Math.max(AR.uParaLuz.value.y, 0) + 0.6).normalize();
+    giro.setFromUnitVectors(EIXO_Z, puxa);
+    pedacos.forEach((p, i) => {
+      const solta = suave(p.sorte * 0.75, p.sorte * 0.75 + 0.2, desfez);
+      const t = (tempo * (0.022 + p.sorte * 0.02) + p.fase) % 1;
+      const dz = voltar(p.z - camera.position.z, lado) - lado * 0.35;
+      const z = camera.position.z + dz;
+      pos.set(p.x, alturaEm(p.x, z) + p.tamanho * 0.2, z).addScaledVector(puxa, t * t * (30 + 55 * desfez));
+      const some = suave(0, 0.08, t) * (1 - suave(0.8, 1, t)) * (1 - suave(lado * 0.52, lado * 0.64, dz)) * suave(-lado * 0.35, -lado * 0.25, dz);
+      const tamanho = Math.max(p.tamanho * solta * some, 1e-5);
+      const estica = 1 + 3.2 * t * t * desfez;
+      escala.set(tamanho / Math.sqrt(estica), tamanho / Math.sqrt(estica), tamanho * estica);
+      solto.setFromAxisAngle(EIXO_Z, p.fase * 6 + tempo * 0.2 * (p.sorte - 0.5)).premultiply(giro);
+      paredes.setMatrixAt(i, matriz.compose(pos, solto, escala));
+    });
+    paredes.instanceMatrix.needsUpdate = true;
+  }
+
   const paraLa = new Vector3();
   return {
-    /** @param {number} dt @param {import('three').Camera} camera @param {number} atracao de 0 a 1 */
-    atualizar(dt, camera, atracao) {
+    /** @param {number} dt @param {import('three').Camera} camera @param {number} atracao de 0 a 1 @param {number} desfez de 0 a 1 */
+    atualizar(dt, camera, atracao, desfez) {
       const ha = atracao > COMECA;
       perto.visible = longe.visible = folhas.malha.visible = ha;
+      paredes.visible = desfez > 0.01;
       if (!ha) return;
       tempo += dt * (0.6 + atracao);
       paraLa.copy(AR.uParaLuz.value).setY(0).normalize();
       moverPedras(camera, atracao, paraLa);
       moverBlocos(atracao, paraLa);
+      if (paredes.visible) moverPedacos(camera, desfez);
       const { uDeriva, uTempo } = folhas.uniforms;
       uTempo.value = tempo;
       uDeriva.value.addScaledVector(paraLa, dt * (0.6 + 7 * atracao));

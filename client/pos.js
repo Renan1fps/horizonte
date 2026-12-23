@@ -55,6 +55,7 @@ export function criarPos({ renderer, scene, camera, luz }) {
     blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, transparent: true,
   });
   const saida = passada(SAIDA, {
+    uBuracoNaTela: { value: new Vector3() }, uEntorta: { value: 0 }, uTempo: { value: 0 },
     uBloom: { value: null }, uQuantoBloom: { value: 0.05 }, uNitidez: { value: 0.35 }, uExposicao: { value: 1 },
   });
 
@@ -93,6 +94,7 @@ export function criarPos({ renderer, scene, camera, luz }) {
     recomecar = true;
   }
 
+  const rumo = new Vector3();
   function passar(material, entrada, destino, pixelDe = entrada) {
     material.uniforms.uImagem.value = entrada?.texture ?? null;
     if (pixelDe) material.uniforms.uPixel.value.set(1 / pixelDe.width, 1 / pixelDe.height);
@@ -187,6 +189,21 @@ export function criarPos({ renderer, scene, camera, luz }) {
     alvo: cena,
     /** Quanto a luz aparece no ar. @type {{value:number}} */
     luzNoAr: compor.uniforms.uForca,
+    /** A distorção da imagem perto da Maré. @param {number} dt @param {number} quanto  de 0 a 1 */
+    entortar(dt, quanto) {
+      const { uEntorta, uTempo, uBuracoNaTela } = saida.uniforms;
+      uEntorta.value = quanto;
+      if (quanto === 0) return;
+      uTempo.value += dt * (0.5 + quanto);
+      camera.updateMatrixWorld();
+      rumo.copy(AR.uBuraco.value).transformDirection(camera.matrixWorldInverse);
+      const e = camera.projectionMatrix.elements;
+      const frente = Math.max(-rumo.z, 0.2); // de lado ou de costas, o centro fica fora da tela e a força some
+      uBuracoNaTela.value.set(
+        (rumo.x * e[0]) / frente * 0.5 + 0.5, (rumo.y * e[5]) / frente * 0.5 + 0.5,
+        Math.min(1, Math.max(0, (-rumo.z - 0.1) / 0.5)),
+      );
+    },
     /** Corte de câmera: nada do quadro anterior serve. */
     cortar() {
       recomecar = true;

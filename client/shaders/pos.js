@@ -346,9 +346,31 @@ export const SUBIR = /* glsl */ `
 /** Nitidez, bloom, exposição, curva de cinema, cor, vinheta e grão. Sai pronto para o monitor. */
 export const SAIDA = /* glsl */ `
   varying vec2 vUv;
+  ${DISTANCIA}
   uniform sampler2D uImagem, uBloom;
   uniform vec2 uPixel;
-  uniform float uQuantoBloom, uNitidez, uExposicao, uPasso;
+  uniform vec3 uBuracoNaTela; // onde está o centro dele, e quanto ele está à frente
+  uniform float uQuantoBloom, uNitidez, uExposicao, uPasso, uEntorta, uTempo;
+
+  float onda(float a) { return sin(a) * .5 + sin(a * 2.3 + 1.7) * .3 + sin(a * 4.1 + 4.) * .2; }
+  // Perto da Maré a imagem se estica em fios na direção do buraco negro e ondula. O meio da tela, onde se mira,
+  // e a arma na mão ficam no lugar.
+  vec2 entortar(vec2 uv) {
+    vec2 tela = vec2(uPixel.y / uPixel.x, 1.);
+    vec2 v = (uv - uBuracoNaTela.xy) * tela;
+    float r = max(length(v), 1e-4), a = atan(v.y, v.x);
+    float fio = .5 + .5 * onda(a * 6. + uTempo * .12);
+    float puxa = (.03 + .13 * fio * fio) * smoothstep(.34, .95, r) * uBuracoNaTela.z;
+    float corre = .012 * sin(r * 10. + uTempo * 1.7 + onda(a * 2.) * 1.5) * smoothstep(.3, .7, r) * mix(.6, 1., uBuracoNaTela.z);
+    vec2 anda = -v / r * min(r * puxa - corre, .075) / tela;
+    anda += .005 * vec2(onda(uv.y * 7. + uTempo * .8), onda(uv.x * 6. - uTempo * .7));
+    anda *= uEntorta * smoothstep(.03, .3, length((uv - .5) * tela));
+    // Em volta da arma a força cai aos poucos, para o fundo não ter um degrau na beira dela.
+    anda *= smoothstep(.12, .5, length((uv - vec2(.65, .17)) * vec2(1.4, 1.)));
+    vec2 nova = clamp(uv + anda, uPixel, 1. - uPixel);
+    float d = min(distanciaEm(uv), distanciaEm(nova));
+    return mix(uv, nova, smoothstep(1.1, 2.2, d));
+  }
   vec3 curva(vec3 c) { // ACES de Stephen Hill, com a mesma exposição do Three.js
     c = mat3(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777) * (c * uExposicao / .6);
     c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .432951) + .238081);
@@ -356,13 +378,20 @@ export const SAIDA = /* glsl */ `
   }
   float claro(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
   void main() {
-    vec3 c = textureLod(uImagem, vUv, 0.).rgb;
-    vec3 a = textureLod(uImagem, vUv + vec2(uPixel.x, 0.), 0.).rgb, b = textureLod(uImagem, vUv - vec2(uPixel.x, 0.), 0.).rgb;
-    vec3 d = textureLod(uImagem, vUv + vec2(0., uPixel.y), 0.).rgb, e = textureLod(uImagem, vUv - vec2(0., uPixel.y), 0.).rgb;
+    vec2 uv = uEntorta > .002 ? entortar(vUv) : vUv;
+    vec3 c = textureLod(uImagem, uv, 0.).rgb;
+    vec3 a = textureLod(uImagem, uv + vec2(uPixel.x, 0.), 0.).rgb, b = textureLod(uImagem, uv - vec2(uPixel.x, 0.), 0.).rgb;
+    vec3 d = textureLod(uImagem, uv + vec2(0., uPixel.y), 0.).rgb, e = textureLod(uImagem, uv - vec2(0., uPixel.y), 0.).rgb;
     // A nitidez não passa do mais claro nem do mais escuro em volta: não cria halo.
     vec3 menor = min(c, min(min(a, b), min(d, e))), maior = max(c, max(max(a, b), max(d, e)));
     c = clamp(c + (c - (a + b + d + e) * .25) * uNitidez, menor, maior);
-    c = mix(c, textureLod(uBloom, vUv, 0.).rgb, uQuantoBloom);
+    // Onde a imagem anda, as cores se separam um pouco.
+    vec2 anda = uv - vUv;
+    if (uEntorta > .002) {
+      c.r = mix(c.r, textureLod(uImagem, uv + anda * .03, 0.).r, .85);
+      c.b = mix(c.b, textureLod(uImagem, uv - anda * .03, 0.).b, .85);
+    }
+    c = mix(c, textureLod(uBloom, uv, 0.).rgb, uQuantoBloom);
     vec2 longe = vUv - .5;
     c *= 1. - .3 * smoothstep(.25, .95, dot(longe, longe) * 1.7);
     c = curva(c);

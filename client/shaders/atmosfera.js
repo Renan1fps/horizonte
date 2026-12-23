@@ -22,6 +22,7 @@ export const AR = {
   uMirante: { value: 0 }, // 1 no alto da Crista, 0 no resto do vale
   uFechado: { value: 0.3 }, // quanto a neblina cobre as montanhas e o céu baixo
   uAtracao: { value: 0 }, // quanto o buraco negro puxa o planeta, de 0 a 1
+  uDesfaz: { value: 0 }, // quanto o cenário já se desfez, de 0 (aos 44 min do planeta) a 1 (na Maré)
   uVento: { value: 0 },
   uNuvens: { value: 0 },
   uRuido: { value: null },
@@ -98,7 +99,10 @@ vec3 comNeblina(vec3 cor, vec3 pos) {
   densa *= 1. + .25 * smoothstep(16., 62., cameraPosition.y - pos.y); // do mirante, o vale some na neblina
   float x = d * uDensidade * densa;
   // Do mirante, o ar é limpo por perto e só fecha ao longe, no mesmo lugar de antes.
-  return mix(cor, corDoAr(v / max(d, 1e-3)), 1. - exp(-x * x * mix(1., min(x * x / 3., 1.), uMirante)));
+  float cobre = 1. - exp(-x * x * mix(1., min(x * x / 3., 1.), uMirante));
+  // No Fundo, o alto das paredes e dos picos passa da neblina: longe, ainda se vê a rocha, e não um recorte liso.
+  cobre *= 1. - .55 * noFundo(cameraPosition.z) * smoothstep(6., 45., pos.y - 5.) * smoothstep(50., 140., d);
+  return mix(cor, corDoAr(v / max(d, 1e-3)), cobre);
 }
 `;
 
@@ -126,9 +130,35 @@ const INCLINA = (forca, altura) => /* glsl */ `
   #ifdef USE_INSTANCING
   {
     mat3 m = mat3(instanceMatrix);
-    float puxa = uAtracao * ${numero(forca)} * ${altura} * length(m[1]) * (1. + .1 * sin(uVento * 2.1 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3));
+    float puxa = (uAtracao + 1.6 * uDesfaz * uDesfaz + 2.6 * pow(uDesfaz, 6.)) * ${numero(forca)} * ${altura} * length(m[1]) * (1. + .1 * sin(uVento * 2.1 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3));
     vec3 paraLa = vec3(normalize(uParaLuz.xz), -.25).xzy * puxa;
     transformed += (paraLa * m) / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
+  }
+  #endif
+`;
+
+// Perto da Maré as árvores de fora do corredor, onde ninguém anda, são arrancadas: tombam, sobem e se esticam
+// na direção do buraco negro. Tronco, galhos e folhas têm a mesma base, então vão juntos.
+const SOLTA = /* glsl */ `
+  #ifdef USE_INSTANCING
+  if (uDesfaz > .02) {
+    mat3 m = mat3(instanceMatrix);
+    vec3 base = instanceMatrix[3].xyz;
+    float sorte = fract(sin(dot(floor(base.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
+    float fora = max(smoothstep(${numero(CONFIG.vale.meiaLargura + 1)}, ${numero(CONFIG.vale.meiaLargura + 1.4)}, abs(base.x)), step(base.z, -3.));
+    float solta = smoothstep(.12 + sorte * .72, .4 + sorte * .72, uDesfaz) * fora;
+    if (solta > 0.) {
+      vec3 w = m * transformed;
+      vec3 puxao = normalize(vec3(uParaLuz.x, max(uParaLuz.y, 0.) + .55, uParaLuz.z));
+      vec3 eixo = normalize(cross(vec3(0., 1., 0.), puxao));
+      float a = solta * (.5 + .7 * sorte) + .05 * solta * sin(uVento * .9 + sorte * 40.);
+      w = w * cos(a) + cross(eixo, w) * sin(a) + eixo * dot(eixo, w) * (1. - cos(a));
+      // Espaguete: comprida para o lado do puxão, fina nos outros.
+      float ao = dot(w, puxao);
+      w = (w - puxao * ao) * (1. - .35 * solta) + puxao * ao * (1. + 1.1 * solta * uDesfaz);
+      w += puxao * solta * solta * (9. + 26. * sorte) * (.4 + uDesfaz);
+      transformed = (w * m) / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
+    }
   }
   #endif
 `;
@@ -140,7 +170,7 @@ function trocar(codigo, de, para) {
 
 // O que o material descobre antes da luz: `cor` muda estes três.
 const SUPERFICIE = /* glsl */ `
-  uniform float uAtracao;
+  uniform float uAtracao, uDesfaz;
   float gRugoso = .9, gMetal = 0., gFresta = 1., gEspelho = 1.;
   uniform sampler2D uTelaAntes, uCorAntes;
   uniform mat4 uVistaAntes;
@@ -210,7 +240,7 @@ const LUZ_QUE_CHEGA = /* glsl */ `
 /**
  * MeshStandardMaterial com o ar do vale: luz do céu, reflexos, rugosidade e metal.
  * @param {object} parametros  do MeshStandardMaterial
- * @param {{nome:string, vento?:{forca:number, altura:string}, inclina?:{forca:number, altura:string}, folhagem?:number,
+ * @param {{nome:string, vento?:{forca:number, altura:string}, inclina?:{forca:number, altura:string}, solta?:boolean, folhagem?:number,
  *   cor?:string, normal?:string, brilho?:string, neblina?:string, reflexo?:string, funcoes?:string, atributos?:string, vertice?:string}} partes
  *   trechos GLSL: `cor` muda diffuseColor, gRugoso, gMetal, gFresta e gEspelho (o brilho que se perde entre
  *   os grãos de uma superfície áspera); `normal` muda normal; `reflexo` muda
@@ -225,15 +255,21 @@ export function criarMaterial(parametros, partes) {
     let v = shader.vertexShader;
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
-      uniform float uVento, uAtracao;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
+      uniform float uVento, uAtracao, uDesfaz;
       uniform vec3 uParaLuz;
       ${partes.atributos ?? ''}`);
     v = trocar(v, '#include <begin_vertex>', `#include <begin_vertex>
       vLocal = position;
+      #ifdef USE_SKINNING
+        vVivo = 1.;
+      #else
+        vVivo = 0.;
+      #endif
       ${partes.vertice ?? ''}
       ${partes.vento ? VENTO(partes.vento.forca, partes.vento.altura) : ''}
-      ${partes.inclina ? INCLINA(partes.inclina.forca, partes.inclina.altura) : ''}`);
+      ${partes.inclina ? INCLINA(partes.inclina.forca, partes.inclina.altura) : ''}
+      ${partes.solta ? SOLTA : ''}`);
     v = trocar(v, '#include <project_vertex>', `#include <project_vertex>
       {
         ${POSICAO}
@@ -241,7 +277,7 @@ export function criarMaterial(parametros, partes) {
         vNormalMundo = inverseTransformDirection(transformedNormal, viewMatrix);
       }`);
     f = trocar(f, '#include <common>', `#include <common>
-      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal;
+      varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo;
       ${GLSL_AR}
       ${SUPERFICIE}
       ${partes.funcoes ?? ''}`);
@@ -275,23 +311,31 @@ export function criarMaterial(parametros, partes) {
       outgoingLight += diffuseColor.rgb * luzDasLampadas(vMundo, normalize(vNormalMundo));
       { ${partes.brilho ?? ''} }
       #include <opaque_fragment>
-      gl_FragColor.rgb = ${partes.neblina ?? 'comNeblina(gl_FragColor.rgb, vMundo)'};`);
+      vec3 semAr = gl_FragColor.rgb;
+      gl_FragColor.rgb = ${partes.neblina ?? 'comNeblina(gl_FragColor.rgb, vMundo)'};
+      // Nos últimos minutos, tudo que tem ossos (máquinas e amigos) passa da neblina: corpo escuro, beira fria.
+      if (vVivo > .5 && uDesfaz > .1) {
+        float longe = smoothstep(6., 22., length(vMundo - cameraPosition));
+        float beira = pow(1. - abs(dot(normalize(vNormalMundo), normalize(vMundo - cameraPosition))), 2.);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, semAr * mix(.5, 1., smoothstep(.5, 1.5, semAr.r)) + vec3(.03, .1, .17) * beira, .85 * longe * smoothstep(.1, .5, uDesfaz));
+      }`);
     shader.vertexShader = v;
     shader.fragmentShader = f;
   };
   return material;
 }
 
-/** A sombra de uma peça que balança tem de balançar junto. */
-export function criarSombraComVento(map, vento, alphaTest) {
+/** A sombra de uma peça que balança, ou que se solta do chão, tem de ir junto. */
+export function criarSombra({ map = null, vento = null, alphaTest = 0, solta = false }) {
   const material = new MeshDepthMaterial({ map, alphaTest });
-  material.customProgramCacheKey = () => `sombra-${vento.forca}-${vento.altura}`;
+  material.customProgramCacheKey = () => `sombra-${vento?.forca}-${vento?.altura}-${solta}`;
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uVento = AR.uVento;
+    const { uVento, uDesfaz, uParaLuz } = AR;
+    Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz });
     shader.vertexShader = trocar(shader.vertexShader, '#include <common>',
-      '#include <common>\nuniform float uVento;');
+      '#include <common>\nuniform float uVento, uDesfaz;\nuniform vec3 uParaLuz;');
     shader.vertexShader = trocar(shader.vertexShader, '#include <begin_vertex>',
-      `#include <begin_vertex>\n${VENTO(vento.forca, vento.altura)}`);
+      `#include <begin_vertex>\n${vento ? VENTO(vento.forca, vento.altura) : ''}\n${solta ? SOLTA : ''}`);
   };
   return material;
 }

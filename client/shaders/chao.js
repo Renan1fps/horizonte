@@ -119,6 +119,17 @@ export const CHAO = {
         texture2D(uRuido, vMundo.zx * .5 - uVento * .012).b - .5) * .035 * smoothstep(.5, 1., gMolhado);
     }
     normal = comRelevo(normal, gVariacao);`,
+  // Perto da Maré o chão racha e a luz de dentro aparece: muito nas paredes, pouco na trilha.
+  brilho: /* glsl */ `
+    if (uDesfaz > .01) {
+      vec2 q = vMundo.xz + vMundo.y * .6;
+      vec4 g = texture2D(uRuido, q * .013);
+      float veia = 1. - texture2D(uRochaRelevo, q * .06 + (g.rg - .5) * .15, -1.).a;
+      float abre = smoothstep(.62 - .5 * uDesfaz, .8 - .4 * uDesfaz, g.a + .3 * smoothstep(26., 40., abs(vMundo.x))) * uDesfaz;
+      float racha = smoothstep(.2, .45, veia) * abre;
+      outgoingLight *= 1. - min(racha * 2., .9);
+      outgoingLight += vec3(2.6, .62, .1) * smoothstep(.27, .5, veia) * abre * mix(.45, 1., smoothstep(26., 40., abs(vMundo.x))) * (.7 + .3 * sin(uVento * 2. + g.r * 20.));
+    }`,
   reflexo: /* glsl */ `
     if (gMolhado > .25) {
       vec3 olhar = normalize(vMundo - cameraPosition);
@@ -195,7 +206,9 @@ const casca = (nome, vertice) => ({
     c = mix(c, mix(vec3(.03, .045, .012), vec3(.095, .125, .035), mf.b * .6 + mf.g * .5), gMusgo * .85);
     // Líquen claro em manchas pequenas
     c = mix(c, vec3(.27, .29, .23), smoothstep(.66, .74, mf.a + (m.g - .5) * .5) * .4 * placa * (1. - gFundo) * (1. - gMusgo));
-    c = mix(c, vec3(.02, .019, .02) * (.4 + placa), gFundo * .92);
+    // Queimada: carvão nas frestas e cinza nas placas, mais clara do lado que o vento limpa.
+    vec3 queimada = mix(vec3(.012, .011, .012), mix(vec3(.05, .046, .044), vec3(.2, .185, .17), m.g * .5 + mf.a * .5), placa * placa);
+    c = mix(c, queimada, gFundo * .95);
     c *= mix(.45, 1., smoothstep(-.1, .7, acima)); // escurece no encontro com o chão
     diffuseColor.rgb = c;
     vec4 rel = texture2D(uCascaRelevo, vCasca);
