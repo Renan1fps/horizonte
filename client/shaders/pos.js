@@ -359,11 +359,11 @@ export const SAIDA = /* glsl */ `
     vec2 tela = vec2(uPixel.y / uPixel.x, 1.);
     vec2 v = (uv - uBuracoNaTela.xy) * tela;
     float r = max(length(v), 1e-4), a = atan(v.y, v.x);
-    float fio = .5 + .5 * onda(a * 9. + uTempo * .12) * smoothstep(0., .1, r);
-    float puxa = (.022 + .075 * fio * fio) * smoothstep(.1, .75, r) * uBuracoNaTela.z;
-    float corre = .0045 * sin(r * 26. + uTempo * 1.7 + onda(a * 3.) * 2.) * mix(.6, 1., uBuracoNaTela.z);
-    vec2 anda = -v / r * min(r * puxa - corre, .06) / tela;
-    anda += .0025 * vec2(onda(uv.y * 17. + uTempo * .8), onda(uv.x * 15. - uTempo * .7));
+    float fio = .5 + .5 * onda(a * 6. + uTempo * .12);
+    float puxa = (.03 + .13 * fio * fio) * smoothstep(.34, .95, r) * uBuracoNaTela.z;
+    float corre = .012 * sin(r * 10. + uTempo * 1.7 + onda(a * 2.) * 1.5) * smoothstep(.3, .7, r) * mix(.6, 1., uBuracoNaTela.z);
+    vec2 anda = -v / r * min(r * puxa - corre, .075) / tela;
+    anda += .005 * vec2(onda(uv.y * 7. + uTempo * .8), onda(uv.x * 6. - uTempo * .7));
     anda *= uEntorta * smoothstep(.03, .3, length((uv - .5) * tela));
     vec2 nova = clamp(uv + anda, uPixel, 1. - uPixel);
     float d = min(distanciaEm(uv), distanciaEm(nova));
@@ -386,8 +386,8 @@ export const SAIDA = /* glsl */ `
     // Onde a imagem anda, as cores se separam um pouco.
     vec2 anda = uv - vUv;
     if (uEntorta > .002) {
-      c.r = mix(c.r, textureLod(uImagem, uv + anda * .06, 0.).r, .85);
-      c.b = mix(c.b, textureLod(uImagem, uv - anda * .06, 0.).b, .85);
+      c.r = mix(c.r, textureLod(uImagem, uv + anda * .03, 0.).r, .85);
+      c.b = mix(c.b, textureLod(uImagem, uv - anda * .03, 0.).b, .85);
     }
     c = mix(c, textureLod(uBloom, uv, 0.).rgb, uQuantoBloom);
     vec2 longe = vUv - .5;

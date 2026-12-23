@@ -130,7 +130,7 @@ const INCLINA = (forca, altura) => /* glsl */ `
   #ifdef USE_INSTANCING
   {
     mat3 m = mat3(instanceMatrix);
-    float puxa = (uAtracao + 1.6 * uDesfaz * uDesfaz) * ${numero(forca)} * ${altura} * length(m[1]) * (1. + .1 * sin(uVento * 2.1 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3));
+    float puxa = (uAtracao + 1.6 * uDesfaz * uDesfaz + 2.6 * pow(uDesfaz, 6.)) * ${numero(forca)} * ${altura} * length(m[1]) * (1. + .1 * sin(uVento * 2.1 + instanceMatrix[3].x * .4 + instanceMatrix[3].z * .3));
     vec3 paraLa = vec3(normalize(uParaLuz.xz), -.25).xzy * puxa;
     transformed += (paraLa * m) / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
   }

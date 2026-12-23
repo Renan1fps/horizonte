@@ -127,14 +127,17 @@ export const MONTANHAS = {
   funcoes: `${GLSL_RELEVO}${GLSL_INCLINACAO}${GLSL_ROCHA} vec3 gVariacao; float gBrasa;`,
   cor: /* glsl */ `
     vec3 n = normalize(vNormalMundo);
-    // A montanha se desmancha em blocos, de cima para baixo, com a beira em brasa.
+    // A montanha racha em brasa, depois se desmancha da crista para baixo.
     gBrasa = 0.;
     if (uDesfaz > .02) {
       vec2 aqui = vec2(vLocal.x + vLocal.z, vLocal.y * 1.6);
       float q = texture2D(uRuido, aqui * .0007).a * .8 + texture2D(uRuido, aqui * .0031 + .4).a * .2;
-      float falta = q - uDesfaz * (.1 + .42 * smoothstep(20., 800., vLocal.y)) - .1;
-      if (falta < .08) discard;
-      gBrasa = (1. - smoothstep(.08, .1, falta)) * uDesfaz;
+      float cai = smoothstep(.34, 1., uDesfaz);
+      float falta = (q - .5) * .55 + 1.12 - vLocal.y / 900. - cai * .84;
+      if (falta < 0.) discard;
+      float racha = 1. - smoothstep(.0, .012, abs(texture2D(uRuido, aqui * .0013 + q * .12).a - .5));
+      gBrasa = (1. - smoothstep(0., .018, falta)) * cai * .6
+        + racha * smoothstep(.05, .5, uDesfaz) * smoothstep(.75, .2, falta) * .45;
     }
     vec4 a = texture2D(uRuido, vMundo.xz * .0011), b = texture2D(uRuido, vec2(vMundo.x + vMundo.z, vMundo.y * 1.7) * .0035);
     Rocha larga = rochaEm(vMundo, n, .0024), fina = rochaEm(vMundo, n, .011);
@@ -163,7 +166,7 @@ export const MONTANHAS = {
     gRugoso = mix(.92, .6, neve);
   `,
   normal: 'normal = comRelevo(normal, gVariacao);',
-  neblina: /* glsl */ `vec3(1.6, .5, .12) * gBrasa + mix(gl_FragColor.rgb, mix(corDoAr(normalize(vMundo - cameraPosition)), uZenite * 1.5,
+  neblina: /* glsl */ `vec3(1.7, .36, .06) * gBrasa + mix(gl_FragColor.rgb, mix(corDoAr(normalize(vMundo - cameraPosition)), uZenite * 1.5,
       (.5 - .35 * uFechado) * smoothstep(60., 200., vMundo.y) * smoothstep(-.05, 0., normalize(vMundo - cameraPosition).y) * (1. - pow(max(dot(normalize(vMundo - cameraPosition), uParaLuz), 0.), 12.))),
     clamp(mix(.3, .86, smoothstep(.34, .72, uFechado)) - .05 * uMirante + .6 * exp(-max(vMundo.y - 10., 0.) * .018)
       + .16 * smoothstep(700., 2600., distance(vMundo, cameraPosition)), 0., 1.))`,
@@ -191,7 +194,7 @@ export const NA_SERRA = {
       vec3 clara = mix(uFrio * 1.1, uFrio * 1.45 + uNeblina * .5 + uEspalha * (.1 + .6 * contra), topo);
       c = mix(c, clara, nuvem * .6);
       c = mix(c, corDoAr(dir), 1. - smoothstep(-.06, .075, dir.y));
-      c += claraoDoAlto(dir) * .75 + vec3(1.6, .5, .12) * gBrasa;
+      c += claraoDoAlto(dir) * .75 + vec3(1.7, .36, .06) * gBrasa;
       gl_FragColor = vec4(c, uSerra);
     }`,
 };
