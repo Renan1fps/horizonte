@@ -1,4 +1,5 @@
 // Página de prova: toca cada som como o jogo tocaria, com uma Visao falsa. Só existe em desenvolvimento.
+import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { criarSom } from '../som.js';
 
@@ -9,12 +10,19 @@ export const SITUACOES = {
   'Só o ambiente': {},
   'Camada Crista': { fica: (v) => { v.eu.camada = 'Crista'; } },
   'Camada Fundo': { fica: (v) => { v.eu.camada = 'Fundo'; } },
-  'Meu passo': { uma: (v) => evento(v, 'passo', 'a', { postura: 'pe' }) },
+  'Meu passo': { uma: (v) => { v.passos = ['pe']; } },
   'Andar na Crista': { fica: (v, d, s) => andar(v, 'Crista', s) },
   'Andar na Mata': { fica: (v, d, s) => andar(v, 'Mata', s) },
   'Andar no Fundo': { fica: (v, d, s) => andar(v, 'Fundo', s) },
-  'Amigo correndo': { uma: (v) => evento(v, 'passo', 'b', { postura: 'correndo' }) },
+  'Correr na Crista': { fica: (v, d, s) => andar(v, 'Crista', s, 'correndo') },
+  'Correr na Mata': { fica: (v, d, s) => andar(v, 'Mata', s, 'correndo') },
+  'Correr no Fundo': { fica: (v, d, s) => andar(v, 'Fundo', s, 'correndo') },
+  'Agachado na Mata': { fica: (v, d, s) => andar(v, 'Mata', s, 'agachado') },
+  'Amigo correndo': { fica: (v, d, s) => passada(s, 'correndo') && evento(v, 'passo', 'b', { postura: 'correndo' }) },
   Tiro: { uma: (v) => evento(v, 'tiro', 'b') },
+  'Meu tiro': { uma: (v) => evento(v, 'tiro', 'a') },
+  'Minha matraca': { fica: (v, d, s) => rajada(s) && evento(v, 'tiro', 'a', { arma: 'matraca' }) },
+  'Matraca do amigo': { fica: (v, d, s) => rajada(s) && evento(v, 'tiro', 'b', { arma: 'matraca' }) },
   Acerto: { uma: (v) => evento(v, 'acerto', 'b') },
   Coleta: { uma: (v) => evento(v, 'coleta', 'b') },
   'Minha cápsula de ar': { uma: (v) => evento(v, 'capsula', 'a') },
@@ -30,19 +38,31 @@ export const SITUACOES = {
   'Motor, 60 s': { fica: (v, d, s) => { v.estado.motorRestaSeg = Math.max(0, 60 - s); Object.assign(v.camera, { y: altura(30) + 1.65, z: 30 }); } },
   Decolagem: { uma: (v) => { Object.assign(v.camera, { y: altura(30) + 1.65, z: 30 }); evento(v, 'decolou'); } },
   'Pouco ar': { fica: (v) => { v.eu.ar = 6; } },
-  'Planeta sendo puxado': { fica: (v, d, s) => { v.estado.planetaMin = Math.min(60, 36 + s * 3); } },
+  'Planeta sendo puxado': { fica: (v, d, s) => { v.estado.planetaMin = Math.min(CONFIG.mareMin, CONFIG.mareMin * (0.5 + s * 0.05)); } },
+  'Engolido pelo buraco, 10 s': { fica: (v, d, s) => { v.estado.planetaMin = CONFIG.mareMin; v.estado.colapsoRestaSeg = Math.max(0, CONFIG.colapsoSeg - s); } },
 };
 
 function evento(v, nome, autor, dados = {}) {
   v.eventos.push({ nome, autor, x: 0, z: 200 + v.distancia, dados });
 }
 
-let ultimoPasso = -1;
-function andar(v, camada, s) {
-  v.eu.camada = camada;
-  const qual = Math.floor(s / 0.5);
-  if (qual !== ultimoPasso) evento(v, 'passo', 'a', { postura: 'pe' });
-  ultimoPasso = qual;
+const mudou = {};
+function virou(chave, qual) {
+  const antes = mudou[chave];
+  mudou[chave] = qual;
+  return antes !== qual;
+}
+const RAPIDEZ = { agachado: CONFIG.velocidade.agachar, pe: CONFIG.velocidade.andar, correndo: CONFIG.velocidade.correr };
+const passada = (s, postura) => virou('pe', Math.floor((s * RAPIDEZ[postura]) / CONFIG.passadaM[postura]));
+const rajada = (s) => {
+  const { cadenciaSeg, intervaloSeg, rajada: balas } = CONFIG.armas.matraca;
+  const bala = Math.floor((s % cadenciaSeg) / intervaloSeg);
+  return virou('bala', `${Math.floor(s / cadenciaSeg)} ${bala}`) && bala < balas;
+};
+
+function andar(v, camada, s, postura = 'pe') {
+  Object.assign(v.eu, { camada, postura });
+  if (passada(s, postura)) v.passos = [postura];
 }
 
 function maquina(v, d, estado, lado = 0) {

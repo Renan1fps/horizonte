@@ -1,6 +1,7 @@
 // O som é o radar do jogo. Decide o que toca e quando; os timbres ficam em sintese/.
 import { forcaDaAtracao } from '../shared/atracao.js';
 import { CONFIG } from '../shared/config.js';
+import { validarArma } from '../shared/economia.js';
 import { altura } from '../shared/terreno.js';
 import * as timbres from './sintese/timbres.js';
 import { criarVozes } from './sintese/vozes.js';
@@ -17,6 +18,10 @@ const RONCO_COMECA = 0.05; // de atração: perto da metade do tempo
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
+const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
+const VOO = { calaSeg: 0.35, cala: 0.05 }; // a tela já está preta quando o tempo acaba: o som some um instante antes
+const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 1 };
+const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte
 const FOLEGO_CADA_SEG = 1.9;
 const SUGADA_CADA_SEG = 0.85;
 const ALCANCE_DO_CUIDADO = 15; // cápsula, recarga e socorro: só para quem está junto, pois ela não os ouve
@@ -75,6 +80,9 @@ export function criarSom({
 } = {}) {
   let ctx = null;
   let geral = null;
+  let mundo = null; // tudo o que é do jogo passa por aqui, para o silêncio do fim
+  let voando = false;
+  let destrocoSeg = 0;
   let vozes = null;
   let volume = lerVolume(memoria);
 
@@ -85,6 +93,8 @@ export function criarSom({
   let andouDesdeOPasso = 0;
   let cacandoSeg = 0;
   let proximaRespiracao = 0;
+  let correndoSeg = 0;
+  let passosCorrendo = 0;
   let pulsos = new Map(); // isca -> segundo do último pulso
   let ajustes = new WeakMap();
 
@@ -219,6 +229,35 @@ export function criarSom({
     pulsos = agora;
   }
 
+  /** A Maré chegou: o grave e o vento crescem até o fim, e aí tudo cala de uma vez. */
+  function voar(dt, { estado, camera }) {
+    const resta = estado.colapsoRestaSeg ?? null;
+    if (resta !== null) voando = true;
+    if (!voando) return;
+    const calado = resta === null || resta <= VOO.calaSeg;
+    levar(mundo.gain, calado ? 0 : 1, VOO.cala);
+    if (calado) return;
+    const foi = Math.min(1, Math.max(0, 1 - resta / CONFIG.colapsoSeg));
+    const { partes } = manter('voo', true, timbres.voo);
+    const treme = 1 + 0.18 * Math.sin(ctx.currentTime * 7) * Math.sin(ctx.currentTime * 2.3);
+    levar(partes.nivel, 0.08 + 0.5 * foi, 0.2);
+    levar(partes.brilho, 60 + 240 * foi * foi, 0.2);
+    for (const [hz, tom] of partes.tons) levar(hz, tom * (1 + foi * 0.9), 0.2);
+    levar(partes.vento, (0.05 + 0.4 * foi) * treme, 0.12);
+    levar(partes.hz, (260 + 1100 * foi * foi) * treme, 0.12);
+    levar(partes.assobio, 0.5 * foi * foi * treme, 0.12);
+    levar(partes.agudo, 500 + 1300 * foi, 0.2);
+
+    destrocoSeg -= dt;
+    if (destrocoSeg > 0) return;
+    destrocoSeg = (1.1 - 0.85 * foi) * (0.6 + Math.random() * 0.8);
+    const lado = Math.random() * Math.PI * 2;
+    vozes.tocar(timbres.destroco(foi).montar, {
+      dura: 1.1, alcance: 40, prioridade: 4, volume: 0.8,
+      lugar: { x: camera.x + Math.cos(lado) * 9, y: camera.y + Math.random() * 5, z: camera.z + Math.sin(lado) * 9 },
+    });
+  }
+
   function respirar(dt, { eu }) {
     if (eu.estado !== 'ativo' || eu.ar >= AR_BAIXO) {
       proximaRespiracao = 0;
@@ -229,6 +268,18 @@ export function criarSom({
     const falta = 1 - eu.ar / AR_BAIXO;
     proximaRespiracao = 3.4 - falta * 1.8;
     tocarAqui(timbres.respiracao(falta), { volume: 0.45, prioridade: 5 });
+  }
+
+  /** Os meus passos saem no quadro em que o pé toca o chão, e não quando o servidor responde. */
+  function pisar(dt, { eu, passos = [] }) {
+    for (const postura of passos) {
+      tocarAqui(timbres.passo(eu.camada, postura), { volume: VOLUME_DO_MEU_PASSO[postura] ?? 0.65, prioridade: 2 });
+      if (postura !== 'correndo') passosCorrendo = 0;
+      else if (++passosCorrendo % OFEGO.passos === 0 && correndoSeg > OFEGO.depoisDeSeg && eu.ar >= AR_BAIXO) {
+        tocarAqui(timbres.ofego(Math.min(1, correndoSeg / OFEGO.cansaSeg)), { volume: 0.5, prioridade: 2 });
+      }
+    }
+    correndoSeg = eu.postura === 'correndo' ? correndoSeg + dt : Math.max(0, correndoSeg - dt * 2);
   }
 
   /** Alto e sem direção em quem viveu aquilo; baixo e vindo do lugar para os outros. */
@@ -244,15 +295,18 @@ export function criarSom({
     passo(e, { meuId, eu, estado, camera }) {
       const postura = e.dados?.postura ?? 'pe';
       if (e.autor === meuId) {
-        tocarAqui(timbres.passo(eu.camada, postura), { volume: 0.7, prioridade: 2 });
+        // Os outros já tocaram em pisar(); a batida do pulo só o servidor conhece.
+        if (e.dados?.pulo) tocarAqui(timbres.passo(eu.camada, postura), { volume: 1, prioridade: 2 });
         return;
       }
       const quem = estado.jogadores.find(({ id }) => id === e.autor);
       tocarEm(e, alcanceDoPasso(postura, estado.jogadores.length), timbres.passo(quem?.camada ?? eu.camada, postura), camera);
     },
     tiro(e, { meuId, camera }) {
-      if (e.autor === meuId) tocarAqui(timbres.tiro(true), { prioridade: 7 });
-      else tocarEm(e, RUIDO.tiro, timbres.tiro(), camera, { prioridade: 6 });
+      const { rajada, ruido } = CONFIG.armas[validarArma(e.dados?.arma)];
+      const timbre = rajada > 1 ? timbres.tiroDeRajada : timbres.tiro;
+      if (e.autor === meuId) tocarAqui(timbre(true), { prioridade: 7 });
+      else tocarEm(e, ruido, timbre(), camera, { prioridade: 6 });
     },
     caiu(e, { meuId, camera }) {
       if (e.dados?.motivo !== 'maquina') return;
@@ -261,13 +315,13 @@ export function criarSom({
     },
     monstroMorreu(e, { camera }) {
       if (e.dados.tipo === 'sifao') tocarEm(e, ALCANCE_DA_MAQUINA, timbres.estouro(), camera, { prioridade: 5 });
-      else tocarEm(e, RUIDO.tiro, timbres.morteDaMaquina(), camera, { prioridade: 8 });
+      else tocarEm(e, ALCANCE_DO_COMBATE, timbres.morteDaMaquina(), camera, { prioridade: 8 });
     },
     iscaLancada(e, { meuId, camera }) {
       if (e.autor === meuId) tocarAqui(timbres.lancamento(), { volume: 0.6, prioridade: 3 });
       else tocarEm(e, ALCANCE_DO_CUIDADO, timbres.lancamento(), camera);
     },
-    acerto: (e, { camera }) => tocarEm(e, RUIDO.tiro, timbres.acerto(), camera, { prioridade: 3 }),
+    acerto: (e, { camera }) => tocarEm(e, ALCANCE_DO_COMBATE, timbres.acerto(), camera, { prioridade: 3 }),
     largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     maquinaOuviu: (e, { camera }) => tocarEm(e, ALCANCE_DO_ALERTA, timbres.alerta(), camera, { prioridade: 8 }),
@@ -291,7 +345,9 @@ export function criarSom({
         limitador.release.value = 0.18;
         geral.connect(limitador);
         limitador.connect(ctx.destination);
-        vozes = criarVozes(ctx, geral);
+        mundo = ctx.createGain();
+        mundo.connect(geral);
+        vozes = criarVozes(ctx, mundo);
       }
       return ctx.resume?.();
     },
@@ -305,6 +361,8 @@ export function criarSom({
       tocarSifoes(dt, visao);
       tocarLugares(visao);
       respirar(dt, visao);
+      pisar(dt, visao);
+      voar(dt, visao);
       for (const e of visao.eventos) reagir[e.nome]?.(e, visao);
     },
     /** Muda o volume geral, de 0 a 1, e guarda. Sem valor, só responde qual é. */
@@ -322,6 +380,9 @@ export function criarSom({
       vozes?.fecharTudo();
       continuos = {};
       ajustes = new WeakMap();
+      if (voando) mundo?.gain.setTargetAtTime(1, ctx.currentTime, 0.02);
+      voando = false;
+      destrocoSeg = 0;
       pulsos = new Map();
       folegos.clear();
       insetos = 1;
@@ -329,6 +390,7 @@ export function criarSom({
       maquina = null;
       andouDesdeOPasso = 0;
       proximaRespiracao = 0;
+      correndoSeg = passosCorrendo = 0;
     },
     /** Extra, para teste e depuração. */
     quantasVozes: () => vozes?.quantas() ?? 0,

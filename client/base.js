@@ -1,13 +1,14 @@
 // Telas de entrada, base, resumo e mensagem. Mostra o perfil e avisa main.js; não fala com o servidor.
 import { CONFIG } from '../shared/config.js';
 import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
-import { comprarMelhoria, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
+import { ARMA_PADRAO, validarArma, comprarMelhoria, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
 import './base.css';
 
 /** @typedef {import('../shared/contratos.js').Perfil} Perfil */
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
 const CHAVE_DO_PERFIL = 'horizonte.perfil';
+const CHAVE_DA_ARMA = 'horizonte.arma';
 const { perfil: REGRAS } = CONFIG;
 
 const TECLAS = [
@@ -21,7 +22,7 @@ const TECLAS = [
   ['I', 'abrir a mochila e largar itens'],
   ['R', 'respirar uma cápsula de ar da mochila'],
   ['F', 'guardar ou sacar a arma: sem ela, anda mais rápido'],
-  ['Botão esquerdo', 'atirar'],
+  ['Botão esquerdo', 'atirar; com a matraca, segurar repete a rajada'],
   ['Botão direito', 'segurar para mirar: mais certeiro, mais lento'],
   ['T', 'pôr a isca na mão; o botão esquerdo lança, T guarda'],
   ['B', 'ligar ou desligar o tremor e o balanço da câmera'],
@@ -42,8 +43,13 @@ const MELHORIAS = [
   {
     nome: 'coldre',
     titulo: 'Coldre',
-    efeito: (n) => `${REGRAS.municao + REGRAS.coldrePorNivel * n} tiros`,
+    efeito: (n, { municao, carga }) => `${municao + carga * REGRAS.coldrePorNivel * n} tiros`,
   },
+];
+
+const ARMAS = [
+  { nome: 'lancadora', resumo: '8 tiros pesados, um por clique. Três acertos seguidos derrubam a máquina por um tempo.' },
+  { nome: 'matraca', resumo: 'Automática: 50 balas, em rajadas de 5. Segure o botão para repetir. Cada bala fere menos, sacode mais e se ouve de mais longe.' },
 ];
 
 const EXTRAS = [
@@ -73,6 +79,23 @@ const pontos = (n) => `${n} ${n === 1 ? 'ponto' : 'pontos'}`;
 function relogio(seg) {
   const total = Math.round(seg);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+let armaNaMemoria = ARMA_PADRAO;
+function lerArma() {
+  try {
+    return validarArma(localStorage.getItem(CHAVE_DA_ARMA) ?? armaNaMemoria);
+  } catch {
+    return armaNaMemoria;
+  }
+}
+function salvarArma(nome) {
+  armaNaMemoria = nome;
+  try {
+    localStorage.setItem(CHAVE_DA_ARMA, nome);
+  } catch {
+    // Como no perfil: vale enquanto a página estiver aberta.
+  }
 }
 
 let perfilNaMemoria = null; // usado só se o navegador bloquear o localStorage
@@ -111,7 +134,7 @@ export function salvarPerfil(perfil) {
  * @param {HTMLElement} opcoes.raiz
  * @param {(nome: string) => void} opcoes.aoCriar
  * @param {(nome: string, codigo: string) => void} opcoes.aoEntrar
- * @param {(extras: {municao:number, iscas:number}) => void} opcoes.aoPronto  quem recebe paga os
+ * @param {(extras: {municao:number, iscas:number}, arma: string) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
  * @param {() => void} opcoes.aoSair  sair da sala, só na base
  * @param {{nivel:string, desfoque:boolean}} opcoes.graficos  a escolha de agora, de graficos.js
@@ -122,6 +145,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
   let dadosDaBase = { meuId: null, jogadores: [], codigo: '' };
   let conviteCopiado = false;
   let extras = { municao: 0, iscas: 0 };
+  let arma = lerArma();
   let pronto = false;
   let prontoNaSala = false;
 
@@ -241,8 +265,8 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
             ...REGRAS.custoMelhoria.map((_, i) => el('i', { class: i < nivel ? 'cheia' : null }))),
           `Nível ${nivel} de ${REGRAS.custoMelhoria.length}`)),
       el('p', { class: 'efeito' },
-        el('span', {}, `Agora: ${efeito(nivel)}`),
-        maximo ? null : el('span', {}, `Próximo: ${efeito(nivel + 1)}`)),
+        el('span', {}, `Agora: ${efeito(nivel, CONFIG.armas[arma])}`),
+        maximo ? null : el('span', {}, `Próximo: ${efeito(nivel + 1, CONFIG.armas[arma])}`)),
       el('button', {
         id: `b-comprar-${nome}`,
         'aria-disabled': String(bloqueado),
@@ -259,6 +283,20 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
       falta > 0 ? el('small', {}, `faltam ${falta}`) : null));
   }
 
+  /** As duas estão sempre liberadas. A escolha fica guardada neste computador. */
+  function linhaDaArma({ nome, resumo }) {
+    return el('label', { class: 'arma' },
+      el('input', {
+        id: `b-arma-${nome}`, type: 'radio', name: 'b-arma', checked: arma === nome, disabled: pronto && arma !== nome,
+        onchange() {
+          arma = nome;
+          salvarArma(nome);
+          desenharBase();
+        },
+      }),
+      el('span', {}, el('strong', {}, CONFIG.armas[nome].nome), el('small', {}, resumo)));
+  }
+
   function linhaDoExtra(perfil, { nome, titulo, um }) {
     const mudar = (passo) => {
       const novos = { ...extras, [nome]: extras[nome] + passo };
@@ -269,7 +307,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
     };
     const temMais = extras[nome] < REGRAS.extraMax && custoExtras(extras) + REGRAS.compraExtra <= perfil.pontos;
     return el('li', { class: 'extra' },
-      el('div', {}, el('h3', {}, titulo), el('small', {}, `${pontos(REGRAS.compraExtra)}, até ${REGRAS.extraMax}`)),
+      el('div', {}, el('h3', {}, titulo), el('small', {}, `${nome === 'municao' && CONFIG.armas[arma].carga > 1 ? `vale ${CONFIG.armas[arma].carga} balas, ` : ''}${pontos(REGRAS.compraExtra)}, até ${REGRAS.extraMax}`)),
       el('div', { class: 'contador' },
         el('button', {
           id: `b-menos-${nome}`, 'aria-label': `Menos ${um}`,
@@ -328,6 +366,9 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
         el('h1', {}, 'Base'),
         el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos'),
         escolhaDeGraficos()),
+      el('fieldset', { class: 'armas' },
+        el('legend', {}, 'Arma'),
+        el('div', {}, ...ARMAS.map(linhaDaArma))),
       el('section', { class: 'melhorias', 'aria-labelledby': 'b-melhorias' },
         el('h2', { id: 'b-melhorias' }, 'Melhorias, para sempre'),
         el('ul', {}, ...MELHORIAS.map((m) => linhaDaMelhoria(perfil, m)))),
@@ -353,7 +394,7 @@ export function criarBase({ raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
             if (pronto) return;
             pronto = true;
             prontoNaSala = false;
-            aoPronto({ ...extras });
+            aoPronto({ ...extras }, arma);
             if (telaAtual === 'base') desenharBase();
           },
         }, pronto ? 'Esperando o grupo' : custo > 0 ? `Pronto, por ${pontos(custo)}` : 'Pronto'),

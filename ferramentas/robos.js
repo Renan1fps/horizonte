@@ -1,6 +1,6 @@
 // Jogadores simulados: jogam partida.js direto, sem rede, para medir o equilíbrio. Não medem diversão.
 //
-//   node ferramentas/robos.js <nome> [--partidas 200] [--seg 45] [--so Juntos/4,Mata/2] [--trocar caminho=valor]
+//   node ferramentas/robos.js <nome> [--partidas 200] [--seg 45] [--so Juntos/4,Mata/2] [--arma matraca] [--trocar caminho=valor]
 //   node ferramentas/robos.js <nome> --tabela
 //
 // Um processo só, em lotes: cada chamada joga por `--seg` segundos, grava em registros/robos/<nome>.jsonl
@@ -164,14 +164,18 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
   function atirarEm(m, j, alvo, centro, d) {
     if (j.armaGuardada) partida.guardarArma(m.id, false);
     if (agora < m.atiraEm) return;
-    m.atiraEm = agora + CONFIG.arma.cadenciaSeg + 0.1 + sorteio() * 0.35;
+    const arma = CONFIG.armas[j.arma];
+    m.atiraEm = agora + arma.cadenciaSeg + 0.1 + sorteio() * 0.35;
     // De longe e com tempo, a pessoa mira; em cima dela, atira da cintura.
     const mira = d > 5;
     partida.mirar(m.id, mira);
     const erro = () => (sorteio() + sorteio() - 1) * (mira ? ERRO_MIRANDO : ERRO_DE_MIRA) * 2;
     const sobe = Math.atan2(terreno.altura(alvo.z) + centro - terreno.altura(m.z) - 1.65, d);
-    partida.atirar(m.id, { rotY: Math.atan2(-(alvo.x - m.x), -(alvo.z - m.z)) + erro(), rotX: sobe + erro() });
-    partida.mirar(m.id, false);
+    const olhar = { rotY: Math.atan2(-(alvo.x - m.x), -(alvo.z - m.z)) + erro(), rotX: sobe + erro() };
+    partida.atirar(m.id, olhar);
+    if (arma.rajada === 1) partida.mirar(m.id, false);
+    // Na rajada, segura o olhar até a última bala, que vai para onde ele estiver.
+    else m.rajada = { ate: agora + arma.rajada * arma.intervaloSeg, olhar };
   }
 
   // Ajudas
@@ -508,6 +512,14 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       const levado = resolverColisao(m.x, m.z + puxa, 0.4);
       Object.assign(m, partida.mover(m.id, { ...levado, rotY: j.rotY, rotX: 0, postura: 'pe' }) ?? levado);
     }
+    if (m.rajada) {
+      if (agora < m.rajada.ate) {
+        Object.assign(m, partida.mover(m.id, { x: m.x, z: m.z, ...m.rajada.olhar, postura: 'pe' }) ?? {});
+        return;
+      }
+      m.rajada = null;
+      partida.mirar(m.id, false);
+    }
     if (!m.destino) return;
     let dx = m.destino.x - m.x;
     let dz = m.destino.z - m.z;
@@ -557,9 +569,9 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
 }
 
 /** Joga uma partida até o fim. Os módulos vêm prontos, para poder trocar a configuração antes. */
-export function jogar({ criarPartida, terreno }, { estrategia, quantos, semente, aCadaPasso }) {
+export function jogar({ criarPartida, terreno }, { estrategia, quantos, semente, arma, aCadaPasso }) {
   const ids = ['a', 'b', 'c', 'd'].slice(0, quantos);
-  const equipamento = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 } };
+  const equipamento = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 }, arma };
   const partida = criarPartida({
     partidaId: `robo-${semente}`, semente, jogadores: ids.map((id, cor) => ({ id, nome: id, cor, equipamento })),
   });
@@ -634,6 +646,7 @@ async function principal(args) {
   });
   const modulos = { ...(await import('../server/partida.js')), terreno: await import('../shared/terreno.js') };
 
+  const arma = valor('--arma', 'lancadora');
   const quantas = Number(valor('--partidas', 200));
   const combinacoes = valor('--so', [4, 3, 2, 1].flatMap((n) => ESTRATEGIAS.filter((e) => n > 1 || e !== 'Guincho').map((e) => `${e}/${n}`)).join(',')).split(',');
   const jaFeitas = new Set(feitas.map((p) => `${p.estrategia}/${p.quantos}/${p.semente}`));
@@ -648,7 +661,7 @@ async function principal(args) {
         continue;
       }
       const [estrategia, n] = c.split('/');
-      const p = jogar(modulos, { estrategia, quantos: Number(n), semente });
+      const p = jogar(modulos, { estrategia, quantos: Number(n), semente, arma });
       appendFileSync(arquivo, `${JSON.stringify(p)}\n`);
       feitas.push(p);
       novas++;

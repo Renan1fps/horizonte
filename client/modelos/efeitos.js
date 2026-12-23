@@ -85,24 +85,26 @@ export function criarEfeitos({ scene }) {
 
   return {
     /** `meu`: sai do cano junto da câmera, que já desenha o próprio clarão. */
-    tiro({ x, y, z, rotY, rotX, meu = false }, alcance) {
+    tiro({ x, y, z, rotY, rotX, meu = false, leve = false }, alcance) {
+      const rastros = leve ? 9 : 26;
       const dx = -Math.sin(rotY) * Math.cos(rotX);
       const dy = Math.sin(rotX);
       const dz = -Math.cos(rotY) * Math.cos(rotX);
       if (!meu) faiscas.soltar({ x: x + dx * 0.7, y: y + dy * 0.7 - 0.15, z: z + dz * 0.7, cor: [6, 3.2, 1.2, 1], de: 0.8, ate: 0.3, vida: 0.09 });
-      for (let i = 0; i < 26; i++) {
-        const d = 1.5 + (i / 26) * (alcance - 1.5);
+      for (let i = 0; i < rastros; i++) {
+        const d = 1.5 + (i / rastros) * (alcance - 1.5);
         faiscas.soltar({
-          x: x + dx * d, y: y + dy * d - (meu ? 0 : 0.15) * (1 - i / 26), z: z + dz * d,
-          vx: dx * 9, vy: dy * 9, vz: dz * 9, cor: [6, 3, 1, 1], de: 0.26, ate: 0.08, vida: 0.12 + i * 0.006,
+          x: x + dx * d, y: y + dy * d - (meu ? 0 : 0.15) * (1 - i / rastros), z: z + dz * d,
+          vx: dx * 9, vy: dy * 9, vz: dz * 9, cor: [6, 3, 1, 1], de: 0.26, ate: 0.08, vida: 0.12 + (i / rastros) * 0.15,
         });
       }
-      for (let i = 0; i < 4; i++) fumaca.soltar({ x: x + dx, y: y + dy - 0.1, z: z + dz, vx: dx + acaso(0.4), vy: 0.4, vz: dz + acaso(0.4), cor: [0.8, 0.75, 0.7, meu ? 0.16 : 0.25], de: meu ? 0.08 : 0.2, ate: 0.9, vida: 0.8 });
+      for (let i = 0; i < (leve ? 1 : 4); i++) fumaca.soltar({ x: x + dx, y: y + dy - 0.1, z: z + dz, vx: dx + acaso(0.4), vy: 0.4, vz: dz + acaso(0.4), cor: [0.8, 0.75, 0.7, meu ? 0.16 : 0.25], de: meu ? 0.08 : 0.2, ate: 0.9, vida: 0.8 });
     },
-    acerto({ x, y, z }) {
-      faiscas.soltar({ x, y, z, cor: [5, 4, 2.6, 1], de: 2.4, ate: 0.5, vida: 0.14 });
-      for (let i = 0; i < 5; i++) fumaca.soltar({ x: x + acaso(0.3), y: y + acaso(0.3), z: z + acaso(0.3), vx: acaso(0.8), vy: 0.7, vz: acaso(0.8), cor: [0.45, 0.42, 0.4, 0.4], de: 0.4, ate: 1.7, vida: 1.1 });
-      for (let i = 0; i < 44; i++) {
+    acerto({ x, y, z, leve = false }) {
+      if (leve) [x, y, z] = [x + acaso(0.7), y + acaso(0.5), z + acaso(0.7)];
+      faiscas.soltar({ x, y, z, cor: [5, 4, 2.6, 1], de: leve ? 1.1 : 2.4, ate: 0.5, vida: 0.14 });
+      for (let i = 0; i < (leve ? 1 : 5); i++) fumaca.soltar({ x: x + acaso(0.3), y: y + acaso(0.3), z: z + acaso(0.3), vx: acaso(0.8), vy: 0.7, vz: acaso(0.8), cor: [0.45, 0.42, 0.4, 0.4], de: 0.4, ate: 1.7, vida: 1.1 });
+      for (let i = 0; i < (leve ? 12 : 44); i++) {
         faiscas.soltar({ x, y, z, vx: acaso(5), vy: 1 + Math.random() * 4, vz: acaso(5), cai: 12, cor: [4, 1.9, 0.6, 1], de: 0.09, ate: 0.03, vida: 0.4 + Math.random() * 0.4 });
       }
     },

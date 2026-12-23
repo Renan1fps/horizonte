@@ -1,6 +1,7 @@
 // Câmera, movimento, teclado e mouse da própria pessoa. O movimento é imediato; o servidor só corrige.
 // rotY 0 olha para -Z (a nave) e π para +Z (o Fundo), como a câmera do Three.js.
 import { CONFIG } from '../shared/config.js';
+import { validarArma } from '../shared/economia.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 import { noAr, noChao, passoDoSalto, podePular, saltar } from '../shared/pulo.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
@@ -21,8 +22,8 @@ const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05, caido: 0.45 };
 const INCLINACAO_CAIDO = 0.5;
 const SUAVIDADE_DOS_OLHOS = 10; // por segundo
 const BALANCO = { pe: 0.03, correndo: 0.055, agachado: 0.015 };
-const METROS_POR_PASSADA = 1.6;
 const PEDIDO_DE_PULO_SEG = 0.15;
+const RECUO_VOLTA = 5; // por segundo: em 0,2 s, o olhar já desceu dois terços do que o tiro subiu
 const DOBRA_AO_CAIR = 0.14; // os joelhos cedem ao tocar o chão
 
 const ENVIO_SEG = 1 / CONFIG.tickHz;
@@ -134,8 +135,11 @@ export function criarJogador({ camera, elemento, enviar }) {
   let desvio = { x: 0, z: 0, resta: 0 }; // o que falta esconder da última correção
   let olhos = OLHOS.pe;
   let inclinacao = 0;
-  let passada = 0;
+  let passada = 0; // meia volta por pé
+  let passos = []; // posturas dos pés que tocaram o chão desde a última leitura
   let forcaDoBalanco = 0;
+  let gatilho = false; // o botão esquerdo continua apertado
+  let recuo = 0; // rad que os tiros levantaram o olhar e ainda não voltaram
   let ultimoTiro = -Infinity;
   let relogio = 0;
   let salto = noChao();
@@ -180,6 +184,7 @@ export function criarJogador({ camera, elemento, enviar }) {
 
   function soltarTudo() {
     teclas.clear();
+    gatilho = false;
     mirar(false);
     interagir(false);
   }
@@ -208,11 +213,36 @@ export function criarJogador({ camera, elemento, enviar }) {
     enviar('pular');
   }
 
+  const minhaArma = () => CONFIG.armas[validarArma(eu?.arma)];
+
+  function disparar() {
+    if (eu.municao <= 0 || relogio - ultimoTiro < minhaArma().cadenciaSeg) return;
+    ultimoTiro = relogio;
+    enviar('atirar', { rotY, rotX });
+  }
+
+  /** O botão preso repete a rajada. E cada tiro que sai levanta o olhar, que volta sozinho. */
+  function passoDaArma(dt, eventos = []) {
+    if (!maosLivres() || armaGuardada || iscaNaMao) gatilho = false;
+    else if (gatilho && minhaArma().rajada > 1) disparar();
+    const { coice } = minhaArma();
+    for (const e of eventos) {
+      if (e.nome !== 'tiro' || e.autor !== eu.id || coice === 0) continue;
+      const sobe = Math.min(coice * (mirando ? 0.6 : 1), OLHAR_MAXIMO - rotX);
+      rotX += sobe;
+      recuo += sobe;
+      rotY += (Math.random() - 0.5) * coice;
+    }
+    const volta = recuo * (1 - Math.exp(-RECUO_VOLTA * dt));
+    recuo -= volta;
+    rotX -= volta;
+  }
+
   function guardarArma(guardada) {
     if (eu.estado !== 'ativo' || eu.nucleo || eu.naNave || guardada === armaGuardada) return;
     armaGuardada = guardada;
     if (guardada) mirar(false);
-    if (!guardada) ultimoTiro = Math.max(ultimoTiro, relogio + CONFIG.arma.sacarSeg - CONFIG.arma.cadenciaSeg);
+    if (!guardada) ultimoTiro = Math.max(ultimoTiro, relogio + CONFIG.arma.sacarSeg - minhaArma().cadenciaSeg);
     enviar('guardarArma', { guardada });
   }
 
@@ -289,13 +319,14 @@ export function criarJogador({ camera, elemento, enviar }) {
       guardarArma(false);
       return;
     }
-    if (e.button === 0 && eu.municao > 0 && relogio - ultimoTiro >= CONFIG.arma.cadenciaSeg) {
-      ultimoTiro = relogio;
-      enviar('atirar', { rotY, rotX });
+    if (e.button === 0) {
+      gatilho = true;
+      disparar();
     }
   }
 
   function aoSoltarBotao(e) {
+    if (e.button === 0) gatilho = false;
     if (e.button === 2) mirar(false);
   }
 
@@ -347,7 +378,9 @@ export function criarJogador({ camera, elemento, enviar }) {
     const velocidade = dt > 0 ? andou / dt : 0;
     const forca = balancoLigado && velocidade > 0.3 ? BALANCO[postura] ?? 0 : 0;
     forcaDoBalanco += (forca - forcaDoBalanco) * suave;
-    passada += (andou / METROS_POR_PASSADA) * Math.PI;
+    const pes = Math.floor(passada / Math.PI);
+    passada += (andou / (CONFIG.passadaM[postura] ?? CONFIG.passadaM.pe)) * Math.PI;
+    if (Math.floor(passada / Math.PI) > pes) passos.push(postura);
     const sobe = Math.abs(Math.sin(passada)) * forcaDoBalanco;
     const lado = Math.cos(passada) * forcaDoBalanco * 0.6;
 
@@ -477,6 +510,7 @@ export function criarJogador({ camera, elemento, enviar }) {
       if (eu.estado !== 'ativo' || eu.naNave || colapso) inventario = false;
       if (!maosLivres()) mirar(false);
       if (!maosLivres() || eu.iscas === 0) iscaNaMao = false;
+      passoDaArma(passo, visao.eventos);
       if (!colapso) fecharVista(passo);
       const noArAntes = noAr(salto);
       salto = eu.estado === 'ativo' && !eu.noGuincho && !eu.naNave && !queda
@@ -558,6 +592,9 @@ export function criarJogador({ camera, elemento, enviar }) {
 
     /** Botão direito e tecla `T`: o que está nas mãos, para a arma, o arco e a interface. */
     maos: () => ({ mirando, iscaNaMao }),
+
+    /** Os meus passos desde a última chamada, no instante em que a câmera baixa. */
+    passos: () => passos.splice(0),
 
     /** Tecla `I`. */
     inventarioAberto: () => inventario,

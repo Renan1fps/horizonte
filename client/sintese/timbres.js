@@ -48,7 +48,7 @@ function arrasto(voz, t, { de, para, q = 0.6, pico, ataque, queda, tipo = 'bandp
   voz.ligar(voz.ruido(), f, g);
 }
 
-const PESO = { agachado: 0.3, pe: 0.65, correndo: 1.1 };
+const PESO = { agachado: 0.26, pe: 0.62, correndo: 1.15 };
 let pe = 1; // esquerdo e direito não soam iguais
 
 // Nenhum passo tem nota: só o peso abafado do calcanhar, a ponta do pé logo depois e o que há no chão.
@@ -76,13 +76,22 @@ const PISAR = {
   },
 };
 
+/** Correndo, o pé bate de frente: um tranco grave e seco, o chão jogado para trás e o equipamento que sacode. */
+function correr(voz, t, peso, tom) {
+  batida(voz, t, { de: 118 * tom, para: 48, pico: 0.95 * peso, queda: 0.085 });
+  estalo(voz, t, { hz: 620 * tom, q: 0.5, pico: 1.1 * peso, ataque: 0.002, queda: 0.045 });
+  arrasto(voz, t + 0.035, { de: 3200 * tom, para: 1300, q: 0.5, pico: 0.3 * peso, ataque: 0.012, queda: 0.075 });
+  estalo(voz, t + 0.05 + Math.random() * 0.03, { hz: 3900 + Math.random() * 900, q: 7, pico: 0.16 * peso, ataque: 0.001, queda: 0.03 });
+}
+
 export const passo = (camada, postura) => ({
   dura: 0.42,
   montar(voz, t) {
     pe = -pe;
     const tom = 1 + pe * 0.04 + (Math.random() - 0.5) * 0.16;
     const peso = (PESO[postura] ?? PESO.pe) * (0.85 + Math.random() * 0.3);
-    PISAR[camada](voz, t, peso, tom, { agachado: 0.12, correndo: 0.055 }[postura] ?? 0.085);
+    PISAR[camada](voz, t, peso, tom, { agachado: 0.12, correndo: 0.03 }[postura] ?? 0.085);
+    if (postura === 'correndo') correr(voz, t, peso, tom);
   },
 });
 
@@ -106,6 +115,57 @@ export const tiro = (meu = false) => ({
     estalo(voz, t + 0.15, { hz: 3100, q: 4, pico: 0.55, queda: 0.03 });
     estalo(voz, t + 0.24, { hz: 2200, q: 4, pico: 0.7, queda: 0.045 });
     batida(voz, t + 0.24, { de: 540, para: 420, pico: 0.12, queda: 0.07, tipo: 'triangle' });
+  },
+});
+
+/** Uma das balas da matraca: seca, curta e metálica. As cinco juntas viram um rasgo, e cada uma sai um pouco diferente. */
+export const tiroDeRajada = (meu = false) => ({
+  dura: 1.3,
+  montar(voz, t) {
+    const varia = 0.9 + Math.random() * 0.2;
+    estalo(voz, t, { hz: 3400, q: 0.4, pico: 2.1, ataque: 0.0005, queda: 0.028, tipo: 'highpass' });
+    estalo(voz, t, { hz: 1500 * varia, q: 0.6, pico: 2.7, ataque: 0.001, queda: 0.07 });
+    batida(voz, t, { de: 210 * varia, para: 58, pico: 1.7, queda: 0.12 });
+    for (const [atraso, hz, pico, queda] of [[0.11, 900, 0.32, 0.22], [0.34, 480, 0.2, 0.7]]) {
+      estalo(voz, t + atraso, { hz: hz * varia, q: 0.4, pico, ataque: 0.02, queda, tipo: 'lowpass' });
+    }
+    if (!meu) return;
+    // O ferrolho bate e a cápsula vazia tilinta.
+    estalo(voz, t + 0.045, { hz: 2700 * varia, q: 6, pico: 0.8, queda: 0.022 });
+    batida(voz, t + 0.05, { de: 760 * varia, para: 610, pico: 0.1, queda: 0.05, tipo: 'triangle' });
+  },
+});
+
+/** Ser puxado pelo buraco negro. som.js sobe os níveis e os tons até o silêncio. */
+export function voo(voz) {
+  const nivel = voz.ganho(0);
+  const brilho = voz.filtro('lowpass', 60, 1.2);
+  const tons = [[31, 0.6], [46.5, 0.4], [62.6, 0.3]].map(([hz, peso]) => {
+    const o = voz.osc('sawtooth', hz);
+    const g = voz.ganho(peso);
+    o.connect(g);
+    g.connect(brilho);
+    return [o.frequency, hz];
+  });
+  voz.ligar(brilho, nivel);
+  const vento = voz.ganho(0);
+  const hz = voz.filtro('bandpass', 260, 0.8);
+  voz.ligar(voz.ruido(), hz, vento);
+  const assobio = voz.ganho(0);
+  const agudo = voz.filtro('bandpass', 700, 9);
+  voz.ligar(voz.ruido(0.8), agudo, assobio);
+  voz.partes = { nivel: nivel.gain, brilho: brilho.frequency, tons, vento: vento.gain, hz: hz.frequency, assobio: assobio.gain, agudo: agudo.frequency };
+}
+
+/** Um pedaço do vale que passa voando: racha, e o vento dele vai do grave ao agudo. */
+export const destroco = (forca) => ({
+  dura: 1.1,
+  montar(voz, t) {
+    const tom = 0.6 + Math.random() * 0.8;
+    batida(voz, t, { de: 150 * tom, para: 40, pico: 0.5 + forca * 0.4, queda: 0.22 });
+    estalo(voz, t, { hz: 900 * tom, q: 1.2, pico: 0.7, ataque: 0.002, queda: 0.09 });
+    estalo(voz, t + 0.05 + Math.random() * 0.06, { hz: 1700 * tom, q: 3, pico: 0.35, ataque: 0.002, queda: 0.06 });
+    arrasto(voz, t + 0.08, { de: 260 * tom, para: 1300 * tom, q: 1, pico: 0.45, ataque: 0.35, queda: 0.4 });
   },
 });
 
@@ -330,6 +390,16 @@ export const mudancaDeCamada = (camada) => ({
       g.gain.linearRampToValueAtTime(0, t + 0.49);
       voz.ligar(o, g);
     }
+  },
+});
+
+/** Quem corre sopra curto pela boca e puxa o ar de volta. `forca` de 0 a 1. */
+export const ofego = (forca) => ({
+  dura: 0.75,
+  montar(voz, t) {
+    const tom = 0.92 + Math.random() * 0.16;
+    arrasto(voz, t, { de: 1250 * tom, para: 620, q: 1.1, pico: 0.3 + forca * 0.45, ataque: 0.05, queda: 0.24 });
+    arrasto(voz, t + 0.36, { de: 1500 * tom, para: 1900, q: 1.5, pico: 0.12 + forca * 0.22, ataque: 0.12, queda: 0.12 });
   },
 });
 

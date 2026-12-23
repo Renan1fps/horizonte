@@ -155,6 +155,7 @@ export function criarPos({ renderer, scene, camera, luz }) {
       if (!o.userData.anda || (o.frustumCulled && !vista.intersectsObject(o))) return;
       const duble = dubleDe(o);
       const { copia, ossos, mundo, visto } = duble;
+      copia.geometry = o.geometry; // quem troca de arma troca de forma
       copia.matrixWorld.copy(o.matrixWorld);
       const novo = visto !== quadro - 1;
       if (ossos) {

@@ -1,10 +1,11 @@
-// A arma: uma lançadora curta de ferro, com a munição escrita na traseira. Serve à mão da própria pessoa,
+// As armas: a lançadora curta de ferro e a matraca de cinco canos, com a munição escrita na traseira. Servem à mão da própria pessoa,
 // desenhada bem junto da câmera, e à dos amigos.
 import {
   AdditiveBlending, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace,
   ShaderMaterial, Vector3, Euler,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { validarArma } from '../../shared/economia.js';
 import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
@@ -21,9 +22,29 @@ const REMENDO = '#7d5a40';
 const FITA = '#8d8064';
 const LINHA = '#c9b68c';
 const AMBAR = '#ffab4a';
+const OXIDO = '#6e3f2b';
+const MADEIRA = '#5a3b22';
+
+/** O que as duas armas têm igual, porque a mão e o contador ficam no mesmo lugar. */
+function pecasDoCaboEMostrador(por) {
+  const deitado = [Math.PI / 2, 0, 0];
+  // Cabo enfaixado e guarda-mato
+  por(caixa(0.036, 0.15, 0.05, 0.012), COURO, [0, -0.055, 0.025], { gira: [0.25, 0, 0], tipo: COUROS });
+  for (let i = 0; i < 5; i++) por(caixa(0.0395, 0.009, 0.0535, 0.004), '#2c1e14', [0, -0.02 - i * 0.022, 0.034 - i * 0.0056], { gira: [0.25 + (i % 2) * 0.1, 0, 0.07], tipo: COUROS });
+  por(anel(0.028, 0.004, 14), FERRO, [0, -0.012, -0.045], { gira: [0, Math.PI / 2, 0] });
+
+  // Mostrador: uma caixinha aparafusada na traseira
+  por(caixa(0.082, 0.058, 0.026, 0.005), FERRO, [0, 0.064, 0.082]);
+  por(caixa(0.072, 0.006, 0.01, 0.002), CHAPA, [0, 0.09, 0.094]);
+  por(caixa(0.072, 0.006, 0.01, 0.002), CHAPA, [0, 0.038, 0.094]);
+  for (const s of [-1, 1]) {
+    por(caixa(0.007, 0.056, 0.01, 0.002), CHAPA, [s * 0.0365, 0.064, 0.094]);
+    for (const y of [0.09, 0.038]) por(cilindro(0.004, 0.004, 0.004, 6), PARAFUSO, [s * 0.036, y, 0.1], { gira: deitado });
+  }
+}
 
 /** A empunhadura fica na origem e o cano aponta para -Z. */
-export function pecasDaArma(osso = 0) {
+function pecasDaLancadora(osso = 0) {
   const p = [];
   const por = (g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
   const solta = (g, c, resto) => por(g, c, [0, 0, 0], resto);
@@ -74,27 +95,87 @@ export function pecasDaArma(osso = 0) {
   fio.slice(1).forEach((ate, i) => solta(haste(fio[i], ate, 0.0042, 0.0042, 7), '#1a1512', { tipo: COURO }));
   for (const [x, y, z] of fio.slice(1, 4)) por(caixa(0.008, 0.014, 0.009, 0.002), PARAFUSO, [x, y, z]);
 
-  // Cabo enfaixado e guarda-mato
-  por(caixa(0.036, 0.15, 0.05, 0.012), COURO, [0, -0.055, 0.025], { gira: [0.25, 0, 0], tipo: COUROS });
-  for (let i = 0; i < 5; i++) por(caixa(0.0395, 0.009, 0.0535, 0.004), '#2c1e14', [0, -0.02 - i * 0.022, 0.034 - i * 0.0056], { gira: [0.25 + (i % 2) * 0.1, 0, 0.07], tipo: COUROS });
-  por(anel(0.028, 0.004, 14), FERRO, [0, -0.012, -0.045], { gira: [0, Math.PI / 2, 0] });
-
   // Mira: um poste com brasa e duas abas
   por(caixa(0.012, 0.012, 0.018, 0.003), FERRO, [0, 0.095, -0.4]);
   por(caixa(0.005, 0.03, 0.005, 0.001), FERRO, [0, 0.112, -0.4]);
   por(caixa(0.006, 0.009, 0.006, 0.001), AMBAR, [0, 0.13, -0.4], { luz: 1.2 });
   for (const s of [-1, 1]) por(caixa(0.005, 0.02, 0.012, 0.0015), FERRO, [s * 0.0125, 0.129, 0.03]);
 
-  // Mostrador: uma caixinha aparafusada na traseira
-  por(caixa(0.082, 0.058, 0.026, 0.005), FERRO, [0, 0.064, 0.082]);
-  por(caixa(0.072, 0.006, 0.01, 0.002), CHAPA, [0, 0.09, 0.094]);
-  por(caixa(0.072, 0.006, 0.01, 0.002), CHAPA, [0, 0.038, 0.094]);
-  for (const s of [-1, 1]) {
-    por(caixa(0.007, 0.056, 0.01, 0.002), CHAPA, [s * 0.0365, 0.064, 0.094]);
-    for (const y of [0.09, 0.038]) por(cilindro(0.004, 0.004, 0.004, 6), PARAFUSO, [s * 0.036, y, 0.1], { gira: deitado });
-  }
+  pecasDoCaboEMostrador(por);
   return p;
 }
+
+/**
+ * A matraca: cinco canos finos amarrados em feixe, um por bala da rajada, e um tambor chato de sucata embaixo.
+ * Boca, cabo, mira e apoio da mão esquerda ficam onde ficam na lançadora.
+ */
+function pecasDaMatraca(osso = 0) {
+  const p = [];
+  const por = (g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
+  const deitado = [Math.PI / 2, 0, 0];
+  const deLado = [0, 0, Math.PI / 2];
+  const EIXO = 0.058;
+
+  // Corpo estreito e alto, de chapa dobrada, com uma tampa que se abre por cima.
+  por(caixa(0.058, 0.098, 0.3, 0.008), FERRO, [0, 0.052, -0.075]);
+  por(caixa(0.07, 0.05, 0.2, 0.012), OXIDO, [0, 0.076, -0.09]);
+  por(caixa(0.066, 0.034, 0.09, 0.006), CHAPA_VELHA, [0, 0.03, 0.02]);
+  por(caixa(0.074, 0.012, 0.05, 0.003), FITA, [0, 0.078, -0.03]); // duas listras de aviso
+  por(caixa(0.074, 0.012, 0.012, 0.003), FITA, [0, 0.078, -0.075]);
+  for (const s of [-1, 1]) {
+    for (const [y, z] of [[0.09, 0.0], [0.062, 0.0], [0.09, -0.18], [0.062, -0.18], [0.03, 0.055]]) {
+      por(cilindro(0.0055, 0.0065, 0.006, 6), PARAFUSO, [s * 0.0355, y, z], { gira: deLado });
+    }
+  }
+  // Alavanca do ferrolho, do lado direito
+  por(caixa(0.004, 0.012, 0.1, 0.002), '#0b0b0c', [0.0352, 0.05, -0.12]);
+  por(cilindro(0.005, 0.005, 0.034, 8), PARAFUSO, [0.05, 0.05, -0.09], { gira: deLado });
+  por(esfera(0.0095, 10), COBRE, [0.068, 0.05, -0.09]);
+
+  // Tambor chato, de pé, com raios soldados e a janela que mostra as balas
+  por(cilindro(0.07, 0.07, 0.05, 26), CHAPA_VELHA, [0, -0.022, -0.155], { gira: deLado });
+  for (const s of [-1, 1]) {
+    por(anel(0.067, 0.0055, 26), FERRO, [s * 0.026, -0.022, -0.155], { gira: [0, Math.PI / 2, 0] });
+    por(cilindro(0.018, 0.022, 0.012, 14), COBRE, [s * 0.03, -0.022, -0.155], { gira: [0, 0, -s * Math.PI / 2] });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      por(caixa(0.005, 0.034, 0.01, 0.002), FERRO, [s * 0.027, -0.022 + Math.cos(a) * 0.041, -0.155 + Math.sin(a) * 0.041], { gira: [a, 0, 0] });
+    }
+  }
+  for (let i = 0; i < 4; i++) por(caixa(0.02, 0.004, 0.009, 0.0015), AMBAR, [0, 0.0405 - i * 0.0006, -0.128 - i * 0.017 + 0.01], { luz: 0.3 });
+
+  // O feixe de canos, amarrado por três cintas
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const [x, y] = [Math.sin(a) * 0.0185, EIXO + Math.cos(a) * 0.0185];
+    por(cilindro(0.0088, 0.0088, 0.4, 10), k % 2 ? FERRO : '#46443f', [x, y, -0.415], { gira: deitado });
+    por(anel(0.0088, 0.0024, 12), COBRE, [x, y, -0.612]);
+    por(cilindro(0.0062, 0.0062, 0.004, 10), '#050505', [x, y, -0.6145], { gira: deitado });
+  }
+  for (const z of [-0.236, -0.43, -0.575]) por(cilindro(0.0305, 0.0305, 0.016, 20), PARAFUSO, [0, EIXO, z], { gira: deitado });
+  // Apoio de madeira para a mão esquerda, com frisos
+  por(cilindro(0.031, 0.029, 0.15, 14), MADEIRA, [0, EIXO, -0.33], { gira: deitado, tipo: COUROS });
+  for (let i = 0; i < 6; i++) por(anel(0.0305, 0.0022, 18), '#24170e', [0, EIXO, -0.272 - i * 0.023]);
+  // Quebra-chamas: três garras que passam da boca
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + Math.PI / 3;
+    por(caixa(0.012, 0.005, 0.07, 0.002), OXIDO, [Math.sin(a) * 0.032, EIXO + Math.cos(a) * 0.032, -0.6], { gira: [0, 0, -a] });
+  }
+
+  // Alça de vergalhão por cima, que também serve de trilho para a mira
+  por(caixa(0.02, 0.01, 0.34, 0.003), FERRO, [0, 0.107, -0.13]);
+  por(caixa(0.012, 0.03, 0.012, 0.003), FERRO, [0, 0.095, -0.43]);
+  por(caixa(0.012, 0.012, 0.16, 0.003), FERRO, [0, 0.104, -0.36]);
+  por(anel(0.013, 0.0026, 18), FERRO, [0, 0.125, -0.42]);
+  por(caixa(0.0045, 0.0045, 0.006, 0.001), AMBAR, [0, 0.125, -0.42], { luz: 1.2 });
+  for (const s of [-1, 1]) por(caixa(0.005, 0.02, 0.012, 0.0015), FERRO, [s * 0.0125, 0.122, 0.03]);
+
+  pecasDoCaboEMostrador(por);
+  return p;
+}
+
+/** Uma por chave de CONFIG.armas. */
+export const PECAS_DA_ARMA = { lancadora: pecasDaLancadora, matraca: pecasDaMatraca };
 
 /**
  * Manga em volta do eixo Y, do punho (y 0) ao cotovelo. O pano faz dobras, mais juntas perto do punho.
@@ -163,8 +244,8 @@ function pecasDoDedo(juntas, raio) {
   return p;
 }
 
-function geometriaNaMao() {
-  const p = pecasDaArma();
+function geometriaNaMao(arma) {
+  const p = PECAS_DA_ARMA[arma]();
   const couro = (g, em, resto) => p.push(peca(g, COURO, { em, tipo: COUROS, ...resto }));
 
   // Mão direita no cabo: as costas da mão atrás, os dedos dão a volta pela frente.
@@ -286,7 +367,8 @@ const CLARAO_SEG = 0.07;
 /** A arma na mão da própria pessoa. */
 export function criarArmaNaMao({ scene }) {
   const uClaraoDoTiro = { value: 0 };
-  const geometria = geometriaNaMao();
+  const geometrias = {}; // arma -> geometria, feita quando a pessoa aparece com ela
+  const vestir = (arma) => (geometrias[arma] ??= geometriaNaMao(arma));
   const tinta = criarTinta('arma', {
     metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb', puxa: NA_MAO,
     funcoes: 'uniform float uClaraoDoTiro;', uniforms: { uClaraoDoTiro },
@@ -295,7 +377,7 @@ export function criarArmaNaMao({ scene }) {
       float beira = pow(1. - saturate(-dot(olhar, n)), 2.6);
       outgoingLight += uLuzCor * (.05 + diffuseColor.rgb * .5) * beira * smoothstep(-.15, .75, dot(n, normalize(uParaLuz + vec3(0., .5, 0.)))) * .5;`,
   });
-  const malha = new Mesh(geometria, tinta);
+  const malha = new Mesh(vestir(validarArma()), tinta);
   malha.receiveShadow = true;
   malha.frustumCulled = false;
   malha.userData.anda = true;
@@ -325,8 +407,9 @@ export function criarArmaNaMao({ scene }) {
 
   return {
     grupo,
-    atirar() {
-      velocidade += 17;
+    /** @param {boolean} [leve] uma bala de rajada: empurra menos, e as cinco se somam */
+    atirar(leve = false) {
+      velocidade += leve ? 9 : 17;
       claraoSeg = CLARAO_SEG;
       clarao.uniforms.uGiro.value = Math.random() * 6;
     },
@@ -335,6 +418,7 @@ export function criarArmaNaMao({ scene }) {
     /** @param {import('../../shared/contratos.js').Visao} visao */
     atualizar(dt, { eu, camera, mirando = false, iscaNaMao = false }) {
       const passo = Math.min(dt, 0.05);
+      malha.geometry = vestir(validarArma(eu.arma));
       const naMao = eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
       mira = aproximar(mira, mirando && naMao ? 1 : 0, 14, passo);
       const solta = 1 - mira * 0.85; // mirando, quase não balança
@@ -386,7 +470,7 @@ export function criarArmaNaMao({ scene }) {
     },
     destruir() {
       scene.remove(grupo);
-      geometria.dispose();
+      for (const g of Object.values(geometrias)) g.dispose();
       tinta.dispose();
       contador?.dispose();
       clarao.malha.geometry.dispose();

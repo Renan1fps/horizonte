@@ -26,11 +26,12 @@ function contextoFalso() {
     for (const nome of nomes) n[nome] = param();
     return n;
   };
+  const ganhos = []; // na ordem em que nascem: o geral, o do mundo e os das vozes
   const ctx = {
-    currentTime: 0, sampleRate: 100, ligados,
+    ganhos, currentTime: 0, sampleRate: 100, ligados,
     destination: no(),
     listener: Object.fromEntries(['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ'].map((p) => [p, param()])),
-    createGain: () => no(['gain']),
+    createGain: () => (ganhos.push(no(['gain'])), ganhos.at(-1)),
     createOscillator: () => no(['frequency']),
     createBufferSource: () => no(['playbackRate']),
     createBiquadFilter: () => no(['frequency', 'Q']),
@@ -196,4 +197,20 @@ test('fora do alcance da regra, o som não toca', () => {
   }
   assert.ok(tocou({ nome: 'tiro', autor: 'b', x: 0, z: 439, dados: {} }));
   assert.ok(!tocou({ nome: 'tiro', autor: 'b', x: 0, z: 441, dados: {} }));
+});
+
+test('no fim, o voo cresce e tudo cala antes de o tempo acabar; na partida seguinte, volta', () => {
+  const ctx = contextoFalso();
+  const som = criarSom({ criarContexto: () => ctx, memoria: null });
+  som.iniciar();
+  const v = visaoFalsa();
+  const mundo = ctx.ganhos[1];
+  v.estado.colapsoRestaSeg = 5;
+  som.atualizar(0.1, v);
+  assert.equal(mundo.gain.value, 1);
+  v.estado.colapsoRestaSeg = 0.2;
+  som.atualizar(0.1, v);
+  assert.equal(mundo.gain.value, 0);
+  som.silenciar();
+  assert.equal(mundo.gain.value, 1);
 });

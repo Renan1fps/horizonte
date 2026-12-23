@@ -187,9 +187,9 @@ function jogar() {
     });
   }
 
-  function aoPronto(extras) {
+  function aoPronto(extras, arma) {
     som.iniciar();
-    const inicio = iniciarExpedicao(lerPerfil(), extras);
+    const inicio = iniciarExpedicao(lerPerfil(), extras, arma);
     if (!inicio) {
       // Os pontos mudaram, por exemplo em outra aba. A base relê o perfil.
       base.esconder();
@@ -349,6 +349,7 @@ function jogar() {
     jogador.atualizar(dt, visao);
     visao.camera = verDaCamera();
     visao.inventario = jogador.inventarioAberto();
+    visao.passos = jogador.passos();
     Object.assign(visao, jogador.maos());
     if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
       visao.eu = { ...noServidor, ...jogador.posicao() };

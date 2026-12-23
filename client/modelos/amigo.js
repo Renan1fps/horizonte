@@ -5,7 +5,8 @@ import {
 import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
-import { pecasDaArma } from './arma.js';
+import { validarArma } from '../../shared/economia.js';
+import { PECAS_DA_ARMA } from './arma.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
 import {
   VER_LONGE, anel, apontar, aproximar, caixa, cilindro, criarContorno, criarCorpo, criarTinta, esfera, joelho,
@@ -36,7 +37,7 @@ const simbolo = (cor, raio) => {
   return g;
 };
 
-function geometriaDoTraje(cor) {
+function geometriaDoTraje(cor, arma) {
   const tinta = CORES[cor];
   const p = [];
   const por = (osso, g, c, em, resto) => p.push(peca(g, c, { osso, em, ...resto }));
@@ -86,7 +87,7 @@ function geometriaDoTraje(cor) {
     por(ante, caixa(0.09, 0.13, 0.09, 0.035), COURO, [0, -0.3, 0]);
   }
   // O osso da arma tem a frente em +Z; o cano nasce virado para -Z. Um pouco maior, para se ler de longe.
-  for (const g of pecasDaArma(ARMA)) p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
+  for (const g of PECAS_DA_ARMA[arma](ARMA)) p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));
   for (const [coxa, canela] of [[COXA_E, CANELA_E], [COXA_D, CANELA_D]]) {
     por(coxa, cilindro(0.115, 0.095, COXA, 10), PANO, [0, -COXA / 2, 0]);
     por(coxa, caixa(0.05, 0.16, 0.14, 0.02), COURO, [0, -0.2, 0.09]);
@@ -165,13 +166,14 @@ export function criarAmigos({ scene }) {
   const trajes = new Map();
   const amigos = new Map();
 
-  const traje = (cor) => {
-    if (!trajes.has(cor)) trajes.set(cor, geometriaDoTraje(cor));
-    return trajes.get(cor);
+  const traje = (cor, arma) => {
+    const chave = `${cor} ${arma}`;
+    if (!trajes.has(chave)) trajes.set(chave, geometriaDoTraje(cor, arma));
+    return trajes.get(chave);
   };
 
   function criar(j) {
-    const corpo = criarCorpo(traje(j.cor), tinta, 11, 1.9);
+    const corpo = criarCorpo(traje(j.cor, validarArma(j.arma)), tinta, 11, 1.9);
     const contorno = criarContorno(corpo);
     const tag = etiqueta();
     scene.add(corpo.malha, contorno.malha);
@@ -338,7 +340,7 @@ export function criarAmigos({ scene }) {
       for (const id of [...amigos.keys()]) if (!vistos.has(id)) remover(id);
     },
     atirar(id) {
-      const a = amigos.get(id);
+      const a = amigos.get(id); // o mesmo tranco por bala: em rajada, a arma não chega a descer
       if (a) a.coice = 1;
     },
     acenar(id) {

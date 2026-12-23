@@ -10,6 +10,10 @@ const NIVEL_MAXIMO = custoMelhoria.length;
 const PARTIDAS_GUARDADAS = 20;
 const MELHORIAS = ['tanque', 'mochila', 'coldre'];
 
+/** A que vale para quem não escolheu, ou mandou uma que não existe. */
+export const ARMA_PADRAO = 'lancadora';
+export const validarArma = (nome) => (typeof nome === 'string' && Object.hasOwn(CONFIG.armas, nome) ? nome : ARMA_PADRAO);
+
 const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const ehContagem = (v) => Number.isSafeInteger(v) && v >= 0;
 const limitar = (v, max) => (Number.isFinite(v) ? Math.min(Math.max(Math.trunc(v), 0), max) : 0);
@@ -55,12 +59,12 @@ function limitarExtras(extras) {
   return { municao: limitar(extras?.municao, extraMax), iscas: limitar(extras?.iscas, extraMax) };
 }
 
-/** Limita os níveis a 0–3 e os extras a 0–5; o que não for número vira 0. @returns {Equipamento} */
+/** Limita os níveis a 0–3 e os extras a 0–5; o que não for número vira 0, e arma desconhecida vira a padrão. @returns {Equipamento} */
 export function validarEquipamento(obj) {
   const niveis = Object.fromEntries(
     MELHORIAS.map((nome) => [nome, limitar(obj?.niveis?.[nome], NIVEL_MAXIMO)]),
   );
-  return { niveis, extras: limitarExtras(obj?.extras) };
+  return { niveis, extras: limitarExtras(obj?.extras), arma: validarArma(obj?.arma) };
 }
 
 /** @returns {Perfil|null} null se já está no máximo ou se faltam pontos */
@@ -86,13 +90,13 @@ export function custoExtras(extras) {
  * extras dela voltam antes.
  * @returns {{perfil:Perfil, equipamento:Equipamento}|null} null se faltam pontos
  */
-export function iniciarExpedicao(perfil, extras) {
+export function iniciarExpedicao(perfil, extras, arma) {
   const base = cancelarExpedicao(perfil);
   const custo = custoExtras(extras);
   if (base.pontos < custo) return null;
   return {
     perfil: { ...base, pontos: base.pontos - custo, emExpedicao: { custo } },
-    equipamento: validarEquipamento({ niveis: base.niveis, extras }),
+    equipamento: validarEquipamento({ niveis: base.niveis, extras, arma }),
   };
 }
 
