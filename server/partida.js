@@ -68,7 +68,7 @@ function espalharPorFaixas(novaSemente, quantos, zMin, zMax) {
   return Array.from({ length: quantos }, (_, i) => espalhar(novaSemente(), 1, zMin + i * faixa, zMin + (i + 1) * faixa)[0]);
 }
 
-function sortearMundo(semente, quantos) {
+function sortearMundo(semente, quantos, agulhas) {
   const sorteio = gerador(semente);
   const novaSemente = () => Math.floor(sorteio() * 2 ** 32);
   const [crista, mata, fundo] = CONFIG.camadas;
@@ -92,7 +92,7 @@ function sortearMundo(semente, quantos) {
     aleatorioDaMaquina: gerador(novaSemente()),
     aleatorioDosMonstros: gerador(novaSemente()),
     aleatorioDaMira: gerador(novaSemente()),
-    municoes: espalharPorFaixas(novaSemente, MUNICOES.pontos[quantos - 1], MUNICOES.zMin, MUNICOES.zMax).map((p, i) => ({ id: `b${i}`, ...p })),
+    municoes: espalharPorFaixas(novaSemente, MUNICOES.pontos[quantos - 1] - MUNICOES.menosPorAgulha[quantos - 1] * agulhas, MUNICOES.zMin, MUNICOES.zMax).map((p, i) => ({ id: `b${i}`, ...p })),
   };
 }
 
@@ -105,7 +105,7 @@ export function criarPartida(
   { partidaId, semente, jogadores: inscritos },
   { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes } = {},
 ) {
-  const sorteado = sortearMundo(semente, inscritos.length);
+  const sorteado = sortearMundo(semente, inscritos.length, inscritos.filter(({ equipamento }) => equipamento.arma === 'agulha').length);
   let { itens, capsulas, municoes } = sorteado;
   let maquina = criarMaquina({ aleatorio: sorteado.aleatorioDaMaquina });
   const RUIDO_DA_POSTURA = ruidoDaPostura(inscritos.length);
