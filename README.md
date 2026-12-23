@@ -1,0 +1,115 @@
+# Horizonte
+
+Jogo cooperativo online para 1 a 4 pessoas, em primeira pessoa, no navegador. O grupo desce um vale ao lado de um buraco negro, junta o que vale algo e decola antes da Maré. Quanto mais fundo alguém está, mais devagar o tempo passa para essa pessoa, e quem ficou em cima paga a diferença em ar. Uma máquina cega caça pelo som.
+
+## Jogar com os amigos
+
+1. Abra https://horizonte-production-75029ac6.up.railway.app. Não precisa instalar nada.
+2. Escreva seu nome e clique em **Criar sala**.
+3. Mande o convite ou o código de 6 números. Quem recebe abre o convite, ou escreve o código na página inicial e clica em **Entrar**.
+4. Abram uma chamada de voz, porque o jogo não tem voz. Use fone: é pelo som que se percebe a máquina.
+5. Quando todos clicarem em **Pronto**, a expedição começa. Ninguém entra no meio.
+
+Quem cair da conexão tem 2 minutos para voltar, na mesma aba. As melhorias ficam salvas no navegador de cada um.
+
+O link público pode estar numa versão mais antiga que a desta pasta.
+
+## Controles
+
+| Tecla | O que faz |
+|---|---|
+| `W` `A` `S` `D` | andar |
+| `Shift` | correr, com barulho |
+| `C` | agachar, quase sem som |
+| `Espaço` | pular; a queda faz barulho |
+| `E` | interagir; algumas ações pedem para segurar |
+| `G` | largar o Núcleo, sair do guincho ou da nave |
+| `I` | abrir a mochila e largar itens |
+| `R` | respirar uma cápsula de ar da mochila |
+| `F` | guardar ou sacar a arma; sem ela, anda mais rápido |
+| Botão esquerdo | atirar |
+| Botão direito | lançar isca |
+| `Q` | acenar |
+| `B` | ligar ou desligar o tremor e o balanço da câmera |
+| `-` e `=` | sensibilidade do mouse |
+| `Esc` | soltar o mouse |
+
+## Rodar neste computador
+
+Precisa do Node.js 24. No PowerShell, dentro desta pasta:
+
+```powershell
+npm install
+npm run build
+npm start
+```
+
+Abra http://127.0.0.1:47311. Assim, o jogo só existe neste computador. `Ctrl+C` encerra.
+
+Para mexer no código, use `npm run dev` e abra http://127.0.0.1:47310. A página se atualiza sozinha, mas mudanças em `server/` ou `shared/` pedem para reiniciar o comando. Com `?debug=1` no endereço aparecem as medidas e os atalhos `1` a `6`, só para teste.
+
+`npm test` roda os testes.
+
+## Rede local
+
+Para jogar com outro computador da mesma casa, sem internet:
+
+1. Compile e abra o jogo para a rede:
+
+   ```powershell
+   npm run build
+   $env:HOST = '0.0.0.0'; npm start
+   ```
+
+2. O Windows pode perguntar se o Node.js pode usar a rede. Permita só em **redes privadas**.
+3. Descubra o endereço deste computador. É o número parecido com `192.168.0.12`:
+
+   ```powershell
+   ipconfig | Select-String IPv4
+   ```
+
+4. No outro computador, abra `http://ENDEREÇO:47311`, com o número do passo 3.
+5. Ao terminar, use `Ctrl+C` e feche a janela do PowerShell. O jogo volta a existir só neste computador.
+
+Não abra portas no roteador. Para quem está em outra casa, use o link público.
+
+## Publicar uma versão nova
+
+O link público fica no Railway, no projeto `horizonte`. Ele **não** se atualiza sozinho, e cada publicação depende do OK de Renan.
+
+1. Confira que `npm test` e `npm run build` passam.
+2. Espere não haver ninguém jogando: publicar derruba as partidas, porque as salas só existem na memória.
+3. Use uma cópia limpa do commit, sem `node_modules`, `fotos` e `registros`, ligada ao projeto e ao serviço `horizonte`, e rode `railway up` nela.
+4. Abra o link, crie uma sala e comece uma partida.
+
+O servidor lê de fora a porta (`PORT`) e o endereço (`HOST`), que já estão definidos lá.
+
+## Registros das partidas
+
+Cada partida terminada neste computador grava um arquivo em `registros/`, sem nome, endereço ou identificação de ninguém. As pessoas são `J1` a `J4`. Os campos mais úteis:
+
+| Campo | O que diz |
+|---|---|
+| `motivo` | `decolagem`, `mare` ou `todos-perdidos` |
+| `duracaoSeg`, `planetaMin` | quanto durou para o grupo e quanto passou no planeta |
+| `nucleoExtraido` | se o Núcleo saiu na nave |
+| `jogadores[].segPorCamada`, `arGasto` | onde cada um passou o tempo e quanto ar gastou |
+| `resumo.grupo` | segundos com o grupo junto e separado |
+| `resumo.quedasPorMaquina`, `quedasPorAr`, `socorros` | o que derrubou as pessoas e quantas foram levantadas |
+
+Os do link público ficam no servidor de lá e somem a cada publicação.
+
+`node ferramentas/robos.js teste --partidas 20` simula partidas com robôs e mostra uma tabela. Serve para medir dificuldade, não diversão.
+
+## Problemas comuns
+
+| O que acontece | O que fazer |
+|---|---|
+| "Não encontrado. Se for a página inicial..." | Rode `npm run build` antes de `npm start`. |
+| `EADDRINUSE` | O jogo já está aberto em outra janela. Feche a outra ou use `$env:PORT = '47320'; npm start`. |
+| O outro computador não abre a página | Confira se os dois estão na mesma rede e se a rede está como **Privada** no Windows. Veja também se o Node.js está permitido em Firewall do Windows, Permitir um aplicativo. |
+| O código não entra | A sala some depois de 5 minutos vazia, e também quando o servidor reinicia. Crie outra. |
+| "O grupo já está no vale" | A expedição já começou. Dá para entrar quando o grupo voltar à base. |
+| Sem som | Clique na página uma vez: o navegador só libera o som depois de um clique ou tecla. |
+| Imagem lenta | Feche outras abas pesadas e veja se a aceleração de hardware do navegador está ligada. |
+| O mouse não gira a câmera | Clique na tela do jogo. Logo depois do `Esc`, o navegador pode levar um segundo para aceitar. |
