@@ -29,7 +29,7 @@ function criarLuz({ largura, alto, giraSo = false, desenho, uniforms = {} }) {
         vec3 lado = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 sobe = ${giraSo ? 'vec3(0., 1., 0.)' : 'vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])'};
         ${giraSo ? 'lado = normalize(vec3(lado.x, 0., lado.z));' : ''}
-        gl_Position = projectionMatrix * viewMatrix * vec4(centro + lado * position.x + sobe * position.y, 1.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(centro + (lado * position.x + sobe * position.y) * length(modelMatrix[1].xyz), 1.);
       }`,
     fragmentShader: /* glsl */ `
       varying vec2 vUv2; varying float vLonge;
@@ -313,9 +313,12 @@ export function criarNucleo({ scene }) {
         const minha = portador.id === meuId;
         const rotY = minha ? camera.rotY : portador.rotY;
         frente.set(-Math.sin(rotY), 0, -Math.cos(rotY));
-        if (minha) bola.position.set(camera.x, camera.y - 0.62, camera.z).addScaledVector(frente, 0.85);
+        // Na mão de quem joga ele fica menor e mais baixo, para não tapar a vista.
+        if (minha) bola.position.set(camera.x, camera.y - 0.72, camera.z).addScaledVector(frente, 1.05);
         else bola.position.set(portador.x, chao + 1.13, portador.z).addScaledVector(frente, 0.5);
       }
+      bola.scale.setScalar(portador?.id === meuId ? 0.7 : 1);
+      halo.scale.copy(bola.scale);
       bola.rotation.set(relogio * 0.3, relogio * 0.5, 0);
       halo.position.copy(bola.position);
       bolha.visible = nucleo.ativo;
