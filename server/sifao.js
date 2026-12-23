@@ -2,7 +2,7 @@
 // Sem rede, sem relógio do sistema e sem Math.random. rotY como em partida.js: 0 olha para -Z.
 import { CONFIG } from '../shared/config.js';
 import { resolverColisao } from '../shared/terreno.js';
-import { desviar } from './rumo.js';
+import { desviar, porOndeIr } from './rumo.js';
 
 const { sifao: S, nave: NAVE, vale: VALE } = CONFIG;
 
@@ -62,13 +62,14 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
 
   function andar(dt, velocidade, ate = CHEGOU) {
     if (distancia(alvo, { x, z }) <= ate) return true;
-    let rumo = Math.atan2(-(alvo.x - x), -(alvo.z - z));
+    const via = porOndeIr({ x, z }, alvo);
+    let rumo = Math.atan2(-(via.x - x), -(via.z - z));
     if (desvio.seg > 0) {
       desvio.seg -= dt;
       rumo += desvio.sinal * 1.3;
     } else {
-      const longe = Math.min(S.olha, Math.max(0.4, distancia(alvo, { x, z }) - 0.6));
-      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: S.folga, lado: contorna }));
+      const longe = Math.min(S.olha, Math.max(0.4, distancia(via, { x, z }) - 0.6));
+      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: S.folga, lado: contorna, alvo }));
     }
     const falta = normalizar(rumo - rotY);
     rotY = normalizar(rotY + Math.sign(falta) * Math.min(Math.abs(falta), GIRO * dt));

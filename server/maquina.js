@@ -3,7 +3,7 @@
 import { CONFIG } from '../shared/config.js';
 import { camadaEm, multiplicadorDaFome } from '../shared/tempo.js';
 import { resolverColisao } from '../shared/terreno.js';
-import { desviar } from './rumo.js';
+import { desviar, porOndeIr } from './rumo.js';
 
 /** @typedef {import('../shared/contratos.js').Ruido} Ruido */
 /** @typedef {import('../shared/contratos.js').JogadorEstado} JogadorEstado */
@@ -181,13 +181,14 @@ export function criarMaquina({ aleatorio }) {
   /** Vira e anda até o alvo. Devolve true ao chegar, ou se desistiu de contornar. */
   function andar(dt) {
     if (distancia(alvo, { x, z }) <= CHEGOU) return true;
-    let rumo = Math.atan2(-(alvo.x - x), -(alvo.z - z));
+    const via = porOndeIr({ x, z }, alvo);
+    let rumo = Math.atan2(-(via.x - x), -(via.z - z));
     if (desvio.seg > 0) {
       desvio.seg -= dt;
       rumo += (desvio.sinal * Math.PI) / 2;
     } else {
-      const longe = Math.min(M.olha, Math.max(0.5, distancia(alvo, { x, z }) - 1));
-      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: M.folga, lado: contorna }));
+      const longe = Math.min(M.olha, Math.max(0.5, distancia(via, { x, z }) - 1));
+      ({ rumo, lado: contorna } = desviar({ x, z, rumo, longe, folga: M.folga, lado: contorna, alvo }));
     }
     const falta = normalizar(rumo - rotY);
     rotY = normalizar(rotY + Math.sign(falta) * Math.min(Math.abs(falta), GIRO * dt));

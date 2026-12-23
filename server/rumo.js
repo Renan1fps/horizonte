@@ -1,4 +1,5 @@
 // Como um bicho contorna as árvores: olha à frente e escolhe o desvio mais curto em que o corpo passa.
+import { CABANAS, MEDIDAS, cobertoPor, doLado, naCabana } from '../shared/cabanas.js';
 import { CONFIG } from '../shared/config.js';
 import { obstaculosPerto } from '../shared/terreno.js';
 
@@ -24,15 +25,41 @@ function livreAte(x, z, rumo, longe, folga, perto) {
   return livre;
 }
 
+const BEIRA = 0.4; // m além da parede em que ainda se conta como dentro
+const EM_FRENTE = MEDIDAS.fundo / 2 + 2.2;
+const NA_PORTA = 1; // m para os lados, a partir do meio da entrada
+
+/**
+ * Pura. Para onde ir agora a caminho de `alvo`. Uma cabana é um beco: quem entra ou sai passa pela frente dela.
+ * @param {{x:number, z:number}} de @param {{x:number, z:number}} alvo
+ */
+export function porOndeIr(de, alvo) {
+  const [minha, dele] = [cobertoPor(de.x, de.z, BEIRA), cobertoPor(alvo.x, alvo.z)];
+  if (minha && minha !== dele) {
+    // Quem só encosta por fora, na parede, não está dentro.
+    const { lado, frente } = naCabana(minha, de.x, de.z);
+    if (Math.abs(lado) < MEDIDAS.largo / 2 - MEDIDAS.parede && frente > -MEDIDAS.fundo / 2 + MEDIDAS.parede) return doLado(minha, 0, EM_FRENTE);
+  }
+  if (!dele || dele === minha) return alvo;
+  const { lado, frente } = naCabana(dele, de.x, de.z);
+  return frente > 0 && Math.abs(lado) < NA_PORTA ? alvo : doLado(dele, 0, EM_FRENTE);
+}
+
+/** As cabanas em que não se vai entrar contam como cheias, para ninguém procurar caminho por dentro. */
+const fechadas = (x, z, alvo) => CABANAS.filter((c) =>
+  Math.abs(c.z - z) < 14 && c !== cobertoPor(x, z, BEIRA) && c !== cobertoPor(alvo.x, alvo.z)).map((c) => ({ x: c.x, z: c.z, raio: 2 }));
+
 /**
  * Pura. O rumo a tomar para ir de (x, z) na direção `rumo` sem dar numa árvore.
  * @param {number} longe  até onde olhar, em metros; perto do destino, só até ele
  * @param {number} folga  raio do corpo
+ * @param {{x:number, z:number}} [alvo]  aonde se quer chegar no fim
  * @param {number} lado  1 ou -1: o lado por onde vinha contornando, para não ficar em dúvida
  * @returns {{rumo:number, lado:number}}
  */
-export function desviar({ x, z, rumo, longe, folga, lado }) {
-  const perto = obstaculosPerto(z).filter((t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga);
+export function desviar({ x, z, rumo, longe, folga, lado, alvo }) {
+  const todos = alvo ? [...obstaculosPerto(z), ...fechadas(x, z, alvo)] : obstaculosPerto(z);
+  const perto = todos.filter((t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga);
   if (perto.length === 0) return { rumo, lado };
   let melhor = { rumo, lado };
   let maior = -1;

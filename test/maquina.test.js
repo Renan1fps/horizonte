@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { criarMaquina } from '../server/maquina.js';
+import { CABANAS, doLado } from '../shared/cabanas.js';
 import { CONFIG } from '../shared/config.js';
 import { TRONCOS, centroDaTrilha, gerador, resolverColisao } from '../shared/terreno.js';
 
@@ -381,4 +382,22 @@ test('andando, nem a cabeça da máquina nem o sifão entram num tronco, e ela c
     }
   }
   assert.ok(menor > 0, `a cabeça chegou a ${menor.toFixed(2)} m da casca`);
+});
+
+test('cabanas não prendem a máquina: ela acha a entrada, chega ao fundo e sai para o outro lado', () => {
+  for (const c of CABANAS) {
+    for (const [de, ate] of [[-7, 0], [0, -7]]) {
+      const s = montar({ semente: 3, em: null });
+      const inicio = doLado(c, 0, de);
+      const fim = doLado(c, 0, ate);
+      s.m.posicionar(inicio.x, inicio.z);
+      let perto = Infinity;
+      for (let seg = 0; seg < 25 && perto > 2; seg += DT) {
+        s.som(fim, 40);
+        s.passar(DT);
+        perto = Math.min(perto, distancia(s.m.estado(), fim));
+      }
+      assert.ok(perto <= 2, `${c.id} de ${de} a ${ate}: parou a ${perto.toFixed(1)} m`);
+    }
+  }
 });
