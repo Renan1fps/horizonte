@@ -409,7 +409,8 @@ function plantar() {
     const cores = camada === 'Crista' || outono > 0.86
       ? [0.095 + sorteio() * 0.06, 0.42, 0.25 + sorteio() * 0.1]
       : [0.2 + sorteio() * 0.07, 0.3, 0.2 + sorteio() * 0.09];
-    lista.copas[Math.floor(sorteio() * 3)].push(pecas(x, y, z, largo, alto, largo, cores));
+    // Dos três feitios de copa, cada trecho do vale usa dois, e o vizinho troca um: um terço a menos de chamadas.
+    lista.copas[(Math.floor(z / PASTILHA) + 3 + Math.floor(sorteio() * 2)) % 3].push(pecas(x, y, z, largo, alto, largo, cores));
   }
 
   // Os que saíram do caminho do guincho ainda gastam o sorteio deles: o resto da floresta fica onde estava.
