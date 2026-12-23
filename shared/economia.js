@@ -18,6 +18,10 @@ const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const ehContagem = (v) => Number.isSafeInteger(v) && v >= 0;
 const limitar = (v, max) => (Number.isFinite(v) ? Math.min(Math.max(Math.trunc(v), 0), max) : 0);
 
+/** Sempre os quatro índices, inteiros de 0 a 7; o que não servir vira 0. @returns {import('./contratos.js').Aparencia} */
+export const validarAparencia = (obj) =>
+  Object.fromEntries(['corpo', 'capacete', 'cor', 'detalhe'].map((nome) => [nome, limitar(obj?.[nome], 7)]));
+
 /** @returns {Perfil} */
 export function perfilNovo() {
   return {

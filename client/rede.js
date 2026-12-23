@@ -264,6 +264,8 @@ export function criarRede({ aoMensagem, aoStatus }) {
         entrada = { tipo, dados: { ...dados } };
         mandarEntrada();
       } else {
+        // Se a sala tiver esquecido a pessoa, ela volta com a aparência de agora.
+        if (tipo === 'aparencia' && entrada) entrada.dados = { ...entrada.dados, ...dados };
         if (tipo === 'sair') {
           entrada = null;
           guardarLugar('', '');

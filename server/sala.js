@@ -1,7 +1,7 @@
 // Uma sala: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
 import { randomInt, randomUUID } from 'node:crypto';
 import { CONFIG } from '../shared/config.js';
-import { validarEquipamento } from '../shared/economia.js';
+import { validarAparencia, validarEquipamento } from '../shared/economia.js';
 
 const LIMITE_DO_NOME = 16;
 const POSTURAS = new Set(['pe', 'agachado', 'correndo']);
@@ -19,7 +19,7 @@ function limparNome(nome) {
  *   codigo: string}} opcoes  `codigo` vai no `bemvindo`; quem o confere é server/salas.js
  */
 export function criarSala({ criarPartida, aoTerminar, codigo }) {
-  // Cada pessoa: { id, token, nome, cor, pronto, equipamento, conexao, foraSeg, fimPendente }.
+  // Cada pessoa: { id, token, nome, cor, aparencia, pronto, equipamento, conexao, foraSeg, fimPendente }.
   // conexao é null enquanto ela está desconectada.
   const pessoas = new Map();
   let partida = null;
@@ -37,8 +37,8 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
   function avisarSala() {
     transmitir({
       tipo: 'sala',
-      jogadores: [...pessoas.values()].map(({ id, nome, cor, pronto, conexao }) => ({
-        id, nome, cor, pronto, conectado: conexao !== null,
+      jogadores: [...pessoas.values()].map(({ id, nome, cor, aparencia, pronto, conexao }) => ({
+        id, nome, cor, aparencia, pronto, conectado: conexao !== null,
       })),
       fase: partida ? 'expedicao' : 'base',
     });
@@ -64,7 +64,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
     inicio = { partidaId: randomUUID(), semente: randomInt(2 ** 31) };
     partida = criarPartida({
       ...inicio,
-      jogadores: grupo.map(({ id, nome, cor, equipamento }) => ({ id, nome, cor, equipamento })),
+      jogadores: grupo.map(({ id, nome, cor, aparencia, equipamento }) => ({ id, nome, cor, aparencia, equipamento })),
     });
     versaoDoMundo = partida.mundo().versao;
     avisarSala();
@@ -105,7 +105,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
     if (partida) enviarExpedicao(conexao);
   }
 
-  function entrar(conexao, { nome, token }) {
+  function entrar(conexao, { nome, token, aparencia }) {
     if (conexao.pessoa) return;
     const conhecida = comToken(token);
     if (conhecida) {
@@ -134,6 +134,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
       token: randomUUID(),
       nome: limparNome(nome) || `Jogador ${cor + 1}`,
       cor,
+      aparencia: validarAparencia(aparencia),
       pronto: false,
       equipamento: null,
       conexao,
@@ -212,6 +213,9 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
             conexao.pessoa.pronto = true;
             avisarSala();
             comecarSeProntos();
+          } else if (msg.tipo === 'aparencia') {
+            conexao.pessoa.aparencia = validarAparencia(msg.aparencia);
+            avisarSala();
           } else if (msg.tipo === 'sair') {
             pessoas.delete(conexao.pessoa.id);
             conexao.pessoa = null;
