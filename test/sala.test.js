@@ -238,3 +238,21 @@ test('o fim devolve todos à base, e quem estava fora recebe o resultado ao volt
   pessoa('C');
   assert.equal(a.ultima('sala').jogadores.length, 3);
 });
+
+test('a aparência é validada, muda na base e chega à sala e à partida', () => {
+  const { pessoa, pronto, falsa } = montar();
+  const a = pessoa('A');
+  const b = pessoa('B');
+  const zero = { corpo: 0, capacete: 0, cor: 0, detalhe: 0 };
+  assert.deepEqual(b.ultima('sala').jogadores[0].aparencia, zero);
+  a.receber({ tipo: 'aparencia', aparencia: { corpo: 3, capacete: 99, cor: -1, detalhe: '2', outro: 'x'.repeat(999) } });
+  const vale = { corpo: 3, capacete: 7, cor: 0, detalhe: 0 };
+  assert.deepEqual(b.ultima('sala').jogadores[0].aparencia, vale);
+  a.receber({ tipo: 'aparencia', aparencia: null });
+  a.receber({ tipo: 'aparencia', aparencia: vale });
+  pronto(a);
+  pronto(b);
+  assert.deepEqual(falsa.criada.jogadores.map((j) => j.aparencia), [vale, zero]);
+  a.receber({ tipo: 'aparencia', aparencia: zero });
+  assert.deepEqual(falsa.criada.jogadores[0].aparencia, vale, 'não muda no meio');
+});

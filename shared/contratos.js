@@ -19,10 +19,13 @@
  *  @property {{municao:number, iscas:number}} extras  0 a 5
  *  @property {Arma} arma */
 
+/** @typedef {{corpo:number, capacete:number, cor:number, detalhe:number}} Aparencia  índices de 0 a 7; só desenho */
+
 /** @typedef {Object} JogadorEstado
  *  @property {string} id
  *  @property {string} nome
  *  @property {number} cor                 0 a 3
+ *  @property {Aparencia} aparencia
  *  @property {number} x @property {number} z
  *  @property {number} rotY @property {number} rotX
  *  @property {'pe'|'agachado'|'correndo'} postura

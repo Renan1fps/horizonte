@@ -10,7 +10,7 @@ import {
 } from '../shared/terreno.js';
 import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
-import { validarArma } from '../shared/economia.js';
+import { validarAparencia, validarArma } from '../shared/economia.js';
 import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
 import { criarSifao } from './sifao.js';
 
@@ -90,7 +90,7 @@ function sortearMundo(semente) {
 
 /**
  * @param {{partidaId:string, semente:number,
- *   jogadores:{id:string,nome:string,cor:number,equipamento:import('../shared/contratos.js').Equipamento}[]}} opcoes
+ *   jogadores:{id:string,nome:string,cor:number,aparencia?:import('../shared/contratos.js').Aparencia,equipamento:import('../shared/contratos.js').Equipamento}[]}} opcoes
  * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number}} [trocas] só em teste
  */
 export function criarPartida(
@@ -146,10 +146,11 @@ export function criarPartida(
     maquinasMortas: 0, sifoesMortos: 0, arSugado: 0,
   };
 
-  const jogadores = inscritos.map(({ id, nome, cor, equipamento: { niveis, extras, arma } }, i) => ({
+  const jogadores = inscritos.map(({ id, nome, cor, aparencia, equipamento: { niveis, extras, arma } }, i) => ({
     id,
     nome,
     cor,
+    aparencia: validarAparencia(aparencia),
     niveis,
     extras,
     x: NAVE.x + (i - (inscritos.length - 1) / 2) * 1.2,
@@ -1229,6 +1230,7 @@ export function criarPartida(
           id: j.id,
           nome: j.nome,
           cor: j.cor,
+          aparencia: j.aparencia,
           x: arredondar(j.x),
           z: arredondar(j.z),
           rotY: arredondar(j.rotY),

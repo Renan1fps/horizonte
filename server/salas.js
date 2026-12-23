@@ -108,8 +108,8 @@ export function criarSalas({ criarPartida, aoTerminar, maxSalas = MAX_SALAS }) {
           }
           codigo = achada.codigo;
           lugar = salas.get(codigo).sala.conectar(enviar, encerrar);
-          const { nome, token } = msg;
-          proteger(codigo, () => lugar.receber({ tipo: 'entrar', nome, token: criar ? undefined : token }));
+          const { nome, token, aparencia } = msg;
+          proteger(codigo, () => lugar.receber({ tipo: 'entrar', nome, aparencia, token: criar ? undefined : token }));
         },
         fechar() {
           if (lugar) proteger(codigo, () => lugar.fechar());
