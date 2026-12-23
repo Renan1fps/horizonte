@@ -109,3 +109,25 @@ export const MONTANHAS = {
     clamp(mix(.42, .93, uFechado) + .5 * exp(-max(vMundo.y - 60., 0.) * .011)
       + .12 * smoothstep(700., 2600., distance(vMundo, cameraPosition)), 0., 1.))`,
 };
+
+/** A serra vista do mirante: azulada, com nuvens baixas presas nas encostas. */
+export const NA_SERRA = {
+  nome: 'serra',
+  funcoes: 'uniform float uSerra;',
+  neblina: /* glsl */ `gl_FragColor.rgb;
+    {
+      vec3 dir = normalize(vMundo - cameraPosition);
+      float contra = pow(max(dot(dir, uParaLuz), 0.), 12.);
+      vec3 longe = mix(corDoAr(dir), uZenite * 1.5, .55 * (1. - contra));
+      vec3 c = mix(gl_FragColor.rgb, longe, .5 + .2 * smoothstep(1500., 4300., distance(vMundo, cameraPosition)));
+      float giro = atan(dir.x, dir.z);
+      vec2 p = vec2(giro * .55 + uNuvens * .0004, dir.y * 1.9);
+      float n = texture2D(uRuido, p).a * .6 + texture2D(uRuido, p * 3.1 + .4).a * .4;
+      float faixa = smoothstep(-.02, .05, dir.y) * (1. - smoothstep(.1, .22, dir.y));
+      float nuvem = smoothstep(.44, .62, n) * faixa;
+      vec3 clara = uNeblina * 1.15 + uEspalha * (.18 + .5 * contra);
+      c = mix(c, clara, nuvem * .85);
+      c = mix(c, corDoAr(dir), 1. - smoothstep(-.04, .07, dir.y));
+      gl_FragColor = vec4(c, uSerra);
+    }`,
+};

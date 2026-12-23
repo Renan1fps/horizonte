@@ -21,9 +21,9 @@ const { vale } = CONFIG;
 
 // `vista` é a distância em que a neblina cobre 95%.
 const AMBIENTES = {
-  Crista: { vista: 200, fechado: 0.12, raios: 0.35, polen: 1, claro: 1 },
-  Mata: { vista: 90, fechado: 0.72, raios: 1, polen: 1, claro: 1 },
-  Fundo: { vista: 100, fechado: 0.34, raios: 0.3, polen: 0.2, claro: 0.42 },
+  Crista: { vista: 200, fechado: 0.12, raios: 0.35, polen: 1, claro: 1, serra: 1 },
+  Mata: { vista: 90, fechado: 0.72, raios: 1, polen: 1, claro: 1, serra: 0 },
+  Fundo: { vista: 100, fechado: 0.34, raios: 0.3, polen: 0.2, claro: 0.42, serra: 0 },
 };
 const densidadePara = (vista) => Math.sqrt(3) / vista;
 const TRANSICAO_SEG = 1;
@@ -360,6 +360,19 @@ function plantar() {
     const px = lado * Math.max(Math.abs(x), vale.meiaLargura + 0.4 + s * 1.2);
     lista.pedras.push(pecas(px, alturaVisual(px, z) + s * 0.1, z, s, s * (0.7 + sorteio() * 0.5), s, null, 0.8));
   }
+
+  // Pedras baixas e capim quebram a linha reta da beira do mirante.
+  const beira = gerador(83);
+  const naBeira = ({ matriz: { elements: e } }) => e[14] > 54 && e[14] < 64 && Math.abs(e[12] - 7) < 9;
+  lista.capim = lista.capim.filter((p) => !naBeira(p) || p.matriz.elements[5] < 0.3);
+  for (let n = 0; n < 190; n++) {
+    const x = -22 + beira() * 50;
+    const z = 57.5 + beira() * 4;
+    if (!livre(x, z, 0.4)) continue;
+    const s = (0.12 + beira() ** 2 * 0.42) * (Math.abs(x - 7) > 9 ? 1.5 : 0.8);
+    if (n % 3 === 0) lista.pedras.push(pecas(x, altura(z), z, s * 1.3, s, s, null, 0.8));
+    else lista.capim.push(pecas(x, altura(z) - 0.03, z, 0.5, 0.12 + s * 0.5, 0.5, [0.1 + beira() * 0.04, 0.3, 0.3], 0.25));
+  }
   return lista;
 }
 
@@ -519,13 +532,14 @@ export function criarCena({ renderer }) {
     const t = primeiro ? 1 : 1 - Math.exp((-4 * dt) / TRANSICAO_SEG);
     primeiro = false;
     agora.densidade += (densidadePara(alvo.vista) - agora.densidade) * t;
-    for (const chave of ['fechado', 'raios', 'polen', 'claro']) agora[chave] += (alvo[chave] - agora[chave]) * t;
+    for (const chave of ['fechado', 'raios', 'polen', 'claro', 'serra']) agora[chave] += (alvo[chave] - agora[chave]) * t;
 
     AR.uDensidade.value = agora.densidade;
     AR.uFechado.value = agora.fechado;
     AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro
     AR.uVento.value += dt * (0.7 + 0.3 * fator);
     uRaios.value = agora.raios;
+    ceu.mostrarSerra(agora.serra);
     polen.uniforms.uAndou.value += dt * fator * agora.polen * 0.6;
     renderer.getDrawingBufferSize(tamanho);
     polen.uniforms.uEscala.value = tamanho.y;

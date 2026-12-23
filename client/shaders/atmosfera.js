@@ -47,6 +47,7 @@ vec3 comNeblina(vec3 cor, vec3 pos) {
   float acima = pos.y - alturaDoVale(pos.z);
   float mancha = texture2D(uRuido, pos.xz * .011 + vec2(uVento * .004, uVento * .0025)).r - .5;
   float densa = mix(1. + mancha * .7, .5, smoothstep(1., 24., acima));
+  densa *= 1. + 1.1 * smoothstep(16., 62., cameraPosition.y - pos.y); // do mirante, o vale some na neblina
   float x = d * uDensidade * densa;
   return mix(cor, corDoAr(v / max(d, 1e-3)), 1. - exp(-x * x));
 }

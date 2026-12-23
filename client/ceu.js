@@ -7,7 +7,7 @@ import {
 import { CONFIG } from '../shared/config.js';
 import { gerador } from '../shared/terreno.js';
 import { AR, criarMaterial } from './shaders/atmosfera.js';
-import { CEU, MONTANHAS } from './shaders/ceu.js';
+import { CEU, MONTANHAS, NA_SERRA } from './shaders/ceu.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
@@ -71,8 +71,12 @@ function ruidoSuave(semente) {
   };
 }
 
+// As de perto fecham o vale. A serra, maior e mais longe, só aparece do alto da Crista.
+const PERTO = { de: 620, ate: 3420, cresce: 1700, escala: 900, forca: 2.2, alto: 860, abertura: 0.3, meio: 0.12 };
+const SERRA = { de: 1400, ate: 4300, cresce: 1200, escala: 1150, forca: 1.9, alto: 2300, abertura: 0.3, meio: 0.2 };
+
 /** Um anel de montanhas em volta do vale, com uma abertura por onde se vê o buraco negro. */
-function geometriaDasMontanhas() {
+function geometriaDasMontanhas({ de, ate, cresce, escala, forca, alto, abertura: largura, meio }) {
   const VOLTAS = 320;
   const ANEIS = 44;
   const ruido = ruidoSuave(71);
@@ -88,14 +92,14 @@ function geometriaDasMontanhas() {
   const indices = [];
   for (let a = 0; a < VOLTAS; a++) {
     const angulo = (a / VOLTAS) * Math.PI * 2; // 0 é +Z
-    const abertura = 1 - Math.exp(-((Math.atan2(Math.sin(angulo), Math.cos(angulo)) / 0.3) ** 2));
+    const abertura = 1 - Math.exp(-((Math.atan2(Math.sin(angulo), Math.cos(angulo)) / largura) ** 2));
     for (let r = 0; r < ANEIS; r++) {
-      const raio = 620 + (r / (ANEIS - 1)) ** 1.25 * 2800;
+      const raio = de + (r / (ANEIS - 1)) ** 1.25 * (ate - de);
       const x = Math.sin(angulo) * raio;
       const z = 280 + Math.cos(angulo) * raio;
-      const sobe = limitar((raio - 620) / 1700, 0, 1) ** 1.15;
-      const pico = cristas(x / 900 + 9, z / 900 + 4) ** 2.2;
-      const y = -60 + sobe * pico * 860 * (0.12 + 0.88 * abertura);
+      const sobe = limitar((raio - de) / cresce, 0, 1) ** 1.15;
+      const pico = cristas(x / escala + 9, z / escala + 4) ** forca;
+      const y = -60 + sobe * pico * alto * (meio + (1 - meio) * abertura);
       posicoes.set([x, y, z], (a * ANEIS + r) * 3);
       if (r === ANEIS - 1) continue;
       const i = a * ANEIS + r;
@@ -120,9 +124,17 @@ export function criarCeu({ scene }) {
   ceu.frustumCulled = false;
   ceu.renderOrder = 10; // depois dos opacos: só pinta o que sobrou
 
-  const montanhas = new Mesh(geometriaDasMontanhas(), criarMaterial({}, MONTANHAS));
+  const montanhas = new Mesh(geometriaDasMontanhas(PERTO), criarMaterial({}, MONTANHAS));
   montanhas.frustumCulled = false;
   montanhas.renderOrder = 9;
+
+  const uSerra = { value: 1 };
+  const serra = new Mesh(
+    geometriaDasMontanhas(SERRA),
+    criarMaterial({ transparent: true }, { ...MONTANHAS, ...NA_SERRA, uniforms: { uSerra } }),
+  );
+  serra.frustumCulled = false;
+  serra.renderOrder = 11; // por cima do céu, atrás de tudo o que está perto
 
   const luz = new DirectionalLight();
   luz.castShadow = true;
@@ -137,7 +149,7 @@ export function criarCeu({ scene }) {
 
   const doCeu = new HemisphereLight();
   const minimo = new AmbientLight(0xffffff, 0.12);
-  scene.add(ceu, montanhas, luz, luz.target, doCeu, minimo);
+  scene.add(ceu, montanhas, serra, luz, luz.target, doCeu, minimo);
 
   let direcao = direcaoDaLuz(0);
   const olhar = new Vector3();
@@ -191,6 +203,11 @@ export function criarCeu({ scene }) {
     },
     /** Extra, usado por cena.js: põe a sombra em volta da câmera. */
     seguir,
+    /** Extra, usado por cena.js: 1 no alto da Crista, 0 no resto do vale. */
+    mostrarSerra(quanto) {
+      uSerra.value = quanto;
+      serra.visible = quanto > 0.01;
+    },
     /** Extra, usado por cena.js. */
     sombra(ligada) {
       luz.castShadow = ligada;

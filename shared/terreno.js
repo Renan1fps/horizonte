@@ -20,6 +20,15 @@ const LIVRES = [
 
 const limitar = (valor, min, max) => Math.min(Math.max(valor, min), max);
 
+// O mirante: do alto da Crista se vê o vale inteiro. Os troncos que caem na abertura vão para os lados.
+const MIRANTE = { x: 7, zMin: 44, zMax: 119, meiaLargura: 13, abrePorMetro: 0.16, semente: 19 };
+const COPAS_BAIXAS = { zMax: 185, olho: 106.65, zDoOlho: 50, desce: 0.055, alturaMin: 14 };
+
+function noMirante(x, z) {
+  const { x: centro, zMin, zMax, meiaLargura, abrePorMetro } = MIRANTE;
+  return z > zMin && z < zMax && Math.abs(x - centro) < meiaLargura + (z - zMin) * abrePorMetro;
+}
+
 /** @returns {number} */
 export function altura(z) {
   const { perfil } = vale;
@@ -57,6 +66,44 @@ function distanciaDaTrilha(x, z) {
   return menor;
 }
 
+function cabeTronco(x, z, raio, outros) {
+  return (
+    z >= raio + FOLGA &&
+    z <= vale.zMax - raio - FOLGA &&
+    LIVRES.every((l) => Math.hypot(x - l.x, z - l.z) >= RAIO_LIVRE + raio) &&
+    outros.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + raio + FOLGA) &&
+    distanciaDaTrilha(x, z) >= vale.trilhaLivre + raio
+  );
+}
+
+/** Muda só os troncos da abertura: o resto do vale continua igual. */
+function abrirMirante(troncos, zMax) {
+  const aleatorio = gerador(MIRANTE.semente);
+  troncos.forEach((tronco, i) => {
+    // Logo abaixo da abertura, as copas ficam sob a linha do olhar.
+    const { x: centro, zMax: fim, meiaLargura, abrePorMetro } = MIRANTE;
+    const { olho, zDoOlho, desce, alturaMin } = COPAS_BAIXAS;
+    if (
+      tronco.z >= fim && tronco.z < COPAS_BAIXAS.zMax &&
+      Math.abs(tronco.x - centro) < meiaLargura + (tronco.z - MIRANTE.zMin) * abrePorMetro
+    ) {
+      const teto = olho - desce * (tronco.z - zDoOlho) - altura(tronco.z);
+      troncos[i] = { ...tronco, altura: Math.max(alturaMin, Math.min(tronco.altura, teto)) };
+      return;
+    }
+    if (!noMirante(tronco.x, tronco.z)) return;
+    const outros = troncos.filter((t) => t !== tronco);
+    for (let tentativas = 0; ; tentativas++) {
+      if (tentativas > 5000) throw new Error('Os troncos do mirante não cabem na Crista');
+      const x = (aleatorio() * 2 - 1) * (vale.meiaLargura - tronco.raio - FOLGA);
+      const z = zMax * aleatorio();
+      if (noMirante(x, z) || !cabeTronco(x, z, tronco.raio, outros)) continue;
+      troncos[i] = { ...tronco, x, z };
+      return;
+    }
+  });
+}
+
 function gerarTroncos() {
   const { quantidade, raioMin, raioMax, semente } = vale.troncos;
   const aleatorio = gerador(semente);
@@ -78,16 +125,11 @@ function gerarTroncos() {
       const x = (aleatorio() * 2 - 1) * (vale.meiaLargura - raio - FOLGA);
       const z = zMin + (zMax - zMin) * aleatorio();
       const altura = 14 + 12 * aleatorio();
-      const cabe =
-        z >= raio + FOLGA &&
-        z <= vale.zMax - raio - FOLGA &&
-        LIVRES.every((l) => Math.hypot(x - l.x, z - l.z) >= RAIO_LIVRE + raio) &&
-        troncos.every((t) => Math.hypot(x - t.x, z - t.z) >= t.raio + raio + FOLGA) &&
-        distanciaDaTrilha(x, z) >= vale.trilhaLivre + raio;
-      if (cabe) troncos.push(Object.freeze({ x, z, raio, altura }));
+      if (cabeTronco(x, z, raio, troncos)) troncos.push({ x, z, raio, altura });
     }
   }
-  return Object.freeze(troncos);
+  abrirMirante(troncos, mata.zMin);
+  return Object.freeze(troncos.map(Object.freeze));
 }
 
 /** @type {readonly Tronco[]} */
