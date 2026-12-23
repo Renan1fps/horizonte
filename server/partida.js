@@ -27,7 +27,10 @@ const OLHOS = { pe: 1.65, correndo: 1.65, agachado: 1.05 };
 const CENTRO_DA_MAQUINA = 1.5; // altura do meio do corpo, para a mira
 const AVISOS_DA_MARE_MIN = [10, 3]; // minutos do planeta que faltam
 const CAPSULAS_POR_CAMADA = { Crista: 1, Fundo: 2 }; // o resto fica na Mata
-const RUIDO_DA_POSTURA = { agachado: RUIDO.agachado, pe: RUIDO.andando, correndo: RUIDO.correndo };
+/** Até onde se ouve um passo. `quantos` é o tamanho do grupo na partida, que não muda até o fim. */
+const ruidoDaPostura = (quantos) => ({
+  agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo,
+});
 
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const dentroDaNave = (p) => distancia(p, NAVE) <= NAVE.raio;
@@ -86,6 +89,7 @@ export function criarPartida(
   const sorteado = sortearMundo(semente);
   let { itens, capsulas } = sorteado;
   const maquina = criarMaquina({ aleatorio: sorteado.aleatorioDaMaquina });
+  const RUIDO_DA_POSTURA = ruidoDaPostura(inscritos.length);
 
   let seq = 0;
   let tSeg = 0;

@@ -179,7 +179,7 @@ test('fora do alcance da regra, o som não toca', () => {
     som.atualizar(0.016, visao);
     return som.quantasVozes() > antes;
   };
-  for (const [postura, alcance] of [['agachado', 2], ['pe', 18], ['correndo', 25]]) {
+  for (const [postura, alcance] of [['agachado', 2], ['pe', 14], ['correndo', 25]]) {
     const passo = (d) => ({ nome: 'passo', autor: 'b', x: 0, z: 200 + d, dados: { postura } });
     assert.ok(tocou(passo(alcance - 0.5)), postura);
     assert.ok(!tocou(passo(alcance + 0.5)), postura);

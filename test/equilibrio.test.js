@@ -15,13 +15,13 @@ test('a mesma semente dá a mesma partida', () => {
   assert.deepEqual(uma(), uma());
 });
 
-test('pass list 26, em amostra: com 4, buscar o Núcleo dá para vencer, mas não sempre', () => {
-  for (const estrategia of ['Juntos', 'Guincho']) {
-    const partidas = varias(estrategia, 4, 12);
+test('pass list 26, em amostra: de 1 a 4 jogadores, buscar o Núcleo dá para vencer, mas não sempre', () => {
+  for (const [estrategia, quantos] of [['Juntos', 4], ['Guincho', 4], ['Juntos', 3], ['Juntos', 2], ['Juntos', 1]]) {
+    const partidas = varias(estrategia, quantos, 12);
     const [linha] = resumir(partidas);
     assert.ok(partidas.every((p) => p.motivo !== 'sem-fim'), 'toda partida termina');
     // Folga larga de propósito: 12 partidas variam muito. A meta de 35 a 70% vale para 200.
-    assert.ok(linha['extração %'] >= 20 && linha['extração %'] <= 85, `${estrategia}: ${linha['extração %']}%`);
+    assert.ok(linha['extração %'] >= 20 && linha['extração %'] <= 85, `${estrategia} com ${quantos}: ${linha['extração %']}%`);
   }
 });
 

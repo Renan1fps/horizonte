@@ -520,7 +520,7 @@ const parte = (l, p) => l.toSorted((a, b) => a - b)[Math.min(l.length - 1, Math.
 /** Uma linha por combinação. */
 export function resumir(partidas) {
   const linhas = [];
-  for (const quantos of [2, 3, 4]) {
+  for (const quantos of [1, 2, 3, 4]) {
     for (const estrategia of ESTRATEGIAS) {
       const l = partidas.filter((p) => p.quantos === quantos && p.estrategia === estrategia);
       if (l.length === 0) continue;
@@ -565,7 +565,7 @@ async function principal(args) {
   const modulos = { ...(await import('../server/partida.js')), terreno: await import('../shared/terreno.js') };
 
   const quantas = Number(valor('--partidas', 200));
-  const combinacoes = valor('--so', [4, 3, 2].flatMap((n) => ESTRATEGIAS.map((e) => `${e}/${n}`)).join(',')).split(',');
+  const combinacoes = valor('--so', [4, 3, 2, 1].flatMap((n) => ESTRATEGIAS.filter((e) => n > 1 || e !== 'Guincho').map((e) => `${e}/${n}`)).join(',')).split(',');
   const jaFeitas = new Set(feitas.map((p) => `${p.estrategia}/${p.quantos}/${p.semente}`));
   const fim = performance.now() + Number(valor('--seg', 45)) * 1000;
   let novas = 0;

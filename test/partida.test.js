@@ -351,7 +351,7 @@ test('guincho vazio busca quem espera na outra ponta', () => {
 });
 
 test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
-  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 18], ['correndo', 5.5, 25]]) {
+  for (const [postura, velocidade, alcance] of [['agachado', 1.5, 2], ['pe', 3.2, 15], ['correndo', 5.5, 25]]) {
     const t = montar(1);
     camada(t, 'a', 'Mata');
     const z = t.j('a').z + velocidade * 4;
@@ -359,6 +359,16 @@ test('passos fazem som conforme a postura, a cada 0,5 s de movimento', () => {
     const passos = t.maquina.ouvidos.filter((s) => s.tipo === 'passo');
     assert.ok(passos.length >= 7 && passos.length <= 9, `${postura}: ${passos.length}`);
     assert.equal(passos.at(-1).alcance, alcance);
+  }
+});
+
+test('o passo de quem anda é ouvido conforme o tamanho do grupo', () => {
+  for (const [quantos, alcance] of [[1, 15], [2, 14], [3, 18], [4, 18]]) {
+    const t = montar(quantos);
+    camada(t, 'a', 'Mata');
+    const z = t.j('a').z + 4;
+    t.andar('a', { x: centroDaTrilha(z), z }, { postura: 'pe', velocidade: 3.2 });
+    assert.equal(t.maquina.ouvidos.findLast((s) => s.tipo === 'passo').alcance, alcance, `com ${quantos}`);
   }
 });
 

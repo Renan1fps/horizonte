@@ -14,7 +14,8 @@ const INSETOS_VOLTAM_SEG = 4;
 const AR_BAIXO = 20;
 const MARE_RONCA_MIN = 10; // últimos minutos do planeta
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
-const ALCANCE_DO_PASSO = { agachado: RUIDO.agachado, pe: RUIDO.andando, correndo: RUIDO.correndo };
+const alcanceDoPasso = (postura, quantos) =>
+  ({ agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo })[postura];
 
 const AMBIENTE = {
   Crista: { hz: 620, agudo: 0.16, grave: 0.1, insetos: 0.02, tom: 1 },
@@ -209,7 +210,7 @@ export function criarSom({
         return;
       }
       const quem = estado.jogadores.find(({ id }) => id === e.autor);
-      tocarEm(e, ALCANCE_DO_PASSO[postura], timbres.passo(quem?.camada ?? eu.camada, postura), camera);
+      tocarEm(e, alcanceDoPasso(postura, estado.jogadores.length), timbres.passo(quem?.camada ?? eu.camada, postura), camera);
     },
     tiro(e, { meuId, camera }) {
       if (e.autor === meuId) tocarAqui(timbres.tiro(true), { prioridade: 7 });
