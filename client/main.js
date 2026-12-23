@@ -347,6 +347,7 @@ function jogar() {
     jogador.atualizar(dt, visao);
     visao.camera = verDaCamera();
     visao.inventario = jogador.inventarioAberto();
+    visao.passos = jogador.passos();
     Object.assign(visao, jogador.maos());
     if (noServidor.estado === 'ativo' || noServidor.estado === 'caido') {
       visao.eu = { ...noServidor, ...jogador.posicao() };

@@ -34,7 +34,9 @@ export const CONFIG = {
   ruido: { agachado: 2, correndo: 25,
            // Com 1, 2, 3 e 4 jogadores. Acima de 10 m, para ela investigar antes de caçar.
            andando: [15.75, 16.5, 19.5, 20], coletar: 8, isca: 130, tiro: 240,
-           guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 },
+           guincho: 45, guinchoDeDentro: 45, motor: 1000, intervaloPassoSeg: 0.5 }, // para ela, o mesmo em qualquer postura
+  // Metros entre um pé e o outro, no som e no balanço da câmera: correndo são 3 passos por segundo, andando 2.
+  passadaM: { agachado: 1.05, pe: 1.6, correndo: 1.8 },
 
   nucleo: { x: 0, z: 540, retirarSeg: 12, ritmoMinimo: 2, raio: 10, valor: 20 },
   itens: {

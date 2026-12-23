@@ -181,6 +181,7 @@ export function criarPartida(
     correuSeg: 0,
     cansado: false,
     passoSeg: 0,
+    passadaM: 0,
     atirouEm: -Infinity,
     segPorCamada: { Crista: 0, Mata: 0, Fundo: 0 },
     arGasto: 0,
@@ -248,7 +249,10 @@ export function criarPartida(
     j.saldoSeg -= custoSeg;
     j.puxadoM = 0;
     // Medir pela distância não depende de quantas mensagens chegam em cada passo do servidor.
-    if (!noAr(j.salto)) j.passoSeg += andou / velocidade;
+    if (!noAr(j.salto)) {
+      j.passoSeg += andou / velocidade;
+      j.passadaM += andou;
+    }
     if (j.postura === 'correndo') j.correuSeg += andou / velocidade;
     j.x = livre.x;
     j.z = livre.z;
@@ -544,7 +548,7 @@ export function criarPartida(
       if (noAr(j.salto)) continue;
       // A batida no chão soa como um passo de corrida: pular não é um jeito de andar calado.
       fazerSom('passo', j, RUIDO.correndo, j.id);
-      avisar('passo', j, j.id, { postura: 'correndo' });
+      avisar('passo', j, j.id, { postura: 'correndo', pulo: true });
     }
   }
 
@@ -696,6 +700,9 @@ export function criarPartida(
       while (j.passoSeg >= RUIDO.intervaloPassoSeg) {
         j.passoSeg -= RUIDO.intervaloPassoSeg;
         fazerSom('passo', j, RUIDO_DA_POSTURA[j.postura], j.id);
+      }
+      while (j.passadaM >= CONFIG.passadaM[j.postura]) {
+        j.passadaM -= CONFIG.passadaM[j.postura];
         avisar('passo', j, j.id, { postura: j.postura });
       }
     }

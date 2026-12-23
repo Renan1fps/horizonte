@@ -17,6 +17,8 @@ const RONCO_COMECA = 0.05; // de atração: perto da metade do tempo
 const ALCANCE_DA_MAQUINA = 60; // até onde se ouve cada passo dela
 const ALCANCE_DO_ALERTA = 260; // maior que o do tiro: quem fez o barulho sempre fica sabendo
 const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
+const VOLUME_DO_MEU_PASSO = { agachado: 0.45, pe: 0.65, correndo: 1 };
+const OFEGO = { depoisDeSeg: 1.2, passos: 4, cansaSeg: 7 }; // quem corre expira a cada 4 passos, cada vez mais forte
 const FOLEGO_CADA_SEG = 1.9;
 const SUGADA_CADA_SEG = 0.85;
 const ALCANCE_DO_CUIDADO = 15; // cápsula, recarga e socorro: só para quem está junto, pois ela não os ouve
@@ -85,6 +87,8 @@ export function criarSom({
   let andouDesdeOPasso = 0;
   let cacandoSeg = 0;
   let proximaRespiracao = 0;
+  let correndoSeg = 0;
+  let passosCorrendo = 0;
   let pulsos = new Map(); // isca -> segundo do último pulso
   let ajustes = new WeakMap();
 
@@ -231,6 +235,18 @@ export function criarSom({
     tocarAqui(timbres.respiracao(falta), { volume: 0.45, prioridade: 5 });
   }
 
+  /** Os meus passos saem no quadro em que o pé toca o chão, e não quando o servidor responde. */
+  function pisar(dt, { eu, passos = [] }) {
+    for (const postura of passos) {
+      tocarAqui(timbres.passo(eu.camada, postura), { volume: VOLUME_DO_MEU_PASSO[postura] ?? 0.65, prioridade: 2 });
+      if (postura !== 'correndo') passosCorrendo = 0;
+      else if (++passosCorrendo % OFEGO.passos === 0 && correndoSeg > OFEGO.depoisDeSeg && eu.ar >= AR_BAIXO) {
+        tocarAqui(timbres.ofego(Math.min(1, correndoSeg / OFEGO.cansaSeg)), { volume: 0.5, prioridade: 2 });
+      }
+    }
+    correndoSeg = eu.postura === 'correndo' ? correndoSeg + dt : Math.max(0, correndoSeg - dt * 2);
+  }
+
   /** Alto e sem direção em quem viveu aquilo; baixo e vindo do lugar para os outros. */
   function tocarCuidado(som, e, quem, { meuId, camera }) {
     if (quem === meuId) tocarAqui(som, { volume: 0.7, prioridade: 5 });
@@ -244,7 +260,8 @@ export function criarSom({
     passo(e, { meuId, eu, estado, camera }) {
       const postura = e.dados?.postura ?? 'pe';
       if (e.autor === meuId) {
-        tocarAqui(timbres.passo(eu.camada, postura), { volume: 0.7, prioridade: 2 });
+        // Os outros já tocaram em pisar(); a batida do pulo só o servidor conhece.
+        if (e.dados?.pulo) tocarAqui(timbres.passo(eu.camada, postura), { volume: 1, prioridade: 2 });
         return;
       }
       const quem = estado.jogadores.find(({ id }) => id === e.autor);
@@ -305,6 +322,7 @@ export function criarSom({
       tocarSifoes(dt, visao);
       tocarLugares(visao);
       respirar(dt, visao);
+      pisar(dt, visao);
       for (const e of visao.eventos) reagir[e.nome]?.(e, visao);
     },
     /** Muda o volume geral, de 0 a 1, e guarda. Sem valor, só responde qual é. */
@@ -329,6 +347,7 @@ export function criarSom({
       maquina = null;
       andouDesdeOPasso = 0;
       proximaRespiracao = 0;
+      correndoSeg = passosCorrendo = 0;
     },
     /** Extra, para teste e depuração. */
     quantasVozes: () => vozes?.quantas() ?? 0,

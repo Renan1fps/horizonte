@@ -72,7 +72,7 @@
  *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
  *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
 
-/** Nomes de evento: 'passo' 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' (dados: tipo, id)
+/** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' (dados: tipo, id)
  *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
  *  'sifaoSuga' (autor: de quem)
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
@@ -90,6 +90,7 @@
  *  @property {JogadorEstado} eu
  *  @property {{x:number,y:number,z:number,rotY:number,rotX:number}} camera
  *  @property {number} distMaquina
+ *  @property {('pe'|'agachado'|'correndo')[]} [passos]  os meus pés que tocaram o chão neste quadro
  *  @property {boolean} [inventario]       a mochila está aberta
  *  @property {number} [naveSubiu]         metros acima do chão, depois do evento 'decolou' */
 

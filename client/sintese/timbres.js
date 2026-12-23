@@ -48,7 +48,7 @@ function arrasto(voz, t, { de, para, q = 0.6, pico, ataque, queda, tipo = 'bandp
   voz.ligar(voz.ruido(), f, g);
 }
 
-const PESO = { agachado: 0.3, pe: 0.65, correndo: 1.1 };
+const PESO = { agachado: 0.26, pe: 0.62, correndo: 1.15 };
 let pe = 1; // esquerdo e direito não soam iguais
 
 // Nenhum passo tem nota: só o peso abafado do calcanhar, a ponta do pé logo depois e o que há no chão.
@@ -76,13 +76,22 @@ const PISAR = {
   },
 };
 
+/** Correndo, o pé bate de frente: um tranco grave e seco, o chão jogado para trás e o equipamento que sacode. */
+function correr(voz, t, peso, tom) {
+  batida(voz, t, { de: 118 * tom, para: 48, pico: 0.95 * peso, queda: 0.085 });
+  estalo(voz, t, { hz: 620 * tom, q: 0.5, pico: 1.1 * peso, ataque: 0.002, queda: 0.045 });
+  arrasto(voz, t + 0.035, { de: 3200 * tom, para: 1300, q: 0.5, pico: 0.3 * peso, ataque: 0.012, queda: 0.075 });
+  estalo(voz, t + 0.05 + Math.random() * 0.03, { hz: 3900 + Math.random() * 900, q: 7, pico: 0.16 * peso, ataque: 0.001, queda: 0.03 });
+}
+
 export const passo = (camada, postura) => ({
   dura: 0.42,
   montar(voz, t) {
     pe = -pe;
     const tom = 1 + pe * 0.04 + (Math.random() - 0.5) * 0.16;
     const peso = (PESO[postura] ?? PESO.pe) * (0.85 + Math.random() * 0.3);
-    PISAR[camada](voz, t, peso, tom, { agachado: 0.12, correndo: 0.055 }[postura] ?? 0.085);
+    PISAR[camada](voz, t, peso, tom, { agachado: 0.12, correndo: 0.03 }[postura] ?? 0.085);
+    if (postura === 'correndo') correr(voz, t, peso, tom);
   },
 });
 
@@ -330,6 +339,16 @@ export const mudancaDeCamada = (camada) => ({
       g.gain.linearRampToValueAtTime(0, t + 0.49);
       voz.ligar(o, g);
     }
+  },
+});
+
+/** Quem corre sopra curto pela boca e puxa o ar de volta. `forca` de 0 a 1. */
+export const ofego = (forca) => ({
+  dura: 0.75,
+  montar(voz, t) {
+    const tom = 0.92 + Math.random() * 0.16;
+    arrasto(voz, t, { de: 1250 * tom, para: 620, q: 1.1, pico: 0.3 + forca * 0.45, ataque: 0.05, queda: 0.24 });
+    arrasto(voz, t + 0.36, { de: 1500 * tom, para: 1900, q: 1.5, pico: 0.12 + forca * 0.22, ataque: 0.12, queda: 0.12 });
   },
 });
 
