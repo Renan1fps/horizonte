@@ -1,6 +1,7 @@
 /** @typedef {'Crista'|'Mata'|'Fundo'} Camada */
 /** @typedef {'ativo'|'caido'|'morto'|'ausente'|'extraido'|'perdido'} EstadoJogador */
-/** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'} EstadoMaquina */
+/** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'|'morta'} EstadoMaquina */
+/** @typedef {'vagar'|'seguir'|'sugar'|'saciado'|'ferido'} EstadoSifao */
 /** @typedef {'sucata'|'cristal'|'capsula'} TipoItem */
 /** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
 /** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
@@ -32,6 +33,7 @@
  *  @property {TipoItem[]} mochila @property {number} espacos
  *  @property {number} municao @property {number} iscas
  *  @property {boolean} armaGuardada       anda mais rápido e não atira
+ *  @property {boolean} mirando            botão direito: anda devagar e atira reto
  *  @property {boolean} nucleo             está carregando
  *  @property {boolean} noGuincho
  *  @property {boolean} naNave             entrou na nave e não anda; G desce
@@ -44,7 +46,9 @@
  *  @property {number} planetaMin @property {number} ritmo
  *  @property {number|null} motorRestaSeg
  *  @property {JogadorEstado[]} jogadores
- *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina}} maquina
+ *  @property {{x:number,z:number,rotY:number,estado:EstadoMaquina,vida:number}} maquina  vida de 0 a 1;
+ *    'morta' até a próxima chegar: o corpo dela está em Mundo.corpos
+ *  @property {{id:string,x:number,z:number,rotY:number,estado:EstadoSifao}[]} sifoes  só os vivos
  *  @property {{pos:number, operador:string|null, passageiros:string[], destino:0|1|null}} guincho  pos 0 em
  *    cima, 1 embaixo; destino é nulo com a cabine parada
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
@@ -54,6 +58,8 @@
  *  @property {number} versao
  *  @property {{id:string,tipo:TipoItem,x:number,z:number,de?:string}[]} itens   de: quem largou
  *  @property {{id:string,x:number,z:number,de?:string}[]} capsulas
+ *  @property {{id:string,tipo:'maquina'|'sifao',x:number,z:number,rotY:number,em:number}[]} corpos   em: tSeg
+ *    da morte; ficam até o fim
  *  @property {number} recargasDaNave */
 
 /** @typedef {Object} Resultado
@@ -64,7 +70,9 @@
  *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
  *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
 
-/** Nomes de evento: 'passo' 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' 'isca'
+/** Nomes de evento: 'passo' 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' 'acerto' (dados: tipo, id)
+ *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
+ *  'sifaoSuga' (autor: de quem)
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
  *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'

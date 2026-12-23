@@ -48,19 +48,38 @@ export const CONFIG = {
 
   arma: { alcance: 40, cadenciaSeg: 0.6, acertosParaAtordoar: 3, janelaSeg: 5, atordoarSeg: 4,
           // Guardada, anda e corre mais rápido; ainda abaixo da velocidade da máquina caçando.
-          guardadaMult: 1.15, sacarSeg: 0.5 },
-  isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1 },
+          guardadaMult: 1.15, sacarSeg: 0.5,
+          // Sem mirar, cada tiro foge até isto do olhar; mirando, vai reto, mas a pessoa anda devagar.
+          dispersao: 0.035, mirandoMult: 0.5 },
+  isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   maquina: {
     inicio: { zMin: 120, zMax: 205 },
     // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
     ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
+    // Acertos para morrer, com 1, 2, 3 e 4 jogadores. Morta, fica no chão, e outra chega longe.
+    vida: [6, 9, 12, 16], renasceSeg: 60, nasceLonge: 90,
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
     raioAtaque: 2, raioCorpo: 1.2, raioSilencio: 40,
     fome: [{ ate: 20, mult: 0.8 }, { ate: 40, mult: 1 }, { ate: 60, mult: 1.3 }],
   },
+
+  // Pequeno, surdo e atraído por quem respira: suga o ar de perto, até se fartar. Não derruba ninguém.
+  sifao: {
+    vivos: [1, 2, 2, 3], total: [4, 6, 8, 10], // com 1 a 4 jogadores; o total limita os corpos
+    vida: 2, renasceSeg: 45, nasceLonge: 70, zMin: 125, zMax: 530, territorio: 28,
+    faro: { agachado: 6, pe: 15, correndo: 24 }, esqueceSeg: 4,
+    // Mais lento que quem anda e mais rápido que quem leva o Núcleo.
+    vagar: 1.1, seguir: 2.8, fugir: 3.6,
+    sugaA: 2.6, soltaA: 4, arPorSeg: 2.5, refeicao: 15, saciadoSeg: 25, feridoSeg: 0.7,
+    raioCorpo: 0.55, centro: 0.75, recuoDaNave: 9,
+  },
+  corposMax: 14,
+
+  // Do minuto 50 do planeta ao fim, em m/s na direção do Fundo. O passo mais lento é 1,5.
+  puxada: { comecaMin: 50, velocidade: 0.6 },
 
   perfil: {
     mochila: 6, municao: 6, iscas: 2, compraExtra: 3, extraMax: 5,

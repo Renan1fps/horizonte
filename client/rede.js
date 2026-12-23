@@ -10,6 +10,7 @@ const ESTADOS_GUARDADOS = 40;
 const PING_MS = 500;
 const SEM_RESPOSTA_MS = 3000;
 const NOVA_TENTATIVA_MS = 2000;
+const SALTO_DA_MAQUINA = 25; // m entre dois estados
 const PAGINA_TRAVADA_MS = 1500; // entre duas rondas do vigia, que são a cada PING_MS
 const ATRASO_RUIM_MS = 250;
 const ATRASO_BOM_MS = 200; // menor que o ruim, para o aviso não piscar
@@ -29,6 +30,9 @@ const misturarPosicao = (a, b, t) => ({ x: misturar(a.x, b.x, t), z: misturar(a.
 function misturarEstados(a, b, t) {
   const antes = new Map(a.jogadores.map((j) => [j.id, j]));
   const iscasAntes = new Map(a.iscas.map((i) => [i.id, i]));
+  const sifoesAntes = new Map((a.sifoes ?? []).map((s) => [s.id, s]));
+  // Outra máquina chegou longe da que morreu: não desliza de um lugar ao outro.
+  const outraMaquina = Math.hypot(a.maquina.x - b.maquina.x, a.maquina.z - b.maquina.z) > SALTO_DA_MAQUINA;
   return {
     ...b,
     tSeg: misturar(a.tSeg, b.tSeg, t),
@@ -44,11 +48,15 @@ function misturarEstados(a, b, t) {
         salto: misturar(anterior.salto ?? 0, j.salto ?? 0, t),
       };
     }),
-    maquina: {
+    maquina: outraMaquina ? b.maquina : {
       ...b.maquina,
       ...misturarPosicao(a.maquina, b.maquina, t),
       rotY: misturarAngulo(a.maquina.rotY, b.maquina.rotY, t),
     },
+    sifoes: (b.sifoes ?? []).map((s) => {
+      const anterior = sifoesAntes.get(s.id);
+      return anterior ? { ...s, ...misturarPosicao(anterior, s, t), rotY: misturarAngulo(anterior.rotY, s.rotY, t) } : s;
+    }),
     guincho: { ...b.guincho, pos: misturar(a.guincho.pos, b.guincho.pos, t) },
     nucleo: { ...b.nucleo, ...misturarPosicao(a.nucleo, b.nucleo, t) },
     iscas: b.iscas.map((i) => {
