@@ -149,7 +149,8 @@ export function salvarPerfil(perfil) {
  * - `entrada`: `{ nome?, codigo?, erro? }`, o menu. Com `codigo` ou `erro`, abre direto em Jogar, e entrar nessa
  *   sala vira a ação principal
  * - `base`: `{ meuId, jogadores, codigo }`, com os jogadores da mensagem `sala` e o código do
- *   convite. Relê o perfil a cada vez.
+ *   convite. Relê o perfil a cada vez. Com `missoes` (`{ id, titulo, texto, premio }[]`), mostra a escolha: o voto
+ *   de cada um vem em `jogador.missao` (sem voto, indefinido) e a que está valendo, em `missao`.
  *   Com o resumo aberto, espera a pessoa clicar em "Voltar à base".
  * - `resumo`: `{ meuId, resultado }`
  * - `mensagem`: `{ texto, botao?, aoClicar? }`
@@ -161,6 +162,7 @@ export function salvarPerfil(perfil) {
  * @param {(extras: {municao:number, iscas:number}, arma: string) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
  * @param {() => void} opcoes.aoSair  sair da sala, só na base
+ * @param {(id: string|null) => void} opcoes.aoMissao  o voto desta pessoa; nulo é descer sem missão
  * @param {{nivel:string, desfoque:boolean}} opcoes.graficos  a escolha de agora, de graficos.js
  * @param {(graficos: {nivel:string, desfoque:boolean}) => void} opcoes.aoGraficos  mudou a escolha
  * @param {(v?: number) => number} opcoes.volume  de som.js: lê e, com um valor de 0 a 1, muda
@@ -169,7 +171,7 @@ export function salvarPerfil(perfil) {
  * @param {(aparencia: import('./aparencia.js').Aparencia) => void} opcoes.aoAparencia  quem recebe guarda e avisa a sala
  */
 export function criarBase({
-  raiz, aoCriar, aoEntrar, aoPronto, aoSair, graficos, aoGraficos, volume, aoFundo, aoGirar, aoAparencia,
+  raiz, aoCriar, aoEntrar, aoPronto, aoSair, aoMissao, graficos, aoGraficos, volume, aoFundo, aoGirar, aoAparencia,
 }) {
   let fundo = null;
   let aba = 'inicio'; // do menu: inicio, jogar, boneco, opcoes ou teclas
@@ -445,6 +447,32 @@ export function criarBase({
         }, '+')));
   }
 
+  /** Uma das missões, ou descer sem nenhuma (id nulo). Os números de quem votou aparecem para todos. */
+  function opcaoDeMissao({ id, titulo, texto, premio }) {
+    const { meuId, jogadores, missao } = dadosDaBase;
+    const minha = jogadores.find((j) => j.id === meuId)?.missao === id;
+    const votos = jogadores.filter((j) => j.missao === id);
+    const vale = missao === id;
+    return el('label', { class: `opcao-missao${vale ? ' vale' : ''}` },
+      el('input', {
+        id: `b-missao-${id ?? 'nenhuma'}`, type: 'radio', name: 'b-missao', checked: minha, disabled: pronto && !minha,
+        onchange: () => aoMissao(id),
+      }),
+      el('span', { class: 'pedido' }, el('strong', {}, titulo), el('small', {}, texto)),
+      el('span', { class: 'premio' }, premio ? `+${pontos(premio)}` : 'Sem prêmio'),
+      el('span', { class: 'votos' },
+        ...votos.map(({ nome, cor }) => el('span', { class: `numero cor-${cor}`, role: 'img', 'aria-label': `Voto de ${nome}`, title: nome }, String(cor + 1))),
+        vale ? el('small', {}, 'Vale esta') : null));
+  }
+
+  function escolhaDeMissao() {
+    if (!dadosDaBase.missoes?.length) return null;
+    return el('fieldset', { class: 'missoes' },
+      el('legend', {}, 'Missão do grupo', el('small', {}, ' O prêmio vai para cada um que voltar na nave.')),
+      el('div', {}, ...dadosDaBase.missoes.map(opcaoDeMissao),
+        opcaoDeMissao({ id: null, titulo: 'Sem missão', texto: 'Só descer, juntar o que der e voltar.', premio: 0 })));
+  }
+
   function linhaDoAmigo(jogador) {
     const { id, nome, cor, conectado } = jogador;
     const estado = !conectado ? 'sem conexão' : jogador.pronto ? 'pronto' : 'se preparando';
@@ -496,6 +524,7 @@ export function criarBase({
         el('p', { class: 'saldo', 'aria-live': 'polite' }, el('strong', {}, String(perfil.pontos)), perfil.pontos === 1 ? ' ponto' : ' pontos'),
         el('button', { id: 'b-vestir', 'aria-disabled': String(pronto), onclick() { if (!pronto) { vestindoNaBase = true; desenharBase(); } } }, 'Personalizar'),
         escolhaDeGraficos()),
+      escolhaDeMissao(),
       el('p', { class: 'missao' }, el('strong', {}, 'O Núcleo'), ` é o motor de uma nave que caiu no fundo do vale antes de vocês, e ele mexe com o tempo. Vale ${CONFIG.nucleo.valor} pontos para cada um que voltar com ele na nave. Buscar é opcional: fora do suporte, ele faz a Maré chegar mais cedo.`),
       el('fieldset', { class: 'armas' },
         el('legend', {}, 'Arma'),
@@ -547,6 +576,15 @@ export function criarBase({
       el('td', { class: 'tempo' }, `${Math.round(j.arGasto)}%`));
   }
 
+  /** @param {{titulo:string, texto:string, premio:number, cumprida:boolean}} missao */
+  function fimDaMissao({ titulo, texto, premio, cumprida }) {
+    return el('p', { class: `fim-da-missao${cumprida ? ' cumprida' : ''}` },
+      el('span', { class: 'selo' }, cumprida ? 'Missão cumprida' : 'Missão não cumprida'),
+      el('span', {}, el('strong', {}, titulo), el('small', {}, texto)),
+      el('span', { class: 'premio' }, cumprida ? `+${pontos(premio)}` : 'Sem prêmio',
+        cumprida ? el('small', {}, 'para cada um que voltou, já na conta') : null));
+  }
+
   /** @param {{meuId:string, resultado:Resultado}} dados */
   function desenharResumo({ meuId, resultado }) {
     const [titulo, frase] = MOTIVOS[resultado.motivo];
@@ -558,6 +596,7 @@ export function criarBase({
       el('p', { class: 'relogios' },
         'Para vocês passaram ', el('strong', {}, relogio(resultado.duracaoSeg)),
         ' minutos. Para o planeta, ', el('strong', {}, relogio(resultado.planetaMin * 60)), '.'),
+      resultado.missao ? fimDaMissao(resultado.missao) : null,
       el('table', {},
         el('thead', {}, el('tr', {},
           el('th', { scope: 'col' }, 'Quem'), el('th', { scope: 'col' }, 'Resultado'),

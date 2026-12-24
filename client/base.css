@@ -150,12 +150,30 @@
 /* Base */
 .tela-base .miolo {
   display: grid;
-  grid-template: 'topo topo' auto 'armas grupo' auto 'melhorias grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
+  grid-template: 'topo topo' auto 'missoes missoes' auto 'armas grupo' auto 'melhorias grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
   gap: clamp(20px, 3.2vh, 40px) clamp(32px, 4vw, 80px);
 }
 .tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }
 .tela-base .missao { grid-area: missao; align-self: start; line-height: 1.5; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
 .tela-base .missao strong { color: var(--ambar); }
+.tela-base .missoes { grid-area: missoes; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tela-base .missoes legend { padding: 0; margin-bottom: 0.6em; font-weight: 600; color: var(--ambar); }
+.tela-base .missoes legend small { font-weight: 400; margin-left: 0.6em; }
+.tela-base .missoes > div { display: grid; grid-template-columns: repeat(3, 1fr) 0.8fr; gap: 0.9em; }
+.tela-base .opcao-missao {
+  display: grid; grid-template: 'botao pedido pedido' 1fr 'botao premio votos' auto / auto auto 1fr; gap: 0.5em 0.8em;
+  padding: 0.8em 1em; border: 1px solid var(--linha); border-radius: 4px; background: var(--painel); cursor: pointer;
+}
+.tela-base .opcao-missao:has(:checked) { border-color: var(--ambar); box-shadow: inset 0 0 0 1px var(--ambar); }
+.tela-base .opcao-missao:has(:disabled) { cursor: default; }
+.tela-base .opcao-missao:has(:focus-visible) { outline: 3px solid #ffe2b5; outline-offset: 3px; }
+.tela-base .opcao-missao.vale { background: #33240f; }
+.tela-base .opcao-missao input { grid-area: botao; min-width: 0; width: 1.1em; height: 1.1em; margin: 0.2em 0 0; accent-color: var(--ambar); outline: none; }
+.tela-base .pedido { grid-area: pedido; }
+.tela-base .pedido strong { display: block; font-size: 1.15em; }
+.tela-base .opcao-missao .premio { grid-area: premio; color: var(--ambar); font-weight: 600; line-height: 1.7; white-space: nowrap; }
+.tela-base .votos { grid-area: votos; display: flex; justify-content: flex-end; align-items: center; gap: 0.3em; min-height: 1.7em; }
+.tela-base .votos small { order: -1; margin-right: 0.3em; color: var(--texto); }
 .tela-base .saldo { font-size: 1.3em; }
 .tela-base .saldo strong { font-size: 1.6em; color: var(--ambar); }
 .tela-base .armas { grid-area: armas; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -229,6 +247,14 @@
 .tela-resumo .barra { display: block; height: 4px; margin-top: 0.4em; width: calc(var(--parte) * 100%); background: #d9b98a; }
 .tela-resumo .barra.mata { background: #d98a3a; }
 .tela-resumo .barra.fundo { background: #c4532a; }
+
+.tela-resumo .fim-da-missao { display: flex; align-items: center; gap: 1.4em; width: 100%; padding: 0.9em 18px; border-left: 3px solid var(--linha); background: var(--painel); }
+.tela-resumo .fim-da-missao small { display: block; }
+.tela-resumo .fim-da-missao .selo { font-weight: 600; color: var(--fraco); }
+.tela-resumo .fim-da-missao .premio { margin-left: auto; text-align: right; color: var(--fraco); }
+.tela-resumo .fim-da-missao.cumprida { border-color: var(--ambar); }
+.tela-resumo .cumprida .selo, .tela-resumo .cumprida .premio { color: var(--ambar); }
+.tela-resumo .cumprida .premio { font-weight: 600; font-size: 1.15em; }
 
 /* Mensagem */
 .tela-mensagem .miolo { display: grid; gap: 1.6em; justify-items: start; }
