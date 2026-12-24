@@ -59,6 +59,10 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | Os sifões enchem a paciência | `sifao.vivos`, os dois números do tamanho do grupo | diminuir 1 em cada |
 | Sobra ou falta bala | `armas.<arma>.porPonto` e `municoes.pontos` | mudar 1 ponto, ou um quarto das balas |
 | Ninguém nota os sifões | `sifao.arPorSeg` | de 2,5 para 4 |
+| O batedor vê longe demais | `batedor.ve`, em metros | diminuir 4 em cada |
+| Ninguém nota o batedor | `batedor.pertoDoGrupo` | aumentar 0,2 |
+| O alarme dele não acaba nunca | `batedor.folegoSeg` | de 10 para 6 |
+| O começo é parado demais | `respiro.seg` | de 90 para 45 |
 | No fim, o buraco negro puxa pouco ou demais | `puxada.velocidade` | de 0,6 para até 1, ou para 0,3 |
 | O ar acaba antes de decidir algo | `ar.gastoPorMin` | de 5 para 4 |
 | Ninguém se preocupa com o ar | `ar.gastoPorMin` | de 5 para 6 |
