@@ -295,7 +295,10 @@ export function criarBatedor({ scene, geometrias }) {
         if (!queda) {
           const y = b.assentado ? chao + QUEDA.barriga : antes ? ultimoY : chao + (b.caiDe ?? 0);
           queda = { y, vy: 0, giro: 0, noChaoSeg: b.assentado ? 1 : 0 };
-          if (b.assentado) deitado = 1;
+          if (b.assentado) { // já estava parado: sem o resto da batida de asa
+            deitado = 1;
+            Object.assign(pose, POSES.morto);
+          }
         }
         if (queda.y > chao + QUEDA.barriga) {
           queda.vy = Math.min(QUEDA.maxima, queda.vy + QUEDA.g * passo);
