@@ -72,6 +72,8 @@ export const CONFIG = {
   // Balas pelo chão, com 1 a 4 jogadores. Vão direto para a reserva; quantas, está em porPonto de cada arma.
   // Cada agulha no grupo tira algumas caixas: em quatro, com bala de sobra, ela deixava a partida fácil demais.
   municoes: { pontos: [17, 18, 19, 21], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
+  // Apontar para os amigos. folga: quanto a mira pode errar o alvo, em metros e por metro de distância.
+  marca: { alcance: 120, duraSeg: 8, cadaSeg: 0.25, folga: 0.35, folgaPorM: 0.02 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   // No começo, nenhum bicho nasce nem ronda acima disto. Um tiro ou uma correria ainda os chama.
