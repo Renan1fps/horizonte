@@ -1,7 +1,7 @@
 // A máquina: um instrumento de escuta que anda. É cega: a cabeça é uma flor de chapas que se abre em volta
 // de um tambor, e a luz dele diz o que ela está fazendo. Dois diapasões nas costas vibram com o chão.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, ShaderMaterial, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, Color, CustomBlending, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Vector3, Vector4, ZeroFactor,
 } from 'three';
 import { CONFIG } from '../../shared/config.js';
 import { altura, resolverColisao } from '../../shared/terreno.js';
@@ -173,11 +173,11 @@ const CONTRALUZ = /* glsl */ `
 /** O clarão do tambor: um plano virado para a câmera, que cresce com a distância para se ver a 40 m. */
 export function criarOlho() {
   const uniforms = {
-    ...AR, uCor: { value: new Color() }, uForca: { value: 0 }, uRaio: { value: 0.5 }, uAnel: { value: 0 }, uFenda: { value: 0 },
+    ...AR, uCor: { value: new Color() }, uForca: { value: 0 }, uRaio: { value: 0.5 }, uAnel: { value: 0 }, uFenda: { value: 0 }, uTapa: { value: 0 },
     uVira: { value: new Vector3(0, 0, 1) },
   };
   const malha = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms, transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
     vertexShader: /* glsl */ `
       uniform float uRaio; uniform vec3 uVira; varying vec2 vP; varying float vLonge, vFrente;
       void main() {
@@ -191,7 +191,7 @@ export function criarOlho() {
         gl_Position = projectionMatrix * v;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uCor; uniform float uForca, uAnel, uFenda; varying vec2 vP; varying float vLonge, vFrente;
+      uniform vec3 uCor; uniform float uForca, uAnel, uFenda, uTapa; varying vec2 vP; varying float vLonge, vFrente;
       void main() {
         vec2 p = vec2(vP.x * mix(1., .75, uFenda), vP.y * mix(1., 5., uFenda));
         float r = length(p);
@@ -203,6 +203,8 @@ export function criarOlho() {
         gl_FragColor = vec4(c * 1.2 * uForca * vFrente * exp(-vLonge * .009), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        // Contra o céu claro, a luz somada viraria branco: uTapa cobre o que há atrás, e a cor aparece.
+        gl_FragColor.a = min(1., uTapa * vFrente * forma * 1.3);
       }`,
   }));
   malha.renderOrder = 22;
