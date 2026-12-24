@@ -83,6 +83,7 @@ const CENAS = {
   'batedor-longe': { z: 50, dx: 2, rotX: 0.05, batedores: [[42, 12, 14, 0.9, 'rondar'], [70, -20, 22, -1.2, 'rondar'], [30, -9, 9, 0.4, 'avisar']] },
   'batedor-mata': { z: 220, rotX: 0.12, batedores: [[16, 1.5, 4.5, 0.5, 'avisar']] },
   'batedor-familia': { semArma: true, z: 220, rotX: 0.04, m: bicho('vagar', 227.5, 2.6, 0.7), fila: [5], batedores: [[6, -0.3, 1.4, 0.5, 'rondar']] },
+  'batedor-ceu': { z: 146.8, x: -5.3, rotX: 0.72, olhar: { x: -5.3, z: 159 }, batedores: [[12, 0, 11, 0, 'avisar']] },
   'batedor-encara': { semArma: true, z: 50, dx: 2, rotX: 0.2, batedores: [[3.4, 0, 1.2, 0.35, 'rondar', true]] },
   'batedor-cai': { semArma: true, z: 50, dx: 2, rotX: 0.05, batedores: [[8, 0.5, 6, 0.6, 'avisar']], morto: 0.75 },
   'batedor-morto': { semArma: true, z: 220, rotX: -0.3, batedores: [[4, 0, 4, 0.8, 'avisar']], morto: 1.5 },

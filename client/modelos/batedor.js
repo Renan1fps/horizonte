@@ -228,7 +228,7 @@ export function criarBatedor({ scene, geometrias }) {
   const tinta = criarTinta('batedor', {
     puxa: VIVO, lados: true, metal: 0.45, ferrugem: 1, corroi: 0.05, detalhe: 2.4, relevo: 0.002,
     funcoes: 'uniform vec3 uDentro; uniform float uDor;', brilho: BRILHO, uniforms: { uDentro, uDor, uCorpo },
-    neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .28)',
+    neblina: 'mix(comNeblina(gl_FragColor.rgb, vMundo), gl_FragColor.rgb, .45)', // escuro contra o céu
   });
   const { malha, ossos } = criarCorpo(minhas.perto, tinta, OSSOS, 3.2);
   const olho = criarOlho();
@@ -389,6 +389,7 @@ export function criarBatedor({ scene, geometrias }) {
       const deFrente = camera ? v[5].set(camera.x, camera.y, camera.z).sub(pescoco).normalize().dot(rumo) : 1;
       olho.uniforms.uForca.value = luz.forca * pulso * falha * Math.min(1, Math.max(0, (deFrente - 0.25) / 0.45));
       olho.uniforms.uRaio.value = luz.raio;
+      olho.uniforms.uTapa.value = Math.min(1, olho.uniforms.uForca.value);
       olho.uniforms.uVira.value.copy(rumo);
       esticarCorpo(olho.malha.position.copy(pescoco).addScaledVector(rumo, 0.36), uCorpo.value, camera);
       olho.malha.visible = AR.uEngole.value === 0 && (!morto || caindo > 0.05); // na queda do fim o corpo vira fio, e a luz ficaria para trás

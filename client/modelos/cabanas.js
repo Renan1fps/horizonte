@@ -14,7 +14,10 @@ const LONA = '#4d5540';
 const FERRO = '#33363a';
 const CASCO = ['#a89a80', '#8d8068', '#8c4f30', '#6d6353'];
 const QUEIMADO = '#1d1916';
+const CHAMUSCADO = '#4d4238';
 const LUZ = '#ffb052';
+
+const LAMPADA = [0.3, 2.02, 0.7]; // pendurada lá dentro, acima das cabeças e fora do caminho
 
 const U = largo / 2;
 const W = fundo / 2;
@@ -31,6 +34,14 @@ function lanterna(por, x, y, z) {
     const a = (i / 4) * Math.PI * 2;
     por(cilindro(0.006, 0.006, 0.18, 4), FERRO, [x + Math.cos(a) * 0.075, y + 0.05, z + Math.sin(a) * 0.075]);
   }
+}
+
+/** Lá dentro o sol não entra: quem ilumina é ela (o brilho de criarCabanas). */
+function lampada(por, teto) {
+  const [x, y, z] = LAMPADA;
+  por(cilindro(0.007, 0.007, teto - y - 0.1, 5), FERRO, [x, (teto + y + 0.1) / 2, z]);
+  por(cilindro(0.03, 0.17, 0.09, 14), ZINCO[2], [x, y + 0.09, z]);
+  por(cilindro(0.035, 0.05, 0.09, 10), LUZ, [x, y, z], { luz: 2 });
 }
 
 // Eixos da peça: x é o lado, y para cima, e a entrada olha para -Z.
@@ -50,15 +61,16 @@ function geometriaDaCabana() {
     const vira = -Math.atan2(z1 - z0, x1 - x0);
     const [nx, nz] = [Math.sin(vira), Math.cos(vira)]; // para fora ou para dentro: tanto faz, há tábua dos dois lados
     const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-    const alto = Math.min(teto(z0), teto(z1)) + ENTERRA;
-    por(reta(comprido, alto - 0.08, 0.05), '#2c231b', [mx, alto / 2 - ENTERRA, mz], { gira: [0, vira, 0], ...madeira });
     for (const lado of [-1, 1]) {
       for (let i = 0; i < quantas; i++) {
         const t = (i + 0.5) / quantas;
         const falta = acaso() < 0.09 ? sorte(0.3, 0.9) : 0; // uma ou outra quebrou em cima
-        const h = alto + sorte(-0.06, 0.02) - falta;
+        const [x, z] = [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t];
+        const alto = teto(z) + ENTERRA + 0.05; // cada tábua vai até o telhado, que cai
+        if (lado < 0) por(reta(comprido / quantas + 0.01, alto, 0.05), '#2c231b', [x, alto / 2 - ENTERRA, z], { gira: [0, vira, 0], ...madeira });
+        const h = alto + sorte(-0.06, 0) - falta;
         por(reta(comprido / quantas - sorte(0.008, 0.03), h, 0.04), TABUAS[Math.floor(acaso() * TABUAS.length)],
-          [x0 + (x1 - x0) * t + nx * lado * 0.07, h / 2 - ENTERRA, z0 + (z1 - z0) * t + nz * lado * 0.07],
+          [x + nx * lado * 0.07, h / 2 - ENTERRA, z + nz * lado * 0.07],
           { gira: [0, vira, sorte(-0.012, 0.012)], ...madeira });
       }
       for (const y of [0.55, 1.75]) {
@@ -123,6 +135,7 @@ function geometriaDaCabana() {
     por(cilindro(r, r, h, 12), c, [x, 1.47 + h / 2, w - 0.2]);
   }
   lanterna(por, PORTA + 0.42, 1.85, -W - 0.3);
+  lampada(por, teto(LAMPADA[2]));
   return juntar(p);
 }
 
@@ -133,7 +146,7 @@ function geometriaDoCasco() {
   const acaso = gerador(911);
   const sorte = (de, ate) => de + acaso() * (ate - de);
   // Do chão atrás, por cima, até a aba da frente. [z, y]
-  const ARCO = [[W - 0.02, -ENTERRA], [W + 0.02, 1.1], [W - 0.2, 2.05], [W - 0.8, 2.62], [0, 2.86], [-W + 0.4, 2.86], [-W - 0.45, 2.66]];
+  const ARCO = [[W - 0.02, -ENTERRA], [W + 0.02, 1.1], [W - 0.2, 2.05], [W - 0.8, 2.62], [-0.1, 2.9], [-W + 0.45, 2.9], [-W - 0.12, 2.74], [-W - 0.62, 2.42]];
   const GOMOS = 5;
   const cor = () => CASCO[Math.floor(acaso() * CASCO.length)];
   for (let f = 0; f < ARCO.length - 1; f++) {
@@ -141,10 +154,12 @@ function geometriaDoCasco() {
     const comprido = Math.hypot(z1 - z0, y1 - y0);
     const gira = [-Math.atan2(y1 - y0, z1 - z0), 0, 0];
     const meio = [(z0 + z1) / 2, (y0 + y1) / 2];
-    por(reta(largo - 0.1, 0.05, comprido + 0.06), QUEIMADO, [0, meio[1] - 0.05, meio[0] - (f < 2 ? 0.07 : 0)], { gira, tipo: PANO });
     for (let i = 0; i < GOMOS; i++) {
       const x = -U + (i + 0.5) * (largo / GOMOS);
-      por(reta(largo / GOMOS - 0.02, 0.06, comprido + 0.03), cor(), [x, meio[1] + sorte(0, 0.025), meio[0]], { gira });
+      if (f < ARCO.length - 2) por(reta(largo / GOMOS + 0.01, 0.05, comprido + 0.06), CHAMUSCADO, [x, meio[1] - 0.05, meio[0] - (f < 2 ? 0.07 : 0)], { gira, tipo: PANO });
+      const falta = f === ARCO.length - 2 ? sorte(0.05, 0.8) : 0; // a beira foi arrancada, cada chapa num ponto
+      const k = 0.5 - falta / 2;
+      por(reta(largo / GOMOS - 0.02, 0.06, comprido * (1 - falta) + 0.03), cor(), [x, y0 + (y1 - y0) * k + sorte(0, 0.025), z0 + (z1 - z0) * k], { gira });
       if (acaso() < 0.3 && f > 0) por(reta(0.5, 0.05, comprido * 0.6), CASCO[2], [x + sorte(-0.2, 0.2), meio[1] + 0.05, meio[0]], { gira });
     }
   }
@@ -158,6 +173,11 @@ function geometriaDoCasco() {
     const [z, y] = ARCO.at(-1);
     p.push(peca(haste([x, y - 0.1, z * 0.955], [x + sorte(-0.1, 0.1), y - sorte(0.25, 0.5), z - sorte(0.15, 0.4)], 0.045, 0.02, 7), FERRO));
   }
+  const noArco = (z) => {
+    const f = ARCO.findIndex(([ate], i) => i > 1 && ate <= z);
+    const [[z0, y0], [z1, y1]] = [ARCO[f - 1], ARCO[f]];
+    return y0 + ((y1 - y0) * (z - z0)) / (z1 - z0);
+  };
   /** Anteparas: dos lados e nas sobras da frente. */
   const antepara = (x, z, comprido, vira, alto) => {
     por(reta(comprido, alto + ENTERRA, 0.1), QUEIMADO, [x, (alto - ENTERRA) / 2, z], { gira: [0, vira, 0], tipo: PANO });
@@ -174,9 +194,12 @@ function geometriaDoCasco() {
   };
   const [u, w] = [U - parede / 2, W - parede / 2];
   for (const s of [-1, 1]) {
-    antepara(s * u, 0.05, fundo - 0.55, Math.PI / 2, 2.55);
-    antepara(s * u, -w + 0.2, 0.6, Math.PI / 2, 2.68);
-    antepara((s * (PORTA + U)) / 2, -w, U - PORTA, 0, 2.66);
+    // Dos lados, em fatias que acompanham a curva do casco.
+    for (let i = 0; i < 6; i++) {
+      const z = -W + 0.1 + (i + 0.5) * ((fundo - 0.2) / 6);
+      antepara(s * u, z, (fundo - 0.2) / 6 + 0.01, Math.PI / 2, noArco(z));
+    }
+    antepara((s * (PORTA + U)) / 2, -w, U - PORTA, 0, 2.8);
     p.push(peca(haste([s * PORTA, -ENTERRA, -w], [s * PORTA, 2.75, -w], 0.08, 0.08, 10), FERRO));
   }
   // Cabos arrancados que caem do teto, rentes ao batente.
@@ -185,7 +208,24 @@ function geometriaDoCasco() {
     p.push(peca(haste([x, 2.7, -w], [x + sorte(-0.06, 0.06), sorte(1.2, 2), -w - 0.05], 0.018, 0.012, 6), i % 2 ? '#7a4a2c' : QUEIMADO));
   }
   lanterna(por, PORTA + 0.42, 1.85, -W - 0.3);
-  return juntar(p);
+  lampada(por, 2.75);
+  return arredondar(juntar(p));
+}
+
+/** O casco era redondo: em cima, os lados caem. */
+function arredondar(geometria) {
+  const { position, normal } = geometria.attributes;
+  const n = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    const [x, y] = [position.getX(i), position.getY(i)];
+    const quanto = Math.min(1, Math.max(0, (y - 1.9) / 0.9)) * 0.09;
+    position.setY(i, y - x * x * quanto);
+    n.fromBufferAttribute(normal, i);
+    n.x += 2 * x * quanto * n.y;
+    n.normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+  return geometria;
 }
 
 // Tábua: veio em pé, nós, musgo embaixo e onde a água pousa. Do lado de dentro chega pouco céu.
@@ -194,7 +234,7 @@ const TABUA = /* glsl */ `
   vec4 v1 = texture2D(uRuido, deitado), v2 = texture2D(uRuido, deitado * vec2(4.3, 2.1) + .37);
   if (gTipo > 1.5 && gLuz <= 0.) {
     float veio = v1.g * .55 + v2.b * .45;
-    diffuseColor.rgb = vColor.rgb * (.42 + 1.05 * veio) * (1. - .5 * smoothstep(.62, .8, v2.g));
+    diffuseColor.rgb = vColor.rgb * (.55 + 1.35 * veio) * (1. - .5 * smoothstep(.62, .8, v2.g));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.33))) * vec3(1.12, 1.08, 1.), .35); // o sol a deixou cinza
     gRugoso = .93;
     gMetal = 0.;
@@ -207,12 +247,20 @@ const TABUA = /* glsl */ `
     gRugoso = mix(gRugoso, 1., musgo);
     gMetal *= 1. - musgo;
     vec3 q = abs(vLocal) - vec3(2.36, 2.75, 1.66);
-    gFresta *= mix(.3, 1., smoothstep(-.12, .02, max(q.x, max(q.y, q.z))));
+    gFresta *= mix(.55, 1., smoothstep(-.12, .02, max(q.x, max(q.y, q.z))));
   }`;
+
+// A lâmpada de dentro, pela face de cada peça: o lado de fora fica de costas para ela.
+const LUZ_DE_DENTRO = /* glsl */ `
+  if (gLuz <= 0.) {
+    vec3 ate = vec3(LAMPADA) - vLocal, face = normalize(cross(dFdx(vLocal), dFdy(vLocal)));
+    float d2 = dot(ate, ate), bate = max(dot(face, ate / sqrt(d2)), 0.);
+    outgoingLight += diffuseColor.rgb * vec3(1., .62, .28) * 2.6 * (.12 + bate) * step(.001, bate) / (.5 + d2) * smoothstep(14., 4., d2);
+  }`.replace('LAMPADA', LAMPADA.map((n) => n.toFixed(2)).join(', '));
 
 /** @param {{scene: import('three').Scene}} opcoes */
 export function criarCabanas({ scene }) {
-  const tinta = criarTinta('cabanas', { metal: 0.35, ferrugem: 1, detalhe: 1.4, relevo: 0.005, corroi: 0.05, corMais: TABUA });
+  const tinta = criarTinta('cabanas', { metal: 0.35, ferrugem: 1, detalhe: 1.4, relevo: 0.005, corroi: 0.05, corMais: TABUA, brilho: LUZ_DE_DENTRO });
   const malhas = Object.entries({ cabana: geometriaDaCabana, casco: geometriaDoCasco }).map(([tipo, geometria]) => {
     const lista = CABANAS.filter((c) => c.tipo === tipo);
     const malha = new InstancedMesh(geometria(), tinta, lista.length);
