@@ -33,8 +33,11 @@ export function doLado({ x, z, rotY }, lado, frente) {
   return { x: x + lado * c - frente * s, z: z - lado * s - frente * c };
 }
 
+const ALCANCE = Math.hypot(MEDIDAS.largo, MEDIDAS.fundo) / 2;
+
 /** A cabana que cobre esse ponto, com `folga` metros além das paredes, ou null. */
 export const cobertoPor = (x, z, folga = 0) => CABANAS.find((cabana) => {
+  if (Math.abs(cabana.z - z) > ALCANCE + folga * 1.5) return false;
   const { lado, frente } = naCabana(cabana, x, z);
   return Math.abs(lado) < MEDIDAS.largo / 2 + folga && Math.abs(frente) < MEDIDAS.fundo / 2 + folga;
 }) ?? null;

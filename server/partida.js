@@ -878,7 +878,7 @@ export function criarPartida(
     if (alvo.vida > 1e-9) return;
     contagem.batedoresMortos++;
     batedores = batedores.filter((b) => b !== alvo);
-    batedoresEm.push(tSeg + deTantoATanto(BATEDOR.renasceSeg));
+    batedoresEm.push(tSeg + deTantoATanto(BATEDOR.renasceSeg[inscritos.length - 1]));
     const { x, y, z, rotY } = alvo.bicho.estado();
     deixarCorpo('batedor', alvo.id, { ...resolverColisao(x, z, 0.8), rotY }, autor, { caiDe: arredondar(y - altura(z)) });
   }
@@ -1033,7 +1033,7 @@ export function criarPartida(
       if (batedoresNascidos >= BATEDOR.total[inscritos.length - 1]) break;
       batedoresNascidos++;
       const ponto = sortearNascimento(BATEDOR.nasceLonge, daqui(BATEDOR.zMin), BATEDOR.zMax, BATEDOR.folga);
-      batedores.push({ id: `v${proximoId++}`, bicho: criarBatedor({ ...ponto, aleatorio: sorteio }), vida: BATEDOR.vida });
+      batedores.push({ id: `v${proximoId++}`, bicho: criarBatedor({ ...ponto, aleatorio: sorteio, pertoDoGrupo: BATEDOR.pertoDoGrupo[inscritos.length - 1] }), vida: BATEDOR.vida });
     }
     const aVista = jogadores.filter((j) => !j.noGuincho && !j.naNave);
     for (const { id, bicho } of batedores) {
@@ -1044,7 +1044,7 @@ export function criarPartida(
       }
       if (perdeu) avisar('batedorPerdeu', bicho.estado(), perdeu, { id });
       if (!chama) continue;
-      fazerSom('sirene', chama, BATEDOR.ouvidaPelaMaquina, bicho.estado().quem);
+      fazerSom('sirene', chama, BATEDOR.ouvidaPelaMaquina[inscritos.length - 1], bicho.estado().quem);
       for (const s of sifoes) if (distancia(s.bicho.estado(), chama) <= BATEDOR.ouvidaPeloSifao) s.bicho.chamar(chama);
     }
   }

@@ -10,6 +10,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../shared/config.js';
 import { linhaLivre } from '../server/batedor.js';
+import { porOndeIr } from '../server/rumo.js';
+import { CABANAS } from '../shared/cabanas.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 
 export const ESTRATEGIAS = ['Juntos', 'Guincho', 'Mata'];
@@ -79,7 +81,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
 
   const parar = (m) => { m.destino = null; };
   function ir(m, alvo, postura = 'pe') {
-    m.destino = rumoA(m, alvo);
+    m.destino = porOndeIr(m, rumoA(m, alvo));
     m.postura = postura;
   }
 
@@ -163,10 +165,22 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     return true;
   }
 
+  /** Denunciado e com um teto por perto, espera embaixo dele até o alarme calar e um pouco mais. */
+  function esconder(m, j) {
+    if (e.batedores.some((b) => b.quem === m.id)) m.escondeAte = agora + 4;
+    if (!(agora < m.escondeAte) || j.nucleo) return false;
+    const c = CABANAS.reduce((a, b) => (distancia(m, b) < distancia(m, a) ? b : a));
+    if (distancia(m, c) > 18) return false;
+    segurar(m, false);
+    if (distancia(m, c) < 0.8) parar(m);
+    else ir(m, c, 'correndo');
+    return true;
+  }
+
   /** A sirene que voa: ao alcance da arma se derruba, senão se segue o caminho. */
   function cuidarDoBatedor(m, j) {
     if (j.nucleo || j.municao + j.reserva === 0) return false;
-    const b = e.batedores.filter((v) => v.estado === 'avisar' || distancia(v, m) < 18).sort((p, q) => distancia(m, p) - distancia(m, q))[0];
+    const b = e.batedores.filter((v) => v.estado === 'avisar').sort((p, q) => distancia(m, p) - distancia(m, q))[0];
     const d = b ? distancia(m, b) : Infinity;
     if (d > Math.min(34, CONFIG.armas[j.arma].alcance - 4) || !linhaLivre({ x: m.x, y: terreno.altura(m.z) + 1.65, z: m.z }, b)) {
       m.viuBatedorEm = null;
@@ -527,7 +541,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     const naNaveJa = m.fase === 'volta' && m.z < NAVE.z + 6;
     if (!naNaveJa && fugirDaMaquina(m, j)) return;
     if (!naNaveJa && cuidarDoSifao(m, j)) return;
-    if (!naNaveJa && cuidarDoBatedor(m, j)) return;
+    if (!naNaveJa && (cuidarDoBatedor(m, j) || esconder(m, j))) return;
     if (socorrer(m, j)) return;
     if (agora < (m.olhaAte ?? 0) && !m.segurando) {
       parar(m);
@@ -565,6 +579,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
       partida.mirar(m.id, false);
     }
     if (!m.destino) return;
+    const pes = terreno.altura(m.z) + (j.salto ?? 0);
     let dx = m.destino.x - m.x;
     let dz = m.destino.z - m.z;
     const falta = Math.hypot(dx, dz);
@@ -586,7 +601,7 @@ export function criarGrupo({ partida, ids, estrategia, sorteio, terreno }) {
     if (j.nucleo) v = Math.min(v, VEL.nucleo);
     if (j.ar <= 0) v = VEL.semAr;
     const passo = Math.min(v * DT, falta);
-    const livre = resolverColisao(m.x + (dx / falta) * passo, m.z + (dz / falta) * passo, 0.4);
+    const livre = resolverColisao(m.x + (dx / falta) * passo, m.z + (dz / falta) * passo, 0.4, pes);
     const corrige = partida.mover(m.id, { ...livre, rotY: Math.atan2(-dx, -dz), rotX: 0, postura: m.postura });
     Object.assign(m, corrige ?? livre);
   }
@@ -686,7 +701,7 @@ async function principal(args) {
     const ultima = partes.pop();
     const dono = partes.reduce((o, p) => o[p], CONFIG);
     if (!(ultima in dono)) throw new Error(`Não existe ${caminho}`);
-    dono[ultima] = Number(novo);
+    dono[ultima] = JSON.parse(novo);
   });
   const modulos = { ...(await import('../server/partida.js')), terreno: await import('../shared/terreno.js') };
 

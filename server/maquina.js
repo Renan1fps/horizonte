@@ -157,7 +157,8 @@ export function criarMaquina({ aleatorio }) {
     for (const som of sons) {
       const sobra = som.alcance * fome - distancia(som, { x, z });
       if (sobra < 0) continue;
-      ouvidosEm.push(agora);
+      // A sirene do batedor só diz onde olhar: sozinha não vira caçada, mas guia a que já começou.
+      if (som.tipo !== 'sirene') ouvidosEm.push(agora);
       if (sobra > maiorSobra) {
         melhor = som;
         maiorSobra = sobra;

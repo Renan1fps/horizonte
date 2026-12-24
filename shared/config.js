@@ -71,7 +71,7 @@ export const CONFIG = {
   },
   // Balas pelo chão, com 1 a 4 jogadores. Vão direto para a reserva; quantas, está em porPonto de cada arma.
   // Cada agulha no grupo tira algumas caixas: em quatro, com bala de sobra, ela deixava a partida fácil demais.
-  municoes: { pontos: [8, 11, 14, 17], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
+  municoes: { pontos: [17, 18, 19, 21], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
   isca: { alcance: 20, duracaoSeg: 8, pulsoSeg: 1, impulso: 13.5, angulo: 0.2 }, // m/s, e rad acima do olhar
 
   // No começo, nenhum bicho nasce nem ronda acima disto. Um tiro ou uma correria ainda os chama.
@@ -80,9 +80,9 @@ export const CONFIG = {
   maquina: {
     inicio: { zMin: 185, zMax: 215 },
     // Ela ronda em volta de alguém do grupo, sem saber onde a pessoa está, e se apressa se estiver longe.
-    ronda: { chance: 0.75, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
+    ronda: { chance: 0.6, de: 22, ate: 60, zMin: 75, longe: 70, pressa: 3.6 },
     // Acertos para morrer, com 1, 2, 3 e 4 jogadores. Morta, fica no chão, e outra chega longe.
-    vida: [6, 6, 8, 11], renasceSeg: 60, nasceLonge: 90,
+    vida: [3, 4, 7, 10], renasceSeg: 100, nasceLonge: 90,
     vagar: 1.5, investigar: 3, cacar: 6.5,
     escutarSeg: 4, cacarSeg: 12, vigiarSeg: 10,
     sonsParaCacar: 3, janelaSonsSeg: 6,
@@ -106,14 +106,16 @@ export const CONFIG = {
   },
   // Voa alto e enxerga. Não ataca: quando vê alguém, para no ar e a sirene chama os outros para lá.
   batedor: {
-    vivos: [1, 1, 2, 2], total: [2, 3, 4, 5], renasceSeg: [60, 100], nasceLonge: 70, zMin: 110, zMax: 520,
-    voa: 11, voo: 3.6, giro: 1.3, raioCorpo: 1.5, vida: 2, folga: 1.3, ronda: 60, pertoDoGrupo: 0.6,
+    vivos: [1, 1, 2, 2], total: [2, 3, 4, 5], renasceSeg: [[150, 220], [60, 100], [60, 100], [60, 100]], nasceLonge: 70, zMin: 110, zMax: 520,
+    voa: 11, voo: 3.6, giro: 1.3, raioCorpo: 1.5, vida: 2, folga: 1.3, ronda: 60,
+    // Com 1 a 4 jogadores: quanto ele procura o grupo, e de até onde a sirene traz a máquina. Sozinho não há quem socorra.
+    pertoDoGrupo: [0, 0.6, 0.6, 0.6], ouvidaPelaMaquina: [25, 70, 70, 70],
     // Até onde vê, em metros pelo chão, e meia abertura do olhar, em rad: por trás e de lado não vê.
     ve: { agachado: 15, pe: 27, correndo: 33 }, cone: 0.85, longeDaNave: 14,
     // Precisa ver por um instante para denunciar. Sem ver, cala logo, e demora a poder denunciar de novo.
-    reparaSeg: 0.9, esqueceSeg: 1.5, descansaSeg: 7,
+    reparaSeg: 0.9, esqueceSeg: 1.5, folegoSeg: 10, descansaSeg: 12,
     // A sirene: a primeira chamada dá tempo de se esconder. Até onde os outros a ouvem.
-    chamaDepoisSeg: 1.5, chamaCadaSeg: 2.5, ouvidaPelaMaquina: 110, ouvidaPeloSifao: 45,
+    chamaDepoisSeg: 1.5, chamaCadaSeg: 2.5, ouvidaPeloSifao: 45,
   },
   corposMax: 14,
 

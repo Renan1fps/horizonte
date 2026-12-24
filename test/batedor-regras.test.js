@@ -112,13 +112,13 @@ test('1 tiro da agulha derruba; das outras, poucos; o corpo cai no chão e outro
     assert.ok(tiros >= 1 && tiros <= max, `${arma}: ${tiros} tiros`);
     const corpo = p.mundo().corpos.find(({ tipo }) => tipo === 'batedor');
     assert.ok(corpo.caiDe > 8);
-    for (let k = 0; k < B.renasceSeg[1] / DT + 40; k++) p.passo(DT);
+    for (let k = 0; k < B.renasceSeg[0][1] / DT + 40; k++) p.passo(DT);
     assert.equal(p.estado().batedores.length, 1);
   }
 });
 
 test('a sirene traz a máquina e o sifão ao lugar, e o teto barra o tiro de quem está dentro', () => {
-  const p = partida('lancadora');
+  const p = partida('lancadora', 2); // sozinho, a máquina ouve a sirene só de mais perto
   const c = CABANAS[0];
   const fora = doLado(c, 0, 5);
   andarAte(p, 'a', fora);
@@ -156,4 +156,13 @@ test('no máximo 1 sozinho e 2 em grupo, e nenhum perto da nave no começo', () 
       for (const b of batedores) assert.ok(b.z > 140, `z ${b.z}`);
     }
   }
+});
+
+test('a sirene tem fôlego: cala mesmo vendo a pessoa, e demora a poder tocar de novo', () => {
+  const t = montar();
+  t.passar(B.reparaSeg + B.folegoSeg + 1);
+  assert.ok(t.perdeu !== null && t.perdeu - t.viu <= B.folegoSeg + 0.1);
+  t.viu = null;
+  t.passar(B.descansaSeg - 2);
+  assert.equal(t.viu, null);
 });

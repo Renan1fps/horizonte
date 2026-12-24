@@ -47,7 +47,7 @@ export function porOndeIr(de, alvo) {
 
 /** As cabanas em que não se vai entrar contam como cheias, para ninguém procurar caminho por dentro. */
 const fechadas = (x, z, alvo) => CABANAS.filter((c) =>
-  Math.abs(c.z - z) < 14 && c !== cobertoPor(x, z, BEIRA) && c !== cobertoPor(alvo.x, alvo.z)).map((c) => ({ x: c.x, z: c.z, raio: 2 }));
+  Math.abs(c.z - z) < 14 && Math.abs(c.x - x) < 14 && c !== cobertoPor(x, z, BEIRA) && c !== cobertoPor(alvo.x, alvo.z)).map((c) => ({ x: c.x, z: c.z, raio: 2 }));
 
 /**
  * Pura. O rumo a tomar para ir de (x, z) na direção `rumo` sem dar numa árvore.
@@ -58,8 +58,9 @@ const fechadas = (x, z, alvo) => CABANAS.filter((c) =>
  * @returns {{rumo:number, lado:number}}
  */
 export function desviar({ x, z, rumo, longe, folga, lado, alvo }) {
-  const todos = alvo ? [...obstaculosPerto(z), ...fechadas(x, z, alvo)] : obstaculosPerto(z);
-  const perto = todos.filter((t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga);
+  const importa = (t) => Math.abs(t.x - x) < longe + t.raio + folga && Math.abs(t.z - z) < longe + t.raio + folga;
+  const perto = obstaculosPerto(z).filter(importa);
+  if (alvo) perto.push(...fechadas(x, z, alvo).filter(importa));
   if (perto.length === 0) return { rumo, lado };
   let melhor = { rumo, lado };
   let maior = -1;

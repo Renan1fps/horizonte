@@ -15,23 +15,37 @@ const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const arredondar = (n) => Math.round(n * 100) / 100;
 const normalizar = (angulo) => Math.atan2(Math.sin(angulo), Math.cos(angulo));
 
+const POR_Z = [...OBSTACULOS].sort((a, b) => a.z - b.z);
+
+/** O primeiro da fila com esse z ou mais. */
+function aPartirDe(z) {
+  let [de, ate] = [0, POR_Z.length];
+  while (de < ate) {
+    const meio = (de + ate) >> 1;
+    if (POR_Z[meio].z < z) de = meio + 1;
+    else ate = meio;
+  }
+  return de;
+}
+
 /** Pura. Nada entre os dois pontos {x, y, z}: nem tronco, nem pedra, nem parede. */
 export function linhaLivre(de, ate) {
   const [dx, dy, dz] = [ate.x - de.x, ate.y - de.y, ate.z - de.z];
   const plano = dx * dx + dz * dz || 1e-9;
   const [zMin, zMax] = [Math.min(de.z, ate.z) - 3, Math.max(de.z, ate.z) + 3];
-  return !OBSTACULOS.some((o) => {
-    if (o.z < zMin || o.z > zMax) return false;
+  for (let i = aPartirDe(zMin); i < POR_Z.length && POR_Z[i].z <= zMax; i++) {
+    const o = POR_Z[i];
     const t = Math.min(1, Math.max(0, ((o.x - de.x) * dx + (o.z - de.z) * dz) / plano));
-    return Math.hypot(de.x + dx * t - o.x, de.z + dz * t - o.z) < o.raio && de.y + dy * t < (o.topo ?? Infinity);
-  });
+    if (Math.hypot(de.x + dx * t - o.x, de.z + dz * t - o.z) < o.raio && de.y + dy * t < (o.topo ?? Infinity)) return false;
+  }
+  return true;
 }
 
 /** Debaixo de um teto ninguém é visto de cima, nem na beira dele. */
 export const escondido = ({ x, z }) => cobertoPor(x, z) !== null;
 
-/** @param {{x:number, z:number, aleatorio: () => number}} opcoes */
-export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio }) {
+/** @param {{x:number, z:number, aleatorio: () => number, pertoDoGrupo?: number}} opcoes */
+export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio, pertoDoGrupo = B.pertoDoGrupo.at(-1) }) {
   const entre = (min, max) => min + (max - min) * aleatorio();
   let { x, z } = { x: inicioX, z: inicioZ };
   let y = altura(z) + B.voa;
@@ -43,13 +57,14 @@ export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio }) {
   let semVerSeg = 0;
   let descansaSeg = 0;
   let chamaEm = 0;
+  let avisandoSeg = 0;
   let alvo = { x, z };
   let noPontoSeg = Infinity; // sorteia um ponto já no primeiro passo
   let contorna = 1;
 
   /** Quase sempre perto do grupo, sem saber onde cada um está. */
   function sortearPonto(grupo, zMin) {
-    const perto = grupo.length > 0 && aleatorio() < B.pertoDoGrupo ? grupo[Math.floor(aleatorio() * grupo.length)] : null;
+    const perto = grupo.length > 0 && aleatorio() < pertoDoGrupo ? grupo[Math.floor(aleatorio() * grupo.length)] : null;
     const pz = perto ? perto.z + entre(-B.ronda, B.ronda) : entre(zMin, B.zMax);
     alvo = resolverColisao(entre(-1, 1) * (VALE.meiaLargura - 8), Math.min(B.zMax, Math.max(zMin, pz)), B.folga);
     noPontoSeg = 0;
@@ -83,7 +98,8 @@ export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio }) {
 
       if (estado === 'avisar') {
         const j = jogadores.find(({ id }) => id === quem);
-        if (j && ve(j)) {
+        avisandoSeg += dt;
+        if (avisandoSeg < B.folegoSeg && j && ve(j)) {
           semVerSeg = 0;
           virar(Math.atan2(-(j.x - x), -(j.z - z)), dt);
           chamaEm -= dt;
@@ -93,7 +109,7 @@ export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio }) {
           }
         } else {
           semVerSeg += dt;
-          if (semVerSeg >= B.esqueceSeg) {
+          if (semVerSeg >= B.esqueceSeg || avisandoSeg >= B.folegoSeg) {
             fez.perdeu = quem;
             estado = 'rondar';
             quem = null;
@@ -108,7 +124,7 @@ export function criarBatedor({ x: inicioX, z: inicioZ, aleatorio }) {
         if (visto && vendoSeg >= B.reparaSeg) {
           estado = 'avisar';
           quem = fez.viu = visto.id;
-          semVerSeg = 0;
+          semVerSeg = avisandoSeg = 0;
           chamaEm = B.chamaDepoisSeg;
         } else if (visto) {
           virar(Math.atan2(-(visto.x - x), -(visto.z - z)), dt); // desconfiou: para e encara
