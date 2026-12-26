@@ -256,3 +256,35 @@ test('a aparência é validada, muda na base e chega à sala e à partida', () =
   a.receber({ tipo: 'aparencia', aparencia: zero });
   assert.deepEqual(falsa.criada.jogadores[0].aparencia, vale, 'não muda no meio');
 });
+
+test('missões: qualquer um escolhe uma das três, todos veem, e ela vai para a partida', () => {
+  const { pessoa, pronto, falsa } = montar();
+  const a = pessoa('Ana');
+  const b = pessoa('Bia');
+  const { oferta, escolhida } = a.ultima('sala').missoes;
+  assert.equal(oferta.length, 3);
+  assert.equal(escolhida, null);
+  b.receber({ tipo: 'missao', id: oferta[1].id });
+  const vista = a.ultima('sala').missoes;
+  assert.equal(vista.escolhida, oferta[1].id);
+  assert.equal(vista.quem, a.ultima('sala').jogadores[1].id);
+  for (const id of ['nada', 7, undefined, '__proto__']) b.receber({ tipo: 'missao', id });
+  assert.equal(a.ultima('sala').missoes.escolhida, oferta[1].id, 'inválida não muda nada');
+  pronto(a);
+  pronto(b);
+  assert.equal(falsa.criada.missao, oferta[1].id);
+  assert.equal(a.ultima('sala').missoes, undefined, 'na expedição ela vem no estado');
+});
+
+test('missões: null desce sem nenhuma, e na volta a escolha recomeça', () => {
+  const { sala, pessoa, pronto, falsa } = montar();
+  const a = pessoa('Ana');
+  a.receber({ tipo: 'missao', id: a.ultima('sala').missoes.oferta[0].id });
+  a.receber({ tipo: 'missao', id: null });
+  pronto(a);
+  assert.equal(falsa.criada.missao, null);
+  falsa.resultado = { partidaId: 'p', jogadores: [] };
+  sala.passo(0.05);
+  assert.equal(a.ultima('sala').missoes.escolhida, null);
+  assert.equal(a.ultima('sala').missoes.oferta.length, 3);
+});
