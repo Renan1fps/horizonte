@@ -84,6 +84,7 @@ function jogar() {
   const menu = criarMenu({ cena });
   const base = criarBase({
     raiz: raizDaBase, aoCriar, aoEntrar, aoPronto, aoSair, graficos,
+    aoMissao: (id) => rede.enviar('missao', { id }),
     aoGraficos(novos) {
       graficos = novos;
       salvarGraficos(novos);
@@ -132,7 +133,7 @@ function jogar() {
   function mostrarBase() {
     const eu = sala?.jogadores.find(({ id }) => id === meuId);
     if (eu) menu.vestir(lerAparencia(), eu.cor);
-    if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores, codigo });
+    if (sala) base.mostrar('base', { meuId, jogadores: sala.jogadores, codigo, missoes: sala.missoes });
   }
 
   function mensagem(texto, botao, aoClicar) {

@@ -73,6 +73,8 @@ const CENAS = {
   'cabana-crista': { z: 36, x: 9, rotX: -0.02, olhar: { x: 18, z: 42 } },
   'casco-frente': { z: 404, x: 4, rotX: -0.02, olhar: { x: -3, z: 406 } },
   'casco-dentro': { z: 406, x: -4, rotX: -0.02, olhar: { x: 4, z: 404 } },
+  // [de quem, à frente, para a direita, tipo, acima do chão]
+  marcas: { z: 220, rotX: -0.08, m: bicho('vagar', 246, 3, 0.7), amigos: true, marcas: [['eu', 6, 1.6, 'chao', 1.2], ['b', 11, -3, 'chao', 1.2], ['c', 26, -3, 'maquina', 3.4], ['d', 34, 5, 'batedor', 13]] },
   F2: { z: 125, rotX: -0.03 },
   // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
   'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
@@ -227,6 +229,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
       maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado, solto: s.solto, ergue: (s.solto ?? 0) * 2.5 }, sifoes, batedores: voando,
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
+      marcas: (s.marcas ?? []).map(([quem, frente, lado, tipo, acima]) => ({ quem, tipo, alvo: tipo, x: x - lado, y: altura(z + frente) + acima, z: z + frente, restaSeg: 6 })),
     },
   };
   entidades?.destruir();

@@ -64,6 +64,8 @@ const EXTRAS = [
   { nome: 'iscas', titulo: 'Isca extra', um: 'isca' },
 ];
 
+const DIFICULDADES = { 1: 'fácil', 2: 'média', 3: 'difícil' };
+
 const MOTIVOS = {
   decolagem: ['A nave decolou', 'Quem estava dentro trouxe o que carregava.'],
   mare: ['A Maré chegou', 'O planeta fechou o vale antes da decolagem.'],
@@ -148,9 +150,9 @@ export function salvarPerfil(perfil) {
  * Dados de cada tela em `mostrar(tela, dados)`:
  * - `entrada`: `{ nome?, codigo?, erro? }`, o menu. Com `codigo` ou `erro`, abre direto em Jogar, e entrar nessa
  *   sala vira a ação principal
- * - `base`: `{ meuId, jogadores, codigo }`, com os jogadores da mensagem `sala` e o código do
- *   convite. Relê o perfil a cada vez. Com `missoes` (`{ id, titulo, texto, premio }[]`), mostra a escolha: o voto
- *   de cada um vem em `jogador.missao` (sem voto, indefinido) e a que está valendo, em `missao`.
+ * - `base`: `{ meuId, jogadores, codigo, missoes? }`, com os jogadores da mensagem `sala` e o código do
+ *   convite. Relê o perfil a cada vez. Com `missoes`, da mesma mensagem, mostra a
+ *   escolha da missão.
  *   Com o resumo aberto, espera a pessoa clicar em "Voltar à base".
  * - `resumo`: `{ meuId, resultado }`
  * - `mensagem`: `{ texto, botao?, aoClicar? }`
@@ -162,7 +164,7 @@ export function salvarPerfil(perfil) {
  * @param {(extras: {municao:number, iscas:number}, arma: string) => void} opcoes.aoPronto  quem recebe paga os
  *   extras com iniciarExpedicao e salva o perfil
  * @param {() => void} opcoes.aoSair  sair da sala, só na base
- * @param {(id: string|null) => void} opcoes.aoMissao  o voto desta pessoa; nulo é descer sem missão
+ * @param {(id: string|null) => void} opcoes.aoMissao  a pessoa trocou a missão do grupo; nulo é descer sem missão
  * @param {{nivel:string, desfoque:boolean}} opcoes.graficos  a escolha de agora, de graficos.js
  * @param {(graficos: {nivel:string, desfoque:boolean}) => void} opcoes.aoGraficos  mudou a escolha
  * @param {(v?: number) => number} opcoes.volume  de som.js: lê e, com um valor de 0 a 1, muda
@@ -447,30 +449,27 @@ export function criarBase({
         }, '+')));
   }
 
-  /** Uma das missões, ou descer sem nenhuma (id nulo). Os números de quem votou aparecem para todos. */
-  function opcaoDeMissao({ id, titulo, texto, premio }) {
-    const { meuId, jogadores, missao } = dadosDaBase;
-    const minha = jogadores.find((j) => j.id === meuId)?.missao === id;
-    const votos = jogadores.filter((j) => j.missao === id);
-    const vale = missao === id;
-    return el('label', { class: `opcao-missao${vale ? ' vale' : ''}` },
-      el('input', {
-        id: `b-missao-${id ?? 'nenhuma'}`, type: 'radio', name: 'b-missao', checked: minha, disabled: pronto && !minha,
-        onchange: () => aoMissao(id),
-      }),
+  /** Uma das missões, ou descer sem nenhuma (id nulo). Qualquer um troca, e todos veem quem trocou por último. */
+  function opcaoDeMissao({ id, titulo, texto, premio, dificuldade }) {
+    const { missoes, jogadores, meuId } = dadosDaBase;
+    const vale = missoes.escolhida === id;
+    const quem = vale && jogadores.find((j) => j.id === missoes.quem);
+    return el('label', { class: 'opcao-missao' },
+      el('input', { id: `b-missao-${id ?? 'nenhuma'}`, type: 'radio', name: 'b-missao', checked: vale, onchange: () => aoMissao(id) }),
       el('span', { class: 'pedido' }, el('strong', {}, titulo), el('small', {}, texto)),
-      el('span', { class: premio ? 'premio' : 'premio sem' }, premio ? `+${pontos(premio)}` : 'Sem prêmio'),
-      el('span', { class: 'votos' },
-        ...votos.map(({ nome, cor }) => el('span', { class: `numero cor-${cor}`, role: 'img', 'aria-label': `Voto de ${nome}`, title: nome }, String(cor + 1))),
-        vale ? el('small', {}, 'Vale esta') : null));
+      el('span', { class: premio ? 'premio' : 'premio sem' }, premio ? `+${pontos(premio)}` : 'Sem prêmio',
+        dificuldade ? el('small', {}, ` ${DIFICULDADES[dificuldade]}`) : null),
+      quem ? el('span', { class: 'quem-escolheu' },
+        el('small', {}, quem.id === meuId ? 'Você escolheu' : `Escolha de ${quem.nome}`),
+        el('span', { class: `numero cor-${quem.cor}`, 'aria-hidden': 'true' }, String(quem.cor + 1))) : null);
   }
 
   function escolhaDeMissao() {
-    if (!dadosDaBase.missoes?.length) return null;
+    if (!dadosDaBase.missoes) return null;
     return el('fieldset', { class: 'missoes' },
-      el('legend', {}, 'Missão do grupo', el('small', {}, ' O prêmio vai para cada um que voltar na nave.')),
-      el('div', {}, ...dadosDaBase.missoes.map(opcaoDeMissao),
-        opcaoDeMissao({ id: null, titulo: 'Sem missão', texto: 'Só descer, juntar o que der e voltar.', premio: 0 })));
+      el('legend', {}, 'Missão do grupo', el('small', {}, 'Qualquer um pode trocar. O prêmio vai para cada um que voltar na nave.')),
+      el('div', {}, ...dadosDaBase.missoes.oferta.map(opcaoDeMissao),
+        opcaoDeMissao({ id: null, titulo: 'Sem missão', texto: 'Só descer, juntar o que der e voltar.' })));
   }
 
   function linhaDoAmigo(jogador) {
@@ -576,13 +575,13 @@ export function criarBase({
       el('td', { class: 'tempo' }, `${Math.round(j.arGasto)}%`));
   }
 
-  /** @param {{titulo:string, texto:string, premio:number, cumprida:boolean}} missao */
-  function fimDaMissao({ titulo, texto, premio, cumprida }) {
+  /** @param {NonNullable<Resultado['missao']>} missao */
+  function fimDaMissao({ titulo, texto, premio, meta, feito, cumprida }) {
     return el('p', { class: `fim-da-missao${cumprida ? ' cumprida' : ''}` },
       el('span', { class: 'selo' }, cumprida ? 'Missão cumprida' : 'Missão não cumprida'),
-      el('span', {}, el('strong', {}, titulo), el('small', {}, texto)),
+      el('span', {}, el('strong', {}, titulo), el('small', {}, texto, !cumprida && meta > 1 && feito < meta ? ` Vocês chegaram a ${feito} de ${meta}.` : null)),
       el('span', { class: 'premio' }, cumprida ? `+${pontos(premio)}` : 'Sem prêmio',
-        cumprida ? el('small', {}, 'para cada um que voltou, já na conta') : null));
+        cumprida ? el('small', {}, 'para cada um que voltou, já na soma') : null));
   }
 
   /** @param {{meuId:string, resultado:Resultado}} dados */
