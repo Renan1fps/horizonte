@@ -387,7 +387,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       }
       if (nome === 'atingido' && autor === meuId) aviso('Um destroço acertou você e levou parte do seu ar.', 3);
       if (nome === 'surpresaComecou' && dados.tipo === 'ninho') aviso('O ninho se formou. Há cristais e ar no meio dos sifões.', 4);
-      if (nome === 'surpresaAcabou' && dados.tipo === 'ninho') aviso('O ninho acabou. O prêmio é de quem pegar.', 3);
+      if (nome === 'surpresaAcabou' && dados.tipo === 'ninho') aviso(dados.recolhido ? 'Vocês levaram tudo o que havia no ninho.' : 'O ninho acabou. O prêmio é de quem pegar.', 3);
       if (nome === 'missaoPronta') avisarUmaVez('missaoPronta', 'Missão feita. O prêmio é de quem decolar.');
       if (nome === 'missaoFalhou') avisarUmaVez('missaoFalhou', 'A missão se perdeu. O resto ainda vale.');
       if (nome === 'batedorViu' && autor === meuId) aviso('Um batedor viu você e chama os outros. Vá para baixo de um teto ou derrube-o.', 3);

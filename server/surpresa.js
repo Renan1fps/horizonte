@@ -19,6 +19,7 @@ export function criarSurpresa({ aleatorio, tipo, emSeg }) {
   let restaSeg = 0;
   let lugar = null; // o centro do ninho
   let sifoes = [];
+  let premio = []; // os ids do que ficou no ninho
   let alvos = []; // { id, x, z, restaSeg }
   let caidos = 0;
   let proximoEm = 0;
@@ -38,11 +39,11 @@ export function criarSurpresa({ aleatorio, tipo, emSeg }) {
 
     /**
      * @param {number} dt
-     * @param {{tSeg:number, pode:boolean, grupo:{x:number,z:number}[], vivos:Set<string>,
+     * @param {{tSeg:number, pode:boolean, grupo:{x:number,z:number}[], vivos:Set<string>, noChao:Set<string>,
      *   acharNinho:() => {x:number,z:number}, porNoChao:(p:{x:number,z:number}) => {x:number,z:number}}} mundo
-     * @returns {{avisou?:boolean, comecou?:boolean, acabou?:boolean, bateu:{id:string,x:number,z:number,ultimos:number}[], lugar:object|null}}
+     * @returns {{avisou?:boolean, comecou?:boolean, acabou?:boolean, recolhido?:boolean, bateu:{id:string,x:number,z:number,ultimos:number}[], lugar:object|null}}
      */
-    passo(dt, { tSeg, pode, grupo, vivos, acharNinho, porNoChao }) {
+    passo(dt, { tSeg, pode, grupo, vivos, noChao, acharNinho, porNoChao }) {
       const fez = { bateu: [], lugar };
       if (fase === 'fim') return fez;
       if (fase === 'espera') {
@@ -71,9 +72,10 @@ export function criarSurpresa({ aleatorio, tipo, emSeg }) {
 
       if (escolhida === 'ninho') {
         sifoes = sifoes.filter((id) => vivos.has(id));
-        if (sifoes.length > 0) return fez;
+        const recolhido = !premio.some((id) => noChao.has(id));
+        if (sifoes.length > 0 && !recolhido) return fez;
         fase = 'fim';
-        return { ...fez, acabou: true };
+        return { ...fez, acabou: true, recolhido };
       }
       restaSeg = Math.max(0, restaSeg - dt);
       if (escolhida === 'destrocos') {
@@ -94,9 +96,10 @@ export function criarSurpresa({ aleatorio, tipo, emSeg }) {
       return fez;
     },
 
-    /** Quem nasceu no ninho. */
-    habitar(ids) {
+    /** Quem vive no ninho e o que há nele. Acaba quando morrem todos ou quando levam tudo. */
+    habitar(ids, coisas) {
       sifoes = ids;
+      premio = coisas;
     },
 
     /** @returns {import('../shared/contratos.js').Surpresa|null} */

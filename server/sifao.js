@@ -22,6 +22,7 @@ export const alcanceDoFaro = (postura) => S.faro[postura] ?? S.faro.pe;
 export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
   const entre = (min, max) => min + (max - min) * aleatorio();
   let ninho = { x: inicioX, z: inicioZ };
+  let casa = null; // { x, z, raio }: do ninho surpresa, de onde ele não se muda
   let { x, z } = ninho;
   let rotY = entre(-Math.PI, Math.PI);
   /** @type {import('../shared/contratos.js').EstadoSifao} */
@@ -53,6 +54,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
 
   /** Ronda em volta do ninho, que de vez em quando muda: ninguém decora onde ele fica. */
   function rondar() {
+    if (casa) return sortearPonto(casa, 1, casa.raio);
     if (aleatorio() < S.mudaDeNinho) {
       sortearPonto({ x, z }, S.territorio, S.territorio * 2.5);
       // Não vai longe de onde nasceu: o vale inteiro continua com os seus.
@@ -114,6 +116,15 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
       alvo = resolverColisao(ondeX, ondeZ, S.folga);
     },
 
+    /** Fica por ali: persegue quem chega perto, e volta quando o perde. Sem lugar, fica livre. @param {{x:number,z:number,raio:number}|null} lugar */
+    morar(lugar) {
+      casa = lugar;
+      if (!lugar) return;
+      inicioZ = lugar.z; // solto depois, é daqui que ele é
+      ninho = { x: lugar.x, z: lugar.z };
+      if (!quem && estado === 'vagar') rondar();
+    },
+
     /** Um tiro que acertou e não matou: ele encolhe por um instante. */
     acertar() {
       sugou = 0;
@@ -134,7 +145,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
         return nada;
       }
       if (estado === 'saciado') {
-        if (andar(dt, S.fugir)) sortearPonto({ x, z }, 15, 30);
+        if (andar(dt, S.fugir)) casa ? rondar() : sortearPonto({ x, z }, 15, 30);
         if (noEstadoSeg >= S.saciadoSeg) vagar();
         return nada;
       }
@@ -150,7 +161,7 @@ export function criarSifao({ x: inicioX, z: inicioZ, aleatorio }) {
           chamadoSeg -= dt;
           mudar('seguir');
           if (andar(dt, S.seguir) || chamadoSeg <= 0) vagar();
-        } else if (andar(dt, S.vagar)) rondar();
+        } else if (andar(dt, casa && distancia(casa, { x, z }) > casa.raio * 1.5 ? S.seguir : S.vagar)) rondar();
         return nada;
       }
       sumiuSeg = 0;

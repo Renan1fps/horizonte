@@ -331,6 +331,7 @@ export function criarPartida(
     if (tipo === 'capsula') capsulas.push(coisa);
     else itens.push({ ...coisa, tipo });
     versao++;
+    return coisa.id;
   }
 
   function morrer(j) {
@@ -1098,10 +1099,11 @@ export function criarPartida(
         donos.push(vem.id);
       }
     }
-    surpresa.habitar(donos);
     const c = cristais[inscritos.length - 1];
-    for (let i = 0; i < c; i++) porNoChao('cristal', emVolta(i + 0.5, c, 1.6));
-    porNoChao('capsula', resolverColisao(x, z, RAIO_DO_JOGADOR));
+    const premio = Array.from({ length: c }, (_, i) => porNoChao('cristal', emVolta(i + 0.5, c, 1.6)));
+    premio.push(porNoChao('capsula', resolverColisao(x, z, RAIO_DO_JOGADOR)));
+    for (const { id, bicho } of sifoes) if (donos.includes(id)) bicho.morar({ x, z, raio });
+    surpresa.habitar(donos, premio);
   }
 
   function baterDestroco({ id, x, z, ultimos }) {
@@ -1118,17 +1120,19 @@ export function criarPartida(
 
   function passoDaSurpresa(dt) {
     const N = SURPRESAS.ninho;
-    const { avisou, comecou, acabou, bateu, lugar } = surpresa.passo(dt, {
+    const { avisou, comecou, acabou, recolhido, bateu, lugar } = surpresa.passo(dt, {
       tSeg,
       pode: motorRestaSeg === null && solto() === 0,
       grupo: jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && !dentroDaNave(j)),
       vivos: new Set(sifoes.map(({ id }) => id)),
+      noChao: new Set([...itens, ...capsulas].map(({ id }) => id)),
       acharNinho: () => sortearNascimento(N.longe, N.zMin, N.zMax, 2),
       porNoChao: (p) => resolverColisao(p.x, p.z, RAIO_DO_JOGADOR),
     });
     if (comecou && surpresa.tipo === 'ninho') abrirNinho(lugar);
+    if (acabou) for (const { bicho } of sifoes) bicho.morar(null);
     for (const [nome, sim] of [['surpresaAviso', avisou], ['surpresaComecou', comecou], ['surpresaAcabou', acabou]]) {
-      if (sim) avisar(nome, lugar, null, { tipo: surpresa.tipo });
+      if (sim) avisar(nome, lugar, null, { tipo: surpresa.tipo, ...(nome === 'surpresaAcabou' && recolhido && { recolhido }) });
     }
     bateu.forEach(baterDestroco);
   }

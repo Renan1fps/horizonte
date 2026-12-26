@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { criarPartida } from '../server/partida.js';
+import { criarSifao } from '../server/sifao.js';
 import { SURPRESAS, criarSurpresa } from '../server/surpresa.js';
 import { CABANAS } from '../shared/cabanas.js';
 import { CONFIG } from '../shared/config.js';
@@ -135,4 +136,65 @@ test('com o motor ligado antes, não começa; e cada peça muda a arma', () => {
   assert.deepEqual([com.eu().municao, sem.eu().municao], [3, 2]);
   assert.equal(com.eu().municao + com.eu().reserva, sem.eu().municao + sem.eu().reserva, 'não traz mais balas');
   assert.deepEqual(com.eu().pecas, ['pente']);
+});
+
+test('ninho: quem vive nele não se muda, e volta depois de perder a pessoa', () => {
+  const casa = { x: 0, z: 300, raio: S.ninho.raio };
+  const longe = (b) => Math.hypot(b.estado().x - casa.x, b.estado().z - casa.z);
+  for (let semente = 1; semente <= 12; semente++) {
+    const b = criarSifao({ x: 4, z: 300, aleatorio: gerador(semente) });
+    b.morar(casa);
+    // Foge à frente dele por 60 m, e some.
+    for (let z = 306; z < 366; z += 2.6 * DT) b.passo(DT, [{ id: 'a', x: 0, z, estado: 'ativo', postura: 'pe', ar: 100 }]);
+    assert.ok(longe(b) > 30, `semente ${semente}: perseguiu, ${longe(b)}`);
+    for (let i = 0; i < 60 / DT; i++) b.passo(DT, []);
+    for (let i = 0; i < 300 / DT; i++) {
+      b.passo(DT, []);
+      assert.ok(longe(b) < casa.raio + 4, `semente ${semente}: ${longe(b)}`);
+    }
+  }
+});
+
+test('ninho: acaba quando levam todo o prêmio, mesmo com os sifões vivos, ou quando eles morrem', () => {
+  const relogio = () => {
+    const s = criarSurpresa({ aleatorio: gerador(1), tipo: 'ninho', emSeg: 0 });
+    const passo = (vivos, noChao, dt = DT) => s.passo(dt, { tSeg: 1, pode: true, grupo: [], vivos: new Set(vivos), noChao: new Set(noChao), acharNinho: () => ({ x: 0, z: 300 }), porNoChao: (p) => p });
+    passo([], []);
+    assert.ok(passo([], [], S.avisoSeg + 1).comecou);
+    s.habitar(['s1', 's2'], ['i1', 'c1']);
+    return { s, passo };
+  };
+  const a = relogio();
+  assert.ok(!a.passo(['s1', 's2'], ['c1', 'i1', 'x']).acabou);
+  assert.ok(!a.passo(['s2'], ['c1', 'x']).acabou);
+  const fim = a.passo(['s2'], ['x']);
+  assert.deepEqual([fim.acabou, fim.recolhido, a.s.estado()], [true, true, null]);
+  const b = relogio();
+  const morreram = b.passo([], ['c1']);
+  assert.deepEqual([morreram.acabou, morreram.recolhido], [true, false]);
+});
+
+test('ninho na partida: recolher tudo o fecha, e avisa uma vez só', () => {
+  const parada = { passo: () => ({ derrubados: [] }), ouvir() {}, acertar() {}, estado: () => ({ x: 0, z: 560, rotY: 0, estado: 'vagar' }) };
+  const t = montar('ninho', 1, { emSeg: 1, trocas: { criarMaquina: () => parada } });
+  const antes = new Set([...t.p.mundo().itens, ...t.p.mundo().capsulas].map((i) => i.id));
+  t.passar(S.avisoSeg + 2);
+  const { sifoes } = t.s();
+  const premio = () => [...t.p.mundo().itens, ...t.p.mundo().capsulas].filter((i) => !antes.has(i.id));
+  assert.equal(premio().length, S.ninho.cristais[0] + 1);
+  t.p.depurar('camada', { id: 'a', camada: t.s().z >= CONFIG.camadas[2].zMin ? 'Fundo' : 'Mata' });
+  for (let i = 0; i < 40 && premio().length > 0; i++) {
+    const alvo = premio()[0];
+    t.p.depurar('ar', { id: 'a' });
+    t.ir(alvo);
+    t.p.interagir('a', true);
+    t.passar(1.5);
+    t.p.interagir('a', false);
+    t.passar(0.1);
+  }
+  assert.equal(premio().length, 0, 'pegou tudo');
+  assert.equal(t.s(), null);
+  assert.ok(sifoes.some((id) => t.p.estado().sifoes.some((o) => o.id === id)), 'com sifões vivos');
+  const fins = t.eventos.filter((e) => e.nome === 'surpresaAcabou');
+  assert.deepEqual(fins.map((e) => e.dados), [{ tipo: 'ninho', recolhido: true }]);
 });

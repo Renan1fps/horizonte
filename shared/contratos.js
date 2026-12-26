@@ -75,7 +75,8 @@
 
 /** O evento surpresa, do aviso ao fim; antes e depois, nulo. restaSeg: até começar em 'aviso', até acabar em 'agora'.
  *  'tempestade' vale no vale todo. 'destrocos': `alvos` são os pontos onde vai cair, cada um com o que falta para bater.
- *  'ninho': x e z são o centro, já no aviso; restaSeg é nulo em 'agora', e ele acaba quando os sifões do ninho morrem.
+ *  'ninho': x e z são o centro, já no aviso; restaSeg é nulo em 'agora', e ele acaba quando os sifões do ninho morrem ou
+ *  quando levam tudo o que havia nele ('surpresaAcabou' vem com recolhido: true).
  *  O prêmio dos dois últimos são itens comuns, em Mundo.itens e Mundo.capsulas.
  *  @typedef {{tipo:'tempestade'|'destrocos'|'ninho',fase:'aviso'|'agora',restaSeg:number|null,x?:number,z?:number,
  *    sifoes?:string[],alvos?:{id:string,x:number,z:number,restaSeg:number}[]}} Surpresa  sifoes: os ids dos vivos do ninho */
