@@ -1,6 +1,6 @@
 # Horizonte
 
-Jogo cooperativo online para 1 a 4 pessoas, em primeira pessoa, no navegador. O grupo desce um vale ao lado de um buraco negro, junta o que vale algo e decola antes da Maré. Quanto mais fundo alguém está, mais devagar o tempo passa para essa pessoa, e quem ficou em cima paga a diferença em ar. Uma máquina cega caça pelo som, e sifões, menores e surdos, seguem quem respira e sugam o ar. No alto ronda o batedor, que não ataca: se enxerga alguém, para no ar e o alarme guia os outros até lá, até a pessoa sumir debaixo de um teto ou alguém derrubá-lo. O que se mata não levanta mais, mas outro chega de longe.
+Jogo cooperativo online para 1 a 4 pessoas, em primeira pessoa, no navegador. O grupo desce um vale ao lado de um buraco negro, junta o que vale algo e decola antes da Maré. Quanto mais fundo alguém está, mais devagar o tempo passa para essa pessoa, e quem ficou em cima paga a diferença em ar. Uma máquina cega caça pelo som, e sifões, menores e surdos, seguem quem respira e sugam o ar. No alto ronda o batedor, que não ataca: se enxerga alguém, para no ar e o alarme guia os outros até lá, até a pessoa sumir debaixo de um teto ou alguém derrubá-lo. O que se mata não levanta mais, mas outro chega de longe. Em boa parte das partidas acontece uma surpresa, sempre com 20 s de aviso: uma tempestade, destroços que caem do céu ou um ninho de sifões com cristais no meio.
 
 ## Jogar com os amigos
 

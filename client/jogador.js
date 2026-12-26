@@ -1,7 +1,7 @@
 // Câmera, movimento, teclado e mouse da própria pessoa. O movimento é imediato; o servidor só corrige.
 // rotY 0 olha para -Z (a nave) e π para +Z (o Fundo), como a câmera do Three.js.
 import { CONFIG } from '../shared/config.js';
-import { validarArma } from '../shared/economia.js';
+import { armaCom } from '../shared/economia.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 import { noAr, noChao, passoDoSalto, pisar, podePular, saltar } from '../shared/pulo.js';
 import { altura, resolverColisao } from '../shared/terreno.js';
@@ -219,7 +219,12 @@ export function criarJogador({ camera, elemento, enviar }) {
     enviar('pular');
   }
 
-  const minhaArma = () => CONFIG.armas[validarArma(eu?.arma)];
+  let armaMontada = null; // { chave, dados }: só refeita se a arma ou as peças mudam
+  function minhaArma() {
+    const chave = `${eu?.arma}/${eu?.pecas}`;
+    if (armaMontada?.chave !== chave) armaMontada = { chave, dados: armaCom(eu?.arma, eu?.pecas) };
+    return armaMontada.dados;
+  }
 
   function disparar() {
     if (eu.municao <= 0) enviar('recarregar');

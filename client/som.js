@@ -24,6 +24,8 @@ const ALCANCE_DO_SIFAO = 28; // o fole avisa antes de a tromba chegar
 const ALCANCE_DO_ALARME = 150; // o do batedor
 const ALCANCE_DAS_ASAS = 34; // um pouco mais do que ele enxerga: dá para saber que há um por perto
 const ASA_CADA_SEG = 1.05;
+const ALCANCE_DO_DESTROCO = 160;
+const PESO_DO_ABAFADO = { lancadora: 0.8, matraca: 0.2, agulha: 1 };
 const ALCANCE_DO_COMBATE = 240; // acertos e a morte da máquina
 const VERSOES = 2; // de cada tiro, para dois seguidos não soarem iguais
 // Cada uma em Opus e, para o navegador que não o abrir, em WAV, cinco vezes maior.
@@ -133,6 +135,7 @@ export function criarSom({
 
   const disparos = new Map(); // arma -> versões do tiro dela
   const asas = new Map(); // id do batedor -> segundos até a próxima batida
+  const pedacos = new Set(); // os que já assobiam
   const folegos = new Map(); // id do sifão -> segundos até o próximo sopro
 
   const noChao = ({ x, z }, acima = 0.2) => ({ x, y: altura(z) + acima, z });
@@ -238,6 +241,17 @@ export function criarSom({
       const falta = (asas.get(b.id) ?? Math.random() * ASA_CADA_SEG) - dt;
       asas.set(b.id, falta > 0 ? falta : ASA_CADA_SEG);
       if (falta <= 0) tocarEm(b, ALCANCE_DAS_ASAS, timbres.batidaDeAsa(), camera, { lugar, prioridade: 2, volume: 0.8 });
+    }
+  }
+
+  function tocarSurpresa({ estado: { surpresa }, camera }) {
+    manter('tempestade', surpresa?.tipo === 'tempestade' && surpresa.fase === 'agora', timbres.tempestade, () => ({ volume: 0.5 }));
+    const caem = surpresa?.alvos ?? [];
+    for (const id of pedacos) if (!caem.some((a) => a.id === id)) pedacos.delete(id);
+    for (const a of caem) {
+      if (pedacos.has(a.id) || a.restaSeg > 1.6) continue;
+      pedacos.add(a.id);
+      tocarEm(a, ALCANCE_DO_DESTROCO, timbres.pedacoCaindo(Math.max(0.2, a.restaSeg)), camera, { prioridade: 6 });
     }
   }
 
@@ -371,6 +385,12 @@ export function criarSom({
     tiro(e, { meuId, camera }) {
       const arma = validarArma(e.dados?.arma);
       const { dura } = DISPAROS[arma];
+      if (e.dados?.silenciado) {
+        const abafado = timbres.tiroAbafado(PESO_DO_ABAFADO[arma]);
+        if (e.autor === meuId) tocarAqui(abafado, { volume: 0.8, prioridade: 7 });
+        else tocarEm(e, CONFIG.armas[arma].ruido * CONFIG.pecas.silenciador.ruidoMult, abafado, camera, { prioridade: 5 });
+        return;
+      }
       if (e.autor === meuId) {
         tocarAqui(timbres.tiro(disparoDe(arma), { dura }), { volume: VOLUME_DO_TIRO[arma], prioridade: 7 });
         tocarAqui(timbres.ferrolho(arma), { volume: 0.6, prioridade: 3 });
@@ -397,6 +417,8 @@ export function criarSom({
       else tocarEm(e, ALCANCE_DO_CUIDADO, timbres.lancamento(), camera);
     },
     acerto: (e, { camera }) => tocarEm(e, ALCANCE_DO_COMBATE, timbres.acerto(), camera, { prioridade: 3 }),
+    surpresaAviso: () => tocarAqui(timbres.avisoDeSurpresa(), { prioridade: 7, volume: 0.7 }),
+    destrocoCaiu: (e, { camera }) => tocarEm(e, ALCANCE_DO_DESTROCO, timbres.pedacoBateu(), camera, { prioridade: 7 }),
     marcou: () => tocarAqui(timbres.marca(), { prioridade: 6, volume: 0.45 }),
     missaoPronta: () => tocarAqui(timbres.marca(), { prioridade: 6, volume: 0.7 }),
     largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
@@ -441,6 +463,7 @@ export function criarSom({
       tocarMaquina(dt, visao);
       tocarSifoes(dt, visao);
       tocarBatedores(dt, visao);
+      tocarSurpresa(visao);
       tocarLugares(visao);
       respirar(dt, visao);
       pisar(dt, visao);
@@ -478,6 +501,7 @@ export function criarSom({
       pulsos = new Map();
       folegos.clear();
       asas.clear();
+      pedacos.clear();
       insetos = 1;
       camada = null;
       maquina = null;
