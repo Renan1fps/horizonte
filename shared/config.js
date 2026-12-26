@@ -69,6 +69,12 @@ export const CONFIG = {
     agulha:    { nome: 'Agulha', pente: 2, municao: 4, porColdre: 1, porExtra: 1, porPonto: 1, recarregarSeg: 2.8, cadenciaSeg: 2, ruido: 400, alcance: 150, vista: 13, luneta: true,
                  tirosNaMaquina: 2, dano: { sifao: 2 }, dispersao: { cintura: 0.12, mirando: 0 }, coice: 0.05 },
   },
+  // Peças compradas na base, uma vez, para cada arma. O pente maior não traz mais balas, só troca menos.
+  pecas: {
+    pente:       { nome: 'Pente maior', custo: 20, texto: 'Metade a mais de tiros antes de recarregar.', penteMult: 1.5 },
+    silenciador: { nome: 'Silenciador', custo: 30, texto: 'O tiro se ouve de bem menos longe, mas alcança um pouco menos.', ruidoMult: 0.65, alcanceMult: 0.85 },
+    mira:        { nome: 'Mira', custo: 15, texto: 'Da cintura o tiro foge menos, e a arma pula menos.', dispersaoMult: 0.6, coiceMult: 0.6 },
+  },
   // Balas pelo chão, com 1 a 4 jogadores. Vão direto para a reserva; quantas, está em porPonto de cada arma.
   // Cada agulha no grupo tira algumas caixas: em quatro, com bala de sobra, ela deixava a partida fácil demais.
   municoes: { pontos: [17, 18, 19, 21], menosPorAgulha: [0, 0, 0, 2], zMin: 75, zMax: 530 },
@@ -120,6 +126,17 @@ export const CONFIG = {
     chamaDepoisSeg: 1.5, chamaCadaSeg: 2.5, ouvidaPeloSifao: 45,
   },
   corposMax: 14,
+
+  // No máximo um por partida, sorteado no começo. Avisa antes, e não começa com o motor da nave ligado.
+  surpresas: {
+    chance: 0.7, entre: [130, 300], avisoSeg: 20,
+    // O vento cobre os sons e cega o batedor, mas ao relento o ar vai mais depressa. Debaixo de teto, não.
+    tempestade: { duraSeg: 60, somMult: 0.6, arMult: 1.4, batedorVe: 12 },
+    // Cada pedaço mostra onde vai cair. Acertar tira ar, não derruba. O que sobra no chão é de quem pegar.
+    destrocos: { quantos: 7, duraSeg: 18, marcaSeg: 3.5, espalha: [4, 14], raio: 2.5, tiraAr: 25, ruido: 90, cristais: 2 },
+    // Sifões em volta do prêmio, com 1 a 4 jogadores. vivosMax: o que a cena aguenta; acima disso, vêm os de longe.
+    ninho: { sifoes: [3, 4, 5, 6], cristais: [2, 3, 4, 4], raio: 6, zMin: 230, zMax: 500, longe: 60, vivosMax: 14 },
+  },
 
   // No último sexto do tempo, em m/s na direção do Fundo. O passo mais lento é 1,5.
   puxada: { comeca: 5 / 6, velocidade: 0.6 },

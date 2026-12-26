@@ -14,6 +14,27 @@ const MELHORIAS = ['tanque', 'mochila', 'coldre'];
 export const ARMA_PADRAO = 'lancadora';
 export const validarArma = (nome) => (typeof nome === 'string' && Object.hasOwn(CONFIG.armas, nome) ? nome : ARMA_PADRAO);
 
+const PECAS = Object.keys(CONFIG.pecas);
+/** Só as que existem, uma vez cada, sempre na mesma ordem. @returns {import('./contratos.js').Peca[]} */
+export const validarPecas = (lista) => (Array.isArray(lista) ? PECAS.filter((nome) => lista.includes(nome)) : []);
+
+/** A arma como ela fica com essas peças: os mesmos campos de CONFIG.armas. */
+export function armaCom(nome, pecas = []) {
+  const arma = { ...CONFIG.armas[validarArma(nome)] };
+  for (const peca of validarPecas(pecas)) {
+    const { penteMult = 1, ruidoMult = 1, alcanceMult = 1, dispersaoMult = 1, coiceMult = 1 } = CONFIG.pecas[peca];
+    arma.pente = Math.ceil(arma.pente * penteMult);
+    arma.ruido *= ruidoMult;
+    arma.alcance *= alcanceMult;
+    arma.dispersao = { cintura: arma.dispersao.cintura * dispersaoMult, mirando: arma.dispersao.mirando * dispersaoMult };
+    arma.coice *= coiceMult;
+  }
+  return arma;
+}
+
+const pecasDeTodas = (obj) =>
+  Object.fromEntries(Object.keys(CONFIG.armas).map((arma) => [arma, validarPecas(obj?.[arma])]));
+
 const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const ehContagem = (v) => Number.isSafeInteger(v) && v >= 0;
 const limitar = (v, max) => (Number.isFinite(v) ? Math.min(Math.max(Math.trunc(v), 0), max) : 0);
@@ -28,6 +49,7 @@ export function perfilNovo() {
     versao: 1,
     pontos: 0,
     niveis: { tanque: 0, mochila: 0, coldre: 0 },
+    pecas: pecasDeTodas(null),
     partidasAplicadas: [],
     emExpedicao: null,
   };
@@ -54,6 +76,7 @@ export function validarPerfil(obj) {
     versao: 1,
     pontos: obj.pontos,
     niveis: { tanque, mochila, coldre },
+    pecas: pecasDeTodas(obj.pecas), // perfil antigo não tem
     partidasAplicadas: obj.partidasAplicadas.slice(-PARTIDAS_GUARDADAS),
     emExpedicao: obj.emExpedicao && { custo: obj.emExpedicao.custo },
   };
@@ -68,7 +91,7 @@ export function validarEquipamento(obj) {
   const niveis = Object.fromEntries(
     MELHORIAS.map((nome) => [nome, limitar(obj?.niveis?.[nome], NIVEL_MAXIMO)]),
   );
-  return { niveis, extras: limitarExtras(obj?.extras), arma: validarArma(obj?.arma) };
+  return { niveis, extras: limitarExtras(obj?.extras), arma: validarArma(obj?.arma), pecas: validarPecas(obj?.pecas) };
 }
 
 /** @returns {Perfil|null} null se já está no máximo ou se faltam pontos */
@@ -81,6 +104,16 @@ export function comprarMelhoria(perfil, nome) {
     pontos: perfil.pontos - custoMelhoria[nivel],
     niveis: { ...perfil.niveis, [nome]: nivel + 1 },
   };
+}
+
+/** @returns {Perfil|null} null se já tem, se não existe ou se faltam pontos */
+export function comprarPeca(perfil, arma, peca) {
+  if (!Object.hasOwn(CONFIG.armas, arma) || !PECAS.includes(peca)) return null;
+  const pecas = pecasDeTodas(perfil.pecas);
+  const { custo } = CONFIG.pecas[peca];
+  if (pecas[arma].includes(peca) || perfil.pontos < custo) return null;
+  pecas[arma] = validarPecas([...pecas[arma], peca]);
+  return { ...structuredClone(perfil), pontos: perfil.pontos - custo, pecas };
 }
 
 /** @returns {number} */
@@ -100,7 +133,7 @@ export function iniciarExpedicao(perfil, extras, arma) {
   if (base.pontos < custo) return null;
   return {
     perfil: { ...base, pontos: base.pontos - custo, emExpedicao: { custo } },
-    equipamento: validarEquipamento({ niveis: base.niveis, extras, arma }),
+    equipamento: validarEquipamento({ niveis: base.niveis, extras, arma, pecas: base.pecas?.[validarArma(arma)] }),
   };
 }
 

@@ -3,6 +3,7 @@
 /** @typedef {'vagar'|'escutar'|'investigar'|'cacar'|'vigiar'|'atordoada'|'morta'} EstadoMaquina */
 /** @typedef {'vagar'|'seguir'|'sugar'|'saciado'|'ferido'} EstadoSifao */
 /** @typedef {'lancadora'|'matraca'|'agulha'} Arma  as chaves de CONFIG.armas */
+/** @typedef {'pente'|'silenciador'|'mira'} Peca  as chaves de CONFIG.pecas */
 /** @typedef {'sucata'|'cristal'|'capsula'} TipoItem */
 /** @typedef {{x:number, z:number, alcance:number, tipo:string, autor:string|null}} Ruido */
 /** @typedef {{x:number, z:number, raio:number, altura:number}} Tronco */
@@ -11,13 +12,15 @@
  *  @property {1} versao
  *  @property {number} pontos
  *  @property {{tanque:number, mochila:number, coldre:number}} niveis  0 a 3
+ *  @property {Record<Arma, Peca[]>} pecas  as compradas para cada arma, com comprarPeca(); todas valem sempre
  *  @property {string[]} partidasAplicadas  últimos 20 ids, para não somar duas vezes
  *  @property {{custo:number}|null} emExpedicao  extras pagos; devolvidos se a expedição sumir */
 
 /** @typedef {Object} Equipamento  o que entra na expedição
  *  @property {{tanque:number, mochila:number, coldre:number}} niveis
  *  @property {{municao:number, iscas:number}} extras  0 a 5
- *  @property {Arma} arma */
+ *  @property {Arma} arma
+ *  @property {Peca[]} pecas  as da arma escolhida */
 
 /** @typedef {{corpo:number, capacete:number, cor:number, detalhe:number}} Aparencia  índices de 0 a 7; só desenho */
 
@@ -40,6 +43,7 @@
  *  @property {number|null} recarregaSeg  quanto falta para o pente novo
  *  @property {number} iscas
  *  @property {Arma} arma                 a escolhida na base; não muda até o fim
+ *  @property {Peca[]} pecas              as da arma dela
  *  @property {boolean} armaGuardada       anda mais rápido e não atira
  *  @property {boolean} mirando            botão direito: anda devagar e atira reto
  *  @property {boolean} nucleo             está carregando
@@ -66,7 +70,15 @@
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
  *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas
  *  @property {MissaoEstado|null} missao   nulo se desceram sem missão
- *  @property {Marca[]} marcas              no máximo uma por pessoa */
+ *  @property {Marca[]} marcas              no máximo uma por pessoa
+ *  @property {Surpresa|null} surpresa */
+
+/** O evento surpresa, do aviso ao fim; antes e depois, nulo. restaSeg: até começar em 'aviso', até acabar em 'agora'.
+ *  'tempestade' vale no vale todo. 'destrocos': `alvos` são os pontos onde vai cair, cada um com o que falta para bater.
+ *  'ninho': x e z são o centro, já no aviso; restaSeg é nulo em 'agora', e ele acaba quando os sifões do ninho morrem.
+ *  O prêmio dos dois últimos são itens comuns, em Mundo.itens e Mundo.capsulas.
+ *  @typedef {{tipo:'tempestade'|'destrocos'|'ninho',fase:'aviso'|'agora',restaSeg:number|null,x?:number,z?:number,
+ *    sifoes?:string[],alvos?:{id:string,x:number,z:number,restaSeg:number}[]}} Surpresa  sifoes: os ids dos vivos do ninho */
 
 /** Na sala, antes de descer. A mensagem `sala` traz `missoes: { oferta: MissaoOferecida[], escolhida: string|null,
  *  quem: string|null }`; quem: o id de quem escolheu por último. Só vale na fase 'base'.
@@ -113,6 +125,7 @@
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
  *  'mareChegou' (o vale se perdeu; o resumo vem CONFIG.colapsoSeg depois)
  *  'missaoPronta' 'missaoFalhou' (dados: id) 'marcou' (autor; dados: tipo, alvo)
+ *  'surpresaAviso' 'surpresaComecou' 'surpresaAcabou' (dados: tipo) 'destrocoCaiu' (onde bateu; dados: id) 'atingido' (autor: em quem)
  *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'
  *  @typedef {{nome:string, x?:number, z?:number, autor?:string, dados?:object}} Evento */
 

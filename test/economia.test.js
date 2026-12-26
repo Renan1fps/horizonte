@@ -63,7 +63,7 @@ test('extras são pagos ao começar, perdidos na derrota e devolvidos na extraç
   const { perfil, equipamento } = congelar(iniciarExpedicao(comPontos(10), extras));
   assert.equal(perfil.pontos, 1);
   assert.deepEqual(perfil.emExpedicao, { custo: 9 });
-  assert.deepEqual(equipamento, { niveis: perfil.niveis, extras, arma: 'lancadora' });
+  assert.deepEqual(equipamento, { niveis: perfil.niveis, extras, arma: 'lancadora', pecas: [] });
 
   const perdeu = aplicarResultado(perfil, resultado('p1', 0, 0), 'eu');
   assert.equal(perdeu.pontos, 1);
@@ -102,13 +102,36 @@ test('equipamento é limitado a níveis 0–3 e extras 0–5', () => {
     validarEquipamento({
       niveis: { tanque: 99, mochila: -1, coldre: 1.9, intruso: 1 }, extras: { municao: 'x', iscas: 50 },
     }),
-    { niveis: { tanque: 3, mochila: 0, coldre: 1 }, extras: { municao: 0, iscas: 5 }, arma: 'lancadora' },
+    { niveis: { tanque: 3, mochila: 0, coldre: 1 }, extras: { municao: 0, iscas: 5 }, arma: 'lancadora', pecas: [] },
   );
   for (const [mandada, vale] of [['matraca', 'matraca'], ['bazuca', 'lancadora'], ['constructor', 'lancadora'], [{}, 'lancadora']]) {
     assert.equal(validarEquipamento({ arma: mandada }).arma, vale);
   }
-  const zerado = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 }, arma: 'lancadora' };
+  const zerado = { niveis: { tanque: 0, mochila: 0, coldre: 0 }, extras: { municao: 0, iscas: 0 }, arma: 'lancadora', pecas: [] };
   for (const ruim of [undefined, null, 7, 'x', {}, { niveis: null }]) {
     assert.deepEqual(validarEquipamento(ruim), zerado);
   }
+});
+
+test('peças de arma: compra uma vez, vale só para aquela arma, e o perfil antigo continua valendo', async () => {
+  const { armaCom, comprarPeca, iniciarExpedicao: iniciar, perfilNovo: novo, validarPerfil: validar } = await import('../shared/economia.js');
+  const { CONFIG: C } = await import('../shared/config.js');
+  const rico = { ...novo(), pontos: 100 };
+  const com = comprarPeca(rico, 'matraca', 'silenciador');
+  assert.equal(com.pontos, 100 - C.pecas.silenciador.custo);
+  assert.deepEqual(com.pecas, { lancadora: [], matraca: ['silenciador'], agulha: [] });
+  assert.deepEqual(rico.pecas.matraca, [], 'não altera o recebido');
+  assert.equal(comprarPeca(com, 'matraca', 'silenciador'), null);
+  assert.equal(comprarPeca(novo(), 'matraca', 'mira'), null, 'sem pontos');
+  for (const [a, p] of [['nada', 'mira'], ['matraca', 'constructor']]) assert.equal(comprarPeca(rico, a, p), null);
+  assert.deepEqual(iniciar(com, {}, 'matraca').equipamento.pecas, ['silenciador']);
+  assert.deepEqual(iniciar(com, {}, 'agulha').equipamento.pecas, []);
+
+  const { pecas, ...antigo } = { ...rico, niveis: { tanque: 2, mochila: 1, coldre: 0 } };
+  assert.equal(validar(antigo).pontos, 100);
+  assert.deepEqual(validar(antigo).pecas, novo().pecas);
+
+  for (const nome of Object.keys(C.armas)) assert.deepEqual(armaCom(nome), C.armas[nome]);
+  assert.deepEqual(['lancadora', 'matraca', 'agulha'].map((n) => armaCom(n, ['pente']).pente), [6, 15, 3]);
+  assert.ok(armaCom('lancadora', ['silenciador', 'mira']).ruido < C.armas.lancadora.ruido);
 });
