@@ -11,11 +11,12 @@ import {
 } from '../shared/terreno.js';
 import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
-import { validarAparencia, validarArma } from '../shared/economia.js';
+import { armaCom, validarAparencia, validarArma, validarPecas } from '../shared/economia.js';
 import { descreverMissao, medirMissao } from '../shared/missoes.js';
 import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
 import { criarBatedor } from './batedor.js';
 import { apontar } from './marcas.js';
+import { SURPRESAS as SURPRESAS_QUE_HA, criarSurpresa } from './surpresa.js';
 import { criarSifao } from './sifao.js';
 
 /** @typedef {import('../shared/contratos.js').Estado} Estado */
@@ -23,7 +24,7 @@ import { criarSifao } from './sifao.js';
 
 const {
   ar: AR, arma: ARMA, marca: MARCA, batedor: BATEDOR, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
-  nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
+  nucleo: NUCLEO, surpresas: SURPRESAS, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
 const RAIO_DO_JOGADOR = 0.4;
@@ -45,7 +46,6 @@ const ruidoDaPostura = (quantos) => ({
   agachado: RUIDO.agachado, pe: RUIDO.andando[quantos - 1], correndo: RUIDO.correndo,
 });
 
-const armaDe = (nome) => CONFIG.armas[validarArma(nome)];
 const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const dentroDaNave = (p) => distancia(p, NAVE) <= NAVE.raio;
 const FOLGA_DA_RAMPA = 2.5; // a rampa sai do raio da nave: dá para entrar já no pé dela
@@ -106,11 +106,11 @@ function sortearMundo(semente, quantos, agulhas) {
 /**
  * @param {{partidaId:string, semente:number, missao?:string|null,
  *   jogadores:{id:string,nome:string,cor:number,aparencia?:import('../shared/contratos.js').Aparencia,equipamento:import('../shared/contratos.js').Equipamento}[]}} opcoes
- * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number, batedores?: number}} [trocas] só em teste
+ * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number, batedores?: number, surpresa?: {tipo:string|null, emSeg?:number}}} [trocas] só em teste
  */
 export function criarPartida(
   { partidaId, semente, jogadores: inscritos, missao: missaoId = null },
-  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes, batedores: quantosBatedores } = {},
+  { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes, batedores: quantosBatedores, surpresa: trocaDeSurpresa } = {},
 ) {
   const sorteado = sortearMundo(semente, inscritos.length, inscritos.filter(({ equipamento }) => equipamento.arma === 'agulha').length);
   let { itens, capsulas, municoes } = sorteado;
@@ -154,6 +154,8 @@ export function criarPartida(
   let batedoresEm = Array(quantosBatedores ?? BATEDOR.vivos[inscritos.length - 1]).fill(0); // tSeg em que cada um que falta chega
   let corpos = []; // { id, tipo, x, z, rotY, em }
 
+  let surpresa = criarSurpresa({ aleatorio: gerador((semente ^ 0x5bd1e995) >>> 0), ...trocaDeSurpresa });
+
   const nucleo = { x: NUCLEO.x, z: NUCLEO.z, ativo: false, portador: null, tiradoEm: null };
   // ponta: a última em que parou. passageiros: só durante a viagem.
   // destinoDeDentro: para onde a cabine vai sozinha, a pedido de alguém nela ou chamando. autor: quem pediu.
@@ -168,7 +170,10 @@ export function criarPartida(
     maquinasMortas: 0, sifoesMortos: 0, batedoresMortos: 0, denuncias: 0, arSugado: 0, municoes: 0,
   };
 
-  const jogadores = inscritos.map(({ id, nome, cor, aparencia, equipamento: { niveis, extras, arma } }, i) => ({
+  const jogadores = inscritos.map(({ id, nome, cor, aparencia, equipamento: { niveis, extras, arma: escolhida, pecas } }, i) => {
+    const arma = validarArma(escolhida);
+    const pecasNaArma = armaCom(arma, pecas);
+    return {
     id,
     nome,
     cor,
@@ -189,9 +194,11 @@ export function criarPartida(
     antesDeSair: null, // { estado, restaSeg } de quem está ausente
     mochila: [], // { tipo, coletadoSeg }
     espacos: PERFIL.mochila + PERFIL.mochilaPorNivel * niveis.mochila,
-    arma: validarArma(arma),
-    municao: armaDe(arma).pente, // o que está no pente
-    reserva: armaDe(arma).municao - armaDe(arma).pente + armaDe(arma).porColdre * niveis.coldre + armaDe(arma).porExtra * extras.municao,
+    arma,
+    pecas: validarPecas(pecas),
+    pecasNaArma, // os números da arma dela
+    municao: pecasNaArma.pente, // o que está no pente
+    reserva: pecasNaArma.municao - pecasNaArma.pente + pecasNaArma.porColdre * niveis.coldre + pecasNaArma.porExtra * extras.municao,
     recarregaSeg: null, // quanto falta para o pente novo
     iscas: PERFIL.iscas + extras.iscas,
     salto: noChao(),
@@ -214,7 +221,8 @@ export function criarPartida(
     fezBarulhoEm: -Infinity, // o do tiro
     segPorCamada: { Crista: 0, Mata: 0, Fundo: 0 },
     arGasto: 0,
-  }));
+    };
+  });
   const porId = new Map(jogadores.map((j) => [j.id, j]));
 
   const conta = (j) => j.estado === 'ativo' || j.estado === 'caido';
@@ -233,7 +241,7 @@ export function criarPartida(
   }
 
   function fazerSom(tipo, { x, z }, alcance, autor = null) {
-    sons.push({ x, z, alcance, tipo, autor });
+    sons.push({ x, z, alcance: alcance * (surpresa.agora('tempestade') ? SURPRESAS.tempestade.somMult : 1), tipo, autor });
   }
 
   // Movimento
@@ -438,14 +446,14 @@ export function criarPartida(
       tipo: 'municao',
       duracao: 0,
       alvos: () => municoes,
-      texto: (_, j) => `Pegar munição (+${armaDe(j.arma).porPonto})`,
+      texto: (_, j) => `Pegar munição (+${j.pecasNaArma.porPonto})`,
       concluir(j, ponto) {
         municoes = municoes.filter((b) => b !== ponto);
         versao++;
-        j.reserva += armaDe(j.arma).porPonto;
+        j.reserva += j.pecasNaArma.porPonto;
         contagem.municoes++;
         fazerSom('coletar', ponto, RUIDO.coletar, j.id);
-        avisar('municao', ponto, j.id, { quantas: armaDe(j.arma).porPonto });
+        avisar('municao', ponto, j.id, { quantas: j.pecasNaArma.porPonto });
         if (j.municao === 0) comecarRecarga(j);
       },
     },
@@ -699,6 +707,9 @@ export function criarPartida(
     for (const j of jogadores) Object.assign(j, tempo.porId[j.id]);
   }
 
+  /** Na tempestade, sem teto: nem cabana, nem cabine, nem nave. */
+  const aoRelento = (j) => surpresa.agora('tempestade') && !j.noGuincho && !dentroDaNave(j) && cobertoPor(j.x, j.z) === null;
+
   function passoDoTempo(dt) {
     recalcularTempo();
     const antes = planetaMin;
@@ -717,7 +728,7 @@ export function criarPartida(
       }
       j.segPorCamada[camada] += dt;
       if (j.estado !== 'ativo' || j.ar <= 0) continue;
-      const gasto = Math.min(j.ar, gastoDeAr(j.fator, j.niveis.tanque, dt));
+      const gasto = Math.min(j.ar, gastoDeAr(j.fator, j.niveis.tanque, dt) * (aoRelento(j) ? SURPRESAS.tempestade.arMult : 1));
       j.ar = j.ar - gasto < 1e-9 ? 0 : j.ar - gasto;
       j.arGasto += gasto;
     }
@@ -905,8 +916,8 @@ export function criarPartida(
   const soltoEm = (id, ate) => (solto() > 0 ? { solto: arredondar(solto()), ergue: alturaSolta(id, ate) } : null);
 
   function comecarRecarga(j) {
-    if (!comArma(j) || j.recarregaSeg !== null || j.reserva <= 0 || j.municao >= armaDe(j.arma).pente) return;
-    j.recarregaSeg = armaDe(j.arma).recarregarSeg;
+    if (!comArma(j) || j.recarregaSeg !== null || j.reserva <= 0 || j.municao >= j.pecasNaArma.pente) return;
+    j.recarregaSeg = j.pecasNaArma.recarregarSeg;
     j.gatilho = false;
     avisar('recarregou', j, j.id, { arma: j.arma });
   }
@@ -921,7 +932,7 @@ export function criarPartida(
       }
       j.recarregaSeg -= dt;
       if (j.recarregaSeg > 1e-9) continue;
-      const entram = Math.min(armaDe(j.arma).pente - j.municao, j.reserva);
+      const entram = Math.min(j.pecasNaArma.pente - j.municao, j.reserva);
       j.municao += entram;
       j.reserva -= entram;
       j.recarregaSeg = null;
@@ -930,7 +941,7 @@ export function criarPartida(
 
   function soltarBala(j, rotY, rotX) {
     j.municao--;
-    const { dispersao, dano, tirosNaMaquina, alcance } = armaDe(j.arma);
+    const { dispersao, dano, tirosNaMaquina, alcance } = j.pecasNaArma;
     const maior = dispersao[j.mirando ? 'mirando' : 'cintura'];
     if (maior > 0) {
       const foge = Math.sqrt(sorteado.aleatorioDaMira()) * maior;
@@ -938,7 +949,7 @@ export function criarPartida(
       rotY += Math.cos(giro) * foge;
       rotX += Math.sin(giro) * foge;
     }
-    avisar('tiro', j, j.id, { rotY, rotX, arma: j.arma });
+    avisar('tiro', j, j.id, { rotY, rotX, arma: j.arma, ...(j.pecas.includes('silenciador') && { silenciado: true }) });
 
     const plano = direcao(rotY);
     const reto = Math.cos(rotX);
@@ -991,7 +1002,7 @@ export function criarPartida(
 
   /** Um tiro, com o barulho dele: em fogo contínuo, a máquina ouve um a cada `ruidoCadaSeg`. */
   function disparar(j, rotY, rotX) {
-    const { ruido, ruidoCadaSeg = 0 } = armaDe(j.arma);
+    const { ruido, ruidoCadaSeg = 0 } = j.pecasNaArma;
     j.atirouEm = tSeg;
     if (tSeg - j.fezBarulhoEm >= ruidoCadaSeg - 1e-9) {
       j.fezBarulhoEm = tSeg;
@@ -1005,7 +1016,7 @@ export function criarPartida(
     for (const j of jogadores) {
       if (!j.gatilho) continue;
       if (!podeAtirar(j)) j.gatilho = false;
-      else if (tSeg - j.atirouEm >= armaDe(j.arma).cadenciaSeg - 1e-9) disparar(j, j.rotY, j.rotX);
+      else if (tSeg - j.atirouEm >= j.pecasNaArma.cadenciaSeg - 1e-9) disparar(j, j.rotY, j.rotX);
     }
   }
 
@@ -1046,8 +1057,10 @@ export function criarPartida(
       batedores.push({ id: `v${proximoId++}`, bicho: criarBatedor({ ...ponto, aleatorio: sorteio, pertoDoGrupo: BATEDOR.pertoDoGrupo[inscritos.length - 1] }), vida: BATEDOR.vida });
     }
     const aVista = jogadores.filter((j) => !j.noGuincho && !j.naNave);
+    const cego = surpresa.agora('tempestade');
     for (const { id, bicho } of batedores) {
-      const { viu, perdeu, chama } = bicho.passo(dt, aVista, daqui(BATEDOR.zMin));
+      const perto = cego ? aVista.filter((j) => distancia(j, bicho.estado()) < SURPRESAS.tempestade.batedorVe) : aVista;
+      const { viu, perdeu, chama } = bicho.passo(dt, perto, daqui(BATEDOR.zMin));
       if (viu) {
         contagem.denuncias++;
         avisar('batedorViu', bicho.estado(), viu, { id });
@@ -1057,6 +1070,67 @@ export function criarPartida(
       fazerSom('sirene', chama, BATEDOR.ouvidaPelaMaquina[inscritos.length - 1], bicho.estado().quem);
       for (const s of sifoes) if (distancia(s.bicho.estado(), chama) <= BATEDOR.ouvidaPeloSifao) s.bicho.chamar(chama);
     }
+  }
+
+  // Evento surpresa
+
+  const longeDeTodos = (p, metros) => jogadores.every((j) => !conta(j) || distancia(j, p) >= metros);
+
+  /** Os sifões e o prêmio. Se o vale já está cheio, vêm os que estão longe de todos. */
+  function abrirNinho({ x, z }) {
+    const { sifoes: quantos, cristais, raio, vivosMax, longe } = SURPRESAS.ninho;
+    const n = quantos[inscritos.length - 1];
+    const emVolta = (i, de, metros) => {
+      const giro = (i / de) * Math.PI * 2;
+      return resolverColisao(x + Math.sin(giro) * metros, z + Math.cos(giro) * metros, SIFAO.folga);
+    };
+    const deLonge = sifoes.filter(({ bicho }) => longeDeTodos(bicho.estado(), longe) && bicho.estado().estado === 'vagar');
+    const donos = [];
+    for (let i = 0; i < n; i++) {
+      const ponto = emVolta(i, n, raio);
+      if (sifoes.length < vivosMax) {
+        const novo = { id: `s${proximoId++}`, bicho: criarSifao({ ...ponto, aleatorio: sorteio }), vida: SIFAO.vida };
+        sifoes.push(novo);
+        donos.push(novo.id);
+      } else if (deLonge.length > 0) {
+        const vem = deLonge.pop();
+        vem.bicho.posicionar(ponto.x, ponto.z);
+        donos.push(vem.id);
+      }
+    }
+    surpresa.habitar(donos);
+    const c = cristais[inscritos.length - 1];
+    for (let i = 0; i < c; i++) porNoChao('cristal', emVolta(i + 0.5, c, 1.6));
+    porNoChao('capsula', resolverColisao(x, z, RAIO_DO_JOGADOR));
+  }
+
+  function baterDestroco({ id, x, z, ultimos }) {
+    const D = SURPRESAS.destrocos;
+    avisar('destrocoCaiu', { x, z }, null, { id });
+    fazerSom('destroco', { x, z }, D.ruido);
+    for (const j of jogadores) {
+      if (j.estado !== 'ativo' || j.noGuincho || j.naNave || cobertoPor(j.x, j.z) || distancia(j, { x, z }) > D.raio) continue;
+      j.ar = Math.max(0, j.ar - D.tiraAr);
+      avisar('atingido', j, j.id);
+    }
+    porNoChao(ultimos < D.cristais ? 'cristal' : 'sucata', resolverColisao(x, z, RAIO_DO_JOGADOR));
+  }
+
+  function passoDaSurpresa(dt) {
+    const N = SURPRESAS.ninho;
+    const { avisou, comecou, acabou, bateu, lugar } = surpresa.passo(dt, {
+      tSeg,
+      pode: motorRestaSeg === null && solto() === 0,
+      grupo: jogadores.filter((j) => j.estado === 'ativo' && !j.noGuincho && !dentroDaNave(j)),
+      vivos: new Set(sifoes.map(({ id }) => id)),
+      acharNinho: () => sortearNascimento(N.longe, N.zMin, N.zMax, 2),
+      porNoChao: (p) => resolverColisao(p.x, p.z, RAIO_DO_JOGADOR),
+    });
+    if (comecou && surpresa.tipo === 'ninho') abrirNinho(lugar);
+    for (const [nome, sim] of [['surpresaAviso', avisou], ['surpresaComecou', comecou], ['surpresaAcabou', acabou]]) {
+      if (sim) avisar(nome, lugar, null, { tipo: surpresa.tipo });
+    }
+    bateu.forEach(baterDestroco);
   }
 
   function passoDosSifoes(dt) {
@@ -1130,7 +1204,7 @@ export function criarPartida(
     const valorDaMochila = (j) => j.mochila.reduce((soma, { tipo }) => soma + ITENS[tipo].valor, 0);
     // Os tiros e iscas de sempre são gastos primeiro; o que sobrar até o comprado é extra.
     const extrasQueSobraram = (j) =>
-      Math.min(Math.floor((j.municao + j.reserva) / armaDe(j.arma).porExtra), j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
+      Math.min(Math.floor((j.municao + j.reserva) / j.pecasNaArma.porExtra), j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
 
     const extraidos = jogadores.filter((j) => j.estado === 'extraido');
     const medida = missao && medirMissao(missao.id, contasDaMissao(extraidos, nucleoExtraido, inscritos.length - extraidos.length));
@@ -1323,7 +1397,7 @@ export function criarPartida(
       if (!j || j.armaGuardada === guardada) return;
       j.armaGuardada = guardada;
       if (guardada) Object.assign(j, { mirando: false, gatilho: false, recarregaSeg: null });
-      if (!guardada) j.atirouEm = Math.max(j.atirouEm, tSeg + ARMA.sacarSeg - armaDe(j.arma).cadenciaSeg);
+      if (!guardada) j.atirouEm = Math.max(j.atirouEm, tSeg + ARMA.sacarSeg - j.pecasNaArma.cadenciaSeg);
     },
 
     pular(id) {
@@ -1335,14 +1409,14 @@ export function criarPartida(
     atirar(id, { rotY, rotX }) {
       const j = jogando(id);
       // Um passo de folga, porque a mensagem pode chegar adiantada em relação à anterior.
-      if (!j || !podeAtirar(j) || tSeg - j.atirouEm < armaDe(j.arma).cadenciaSeg - 1 / CONFIG.tickHz - 1e-9) return;
+      if (!j || !podeAtirar(j) || tSeg - j.atirouEm < j.pecasNaArma.cadenciaSeg - 1 / CONFIG.tickHz - 1e-9) return;
       disparar(j, rotY, rotX);
     },
 
     /** O botão continua apertado: a arma automática atira sozinha para onde a pessoa olha, até soltar. */
     gatilho(id, apertado) {
       const j = jogando(id);
-      if (j) j.gatilho = apertado && armaDe(j.arma).automatica === true && podeAtirar(j);
+      if (j) j.gatilho = apertado && j.pecasNaArma.automatica === true && podeAtirar(j);
     },
 
     /** Botão direito: anda devagar e atira reto. */
@@ -1410,6 +1484,7 @@ export function criarPartida(
       passoDoGuincho(dt);
       passoDosSons(dt);
       passoDosNascimentos();
+      passoDaSurpresa(dt);
       passoDosBatedores(dt);
       passoDosSifoes(dt);
       const derrubados = passoDaMaquina(dt);
@@ -1452,6 +1527,7 @@ export function criarPartida(
           recarregaSeg: j.recarregaSeg === null ? null : arredondar(j.recarregaSeg),
           iscas: j.iscas,
           arma: j.arma,
+          pecas: j.pecas,
           armaGuardada: j.armaGuardada,
           mirando: j.mirando,
           nucleo: leva(j),
@@ -1481,6 +1557,7 @@ export function criarPartida(
           id, x: arredondar(x), z: arredondar(z), restaSeg: arredondar(restaSeg),
         })),
         missao: missaoEstado,
+        surpresa: surpresa.estado(),
         marcas: marcas.map(({ quem, tipo, alvo, x, y, z, restaSeg }) => ({
           quem, tipo, ...(alvo && { alvo }), x: arredondar(x), y: arredondar(y), z: arredondar(z), restaSeg: arredondar(restaSeg),
         })),
@@ -1546,6 +1623,8 @@ export function criarPartida(
       } else if (cmd === 'batedor') {
         const lugar = j ? { x: j.x, z: j.z + 12, rotY: 0 } : arg;
         if (Number.isFinite(lugar?.x) && Number.isFinite(lugar?.z)) batedores[0]?.bicho.posicionar(lugar.x, lugar.z, lugar.rotY);
+      } else if (cmd === 'surpresa' && SURPRESAS_QUE_HA.includes(arg?.tipo)) {
+        surpresa = criarSurpresa({ aleatorio: sorteio, tipo: arg.tipo, emSeg: tSeg });
       } else if (cmd === 'motor') {
         ligarMotor(null);
       } else if (cmd === 'mare' && Number.isFinite(arg?.faltaSeg)) {

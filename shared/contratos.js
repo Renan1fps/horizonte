@@ -117,7 +117,7 @@
  *  @property {{id:string,nome:string,extraido:boolean,ganho:number,premio:number,
  *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores  premio: o da missão, já somado em ganho */
 
-/** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' (dados: rotY, rotX, arma; um por bala) 'acerto' (dados: tipo, id)
+/** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' (dados: rotY, rotX, arma, e silenciado se for; um por bala) 'acerto' (dados: tipo, id)
  *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
  *  'sifaoSuga' (autor: de quem)
  *  'batedorViu' (autor: quem ele viu; dados: id) 'batedorPerdeu' (dados: id)

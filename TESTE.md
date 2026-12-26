@@ -62,6 +62,11 @@ Os números ficam em `shared/config.js`. Mudem um de cada vez.
 | O batedor vê longe demais | `batedor.ve`, em metros | diminuir 4 em cada |
 | Ninguém nota o batedor | `batedor.pertoDoGrupo` | aumentar 0,2 |
 | O alarme dele não acaba nunca | `batedor.folegoSeg` | de 10 para 6 |
+| As surpresas aparecem demais ou de menos | `surpresas.chance` | de 0,7 para 0,5, ou para 1 |
+| A tempestade castiga demais | `surpresas.tempestade.arMult` | de 1,4 para 1,2 |
+| Ninguém vai ao ninho | `surpresas.ninho.cristais` | aumentar 1 em cada |
+| As peças de arma demoram a vir | `pecas.<peça>.custo` | diminuir um terço |
+| O silenciador deixa fácil demais | `pecas.silenciador.ruidoMult` | de 0,65 para 0,8 |
 | O começo é parado demais | `respiro.seg` | de 90 para 45 |
 | No fim, o buraco negro puxa pouco ou demais | `puxada.velocidade` | de 0,6 para até 1, ou para 0,3 |
 | O ar acaba antes de decidir algo | `ar.gastoPorMin` | de 5 para 4 |

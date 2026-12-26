@@ -1,6 +1,6 @@
 // Interface da expedição: ar, Maré, amigos, mochila, ação, avisos e conexão. Só lê a Visao.
 import { CONFIG } from '../shared/config.js';
-import { validarArma } from '../shared/economia.js';
+import { armaCom, validarArma } from '../shared/economia.js';
 import { descreverMissao } from '../shared/missoes.js';
 import { AVISOS_DA_MARE_MIN } from '../shared/tempo.js';
 import { altura } from '../shared/terreno.js';
@@ -72,7 +72,7 @@ export function lerTeclas(eu, iscaNaMao = false) {
   if (iscaNaMao) return 'Clique lança a isca · T guarda';
   const teclas = ['I abre a mochila'];
   if (!eu.nucleo) teclas.push(eu.armaGuardada ? 'F saca a arma' : 'F guarda a arma');
-  if (!eu.nucleo && !eu.armaGuardada && eu.reserva > 0 && eu.municao < CONFIG.armas[validarArma(eu.arma)].pente) teclas.push('R recarrega');
+  if (!eu.nucleo && !eu.armaGuardada && eu.reserva > 0 && eu.municao < armaCom(eu.arma, eu.pecas).pente) teclas.push('R recarrega');
   if (eu.iscas > 0 && !eu.nucleo) teclas.push('T pega a isca');
   if (eu.mochila.includes('capsula') && eu.ar < 100) teclas.push('V usa a cápsula');
   return teclas.join(' · ');
@@ -91,6 +91,7 @@ export function lerItens(eu) {
 const SONS = {
   passo: ['Seus passos atraíram', 'Os passos de NOME atraíram'],
   coletar: ['O barulho da sua coleta atraiu', 'O barulho da coleta de NOME atraiu'],
+  destroco: ['Um destroço atraiu', 'Um destroço atraiu'],
   sirene: ['A sirene do batedor atraiu', 'A sirene do batedor atraiu'],
   tiro: ['Seu tiro atraiu', 'O tiro de NOME atraiu'],
   isca: ['A sua isca atraiu', 'A isca de NOME atraiu'],
@@ -100,7 +101,7 @@ const SONS = {
 
 const OUVIU = {
   passo: ['seus passos', 'os passos de NOME'], coletar: ['sua coleta', 'a coleta de NOME'],
-  sirene: ['a sirene do batedor', 'a sirene do batedor'],
+  destroco: ['um destroço', 'um destroço'], sirene: ['a sirene do batedor', 'a sirene do batedor'],
   tiro: ['seu tiro', 'o tiro de NOME'], isca: ['sua isca', 'a isca de NOME'], guincho: ['o guincho', 'o guincho'],
 };
 
@@ -165,6 +166,19 @@ const NOMES_DA_MARCA = {
   municao: 'Munição', nucleo: 'Núcleo', cabana: 'Abrigo', chao: '',
 };
 const FAIXA_DAS_MARCAS = { x: 0.86, cima: 0.66, baixo: -0.62 };
+
+const SURPRESAS = {
+  tempestade: ['Tempestade chegando', 'Tempestade: ao relento o ar gasta mais. O vento cobre os sons.'],
+  destrocos: ['Destroços vão cair', 'Destroços caindo. Saia de baixo, ou fique sob um teto.'],
+  ninho: ['Sifões se juntam num ninho', ''],
+};
+
+/** A linha do evento surpresa, ou vazio. O ninho aberto só fica marcado no lugar. */
+export function lerSurpresa(surpresa) {
+  if (!surpresa) return '';
+  const [chegando, agora] = SURPRESAS[surpresa.tipo] ?? ['', ''];
+  return surpresa.fase === 'aviso' ? `${chegando} em ${Math.ceil(surpresa.restaSeg)} s` : agora;
+}
 
 /** O rótulo de uma marca: o que é e a quantos metros de mim. */
 export const lerMarca = ({ tipo, x, z }, eu) =>
@@ -300,7 +314,8 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   avisoTexto.setAttribute('role', 'status');
   const rede = el('p', 'rede');
   const cabine = el('p', 'cabine');
-  const topo = el('div', 'topo', rede, motor, cabine, avisoTexto);
+  const surpresa = el('p', 'cabine');
+  const topo = el('div', 'topo', rede, motor, surpresa, cabine, avisoTexto);
 
   const telaTitulo = el('h2');
   const telaMotivo = el('p');
@@ -370,6 +385,9 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
         const quem = estado.jogadores.find((j) => j.id === autor)?.nome;
         aviso(`${autor === meuId || !quem ? 'Você tirou' : `${quem} tirou`} o Núcleo. O tempo acelerou: a Maré chega mais cedo.`, 6);
       }
+      if (nome === 'atingido' && autor === meuId) aviso('Um destroço acertou você e levou parte do seu ar.', 3);
+      if (nome === 'surpresaComecou' && dados.tipo === 'ninho') aviso('O ninho se formou. Há cristais e ar no meio dos sifões.', 4);
+      if (nome === 'surpresaAcabou' && dados.tipo === 'ninho') aviso('O ninho acabou. O prêmio é de quem pegar.', 3);
       if (nome === 'missaoPronta') avisarUmaVez('missaoPronta', 'Missão feita. O prêmio é de quem decolar.');
       if (nome === 'missaoFalhou') avisarUmaVez('missaoFalhou', 'A missão se perdeu. O resto ainda vale.');
       if (nome === 'batedorViu' && autor === meuId) aviso('Um batedor viu você e chama os outros. Vá para baixo de um teto ou derrube-o.', 3);
@@ -419,6 +437,29 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
     }
   }
 
+  const etiquetaDoNinho = { texto: el('span') };
+  etiquetaDoNinho.item = el('div', 'etiqueta do-ninho', etiquetaDoNinho.texto, el('i', 'simbolo losango'));
+  marcas.append(etiquetaDoNinho.item);
+
+  /** Na tela, no ponto do mundo dela, ou na borda se está fora da vista. */
+  function prender(item, ponto, camera) {
+    const { x, y, fora } = ondeNaTela(camera, ponto, (globalThis.innerWidth || 16) / (globalThis.innerHeight || 9), FAIXA_DAS_MARCAS);
+    por(item, 'fora', fora ? 'sim' : 'nao');
+    por(item, '--x', `${(50 + x * 50).toFixed(2)}vw`);
+    por(item, '--y', `${(50 - y * 50).toFixed(2)}vh`);
+  }
+
+  function mostrarSurpresa({ estado, eu, camera }) {
+    const texto = lerSurpresa(estado.surpresa);
+    por(surpresa, 'visivel', texto !== '');
+    por(surpresa, 'texto', texto);
+    const ninho = estado.surpresa?.tipo === 'ninho' ? estado.surpresa : null;
+    por(etiquetaDoNinho.item, 'visivel', ninho !== null);
+    if (!ninho) return;
+    por(etiquetaDoNinho.texto, 'texto', `Ninho ${Math.round(Math.hypot(ninho.x - eu.x, ninho.z - eu.z))} m`);
+    prender(etiquetaDoNinho.item, { x: ninho.x, y: altura(ninho.z) + 2.5, z: ninho.z }, camera);
+  }
+
   function mostrarMarcas({ estado, eu, camera }) {
     const vistas = new Set();
     for (const m of estado.marcas ?? []) {
@@ -432,12 +473,9 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
         marcas.append(item);
       }
       const { item, texto } = etiquetas.get(m.quem);
-      const { x, y, fora } = ondeNaTela(camera, m, (globalThis.innerWidth || 16) / (globalThis.innerHeight || 9), FAIXA_DAS_MARCAS);
       por(texto, 'texto', lerMarca(m, eu));
-      por(item, 'fora', fora ? 'sim' : 'nao');
       por(item, 'acaba', m.restaSeg < 1 ? 'sim' : 'nao');
-      por(item, '--x', `${(50 + x * 50).toFixed(2)}vw`);
-      por(item, '--y', `${(50 - y * 50).toFixed(2)}vh`);
+      prender(item, m, camera);
     }
     for (const [id, { item }] of etiquetas) {
       if (vistas.has(id)) continue;
@@ -574,6 +612,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
 
       mostrarAmigos(visao);
       mostrarMarcas(visao);
+      mostrarSurpresa(visao);
       mostrarMochila(eu, visao.iscaNaMao);
       marcaSeg = Math.max(0, marcaSeg - dt);
       por(marca, 'visivel', marcaSeg > 0);

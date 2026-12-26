@@ -471,6 +471,70 @@ export function vento(voz) {
   voz.partes = { hz: f.frequency, agudo: g.gain, grave: grave.gain };
 }
 
+/** O tiro com silenciador: o ar que escapa e o ferrolho, sem o estrondo. `peso` de 0 a 1. */
+export const tiroAbafado = (peso) => ({
+  dura: 0.5,
+  montar(voz, t) {
+    batida(voz, t, { de: 150 + 60 * (1 - peso), para: 55, pico: 0.55 + 0.3 * peso, queda: 0.09 + 0.06 * peso });
+    sopro(voz, t, { de: 1900, para: 380, q: 0.7, pico: 0.75, abre: 0.004, dura: 0.12 + 0.1 * peso });
+    estalo(voz, t + 0.03, { hz: 2600, q: 2.5, pico: 0.22, ataque: 0.001, queda: 0.03 });
+  },
+});
+
+/** A tempestade: o vento grosso que vai e vem e a areia que passa por cima. */
+export function tempestade(voz, t) {
+  const g = voz.ganho(0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(1, t + 5);
+  const corpo = voz.filtro('bandpass', 320, 0.6);
+  voz.osc('sine', 0.13).connect(voz.ganho(140)).connect(corpo.frequency);
+  const forca = voz.ganho(0.75);
+  voz.osc('sine', 0.21).connect(voz.ganho(0.25)).connect(forca.gain);
+  voz.ligar(voz.ruido(0.6), voz.filtro('lowpass', 900, 0.5), corpo, forca, g);
+  const areia = voz.ganho(0.07);
+  voz.osc('sine', 0.34).connect(voz.ganho(0.05)).connect(areia.gain);
+  voz.ligar(voz.ruido(1), voz.filtro('highpass', 3200, 0.5), voz.filtro('lowpass', 7000, 0.5), areia, g);
+  voz.partes = { solta: 5, parar: (agora) => g.gain.setTargetAtTime(0, agora, 1.6) };
+}
+
+/** Um pedaço de metal vindo do alto: o assobio desce até bater, em `em` segundos. */
+export const pedacoCaindo = (em) => ({
+  dura: em + 0.1,
+  montar(voz, t) {
+    const o = voz.osc('sine', 1500);
+    descer(o.frequency, t, 1500, 420, em);
+    const g = voz.ganho(0);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35, t + em);
+    g.gain.linearRampToValueAtTime(0, t + em + 0.05);
+    voz.ligar(o, g);
+    const ar = voz.ganho(0);
+    ar.gain.setValueAtTime(0.0001, t);
+    ar.gain.exponentialRampToValueAtTime(0.5, t + em);
+    ar.gain.linearRampToValueAtTime(0, t + em + 0.05);
+    voz.ligar(voz.ruido(), voz.filtro('bandpass', 700, 0.8), ar);
+  },
+});
+
+/** Ele bate: o baque na terra e as chapas que cantam. */
+export const pedacoBateu = () => ({
+  dura: 1.8,
+  montar(voz, t) {
+    batida(voz, t, { de: 120, para: 34, pico: 1.1, queda: 0.4 });
+    estalo(voz, t, { hz: 700, q: 0.6, pico: 1, ataque: 0.001, queda: 0.14 });
+    sopro(voz, t + 0.02, { de: 1400, para: 200, q: 0.7, pico: 0.6, abre: 0.02, dura: 0.9 });
+    for (const [em, hz] of [[0.02, 610], [0.09, 980], [0.24, 742]]) batida(voz, t + em, { de: hz * 1.01, para: hz, pico: 0.22, queda: 0.6, tipo: 'triangle' });
+  },
+});
+
+/** Algo vai acontecer no vale: três notas graves que sobem, longe. */
+export const avisoDeSurpresa = () => ({
+  dura: 2.4,
+  montar(voz, t) {
+    for (const [em, hz] of [[0, 147], [0.32, 175], [0.64, 220]]) batida(voz, t + em, { de: hz * 1.01, para: hz, pico: 0.45, queda: 1.2, tipo: 'triangle' });
+  },
+});
+
 /** Três grilos distantes. Cada um canta em frases que crescem e somem, em tempos que não se repetem juntos. */
 export function insetos(voz) {
   const nivel = voz.ganho(0);

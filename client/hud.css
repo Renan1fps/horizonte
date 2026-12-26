@@ -191,6 +191,8 @@
 .hud .etiqueta[data-fora='sim'] { opacity: 0.65; }
 .hud .etiqueta[data-acaba='sim'] { opacity: 0; }
 
+.hud .do-ninho { --cor: var(--ambar); }
+
 /* Topo: motor e avisos */
 .hud .topo { position: absolute; top: calc(var(--margem) + 0.2em); left: 50%; transform: translateX(-50%); width: min(38em, 46vw); display: grid; justify-items: center; gap: 0.6em; text-align: center; }
 .hud .motor { padding: 0.35em 0.9em; background: var(--ambar); color: #1c1005; text-shadow: none; border-radius: 3px; font-size: 1.15em; font-weight: 600; }
