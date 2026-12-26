@@ -151,8 +151,8 @@
 .tela.tela-base { font-size: clamp(12.5px, min(0.55vw + 8px, 1.68vh), 20px); padding-block: clamp(16px, 3vh, 64px); }
 .tela-base .miolo {
   display: grid;
-  grid-template: 'topo topo' auto 'missoes missoes' auto 'armas grupo' auto 'melhorias grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
-  gap: clamp(14px, 2.2vh, 40px) clamp(32px, 4vw, 80px);
+  grid-template: 'topo topo' auto 'missoes missoes' auto 'armas grupo' auto 'pecas grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
+  gap: clamp(12px, 1.8vh, 40px) clamp(32px, 4vw, 80px);
 }
 .tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }
 .tela-base .missao { grid-area: missao; align-self: start; line-height: 1.5; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
@@ -170,6 +170,7 @@
 .tela-base .opcao-missao:has(:checked) { background: #33240f; }
 .tela-base .opcao-missao input { grid-area: botao; min-width: 0; width: 1.1em; height: 1.1em; margin: 0.2em 0 0; accent-color: var(--ambar); outline: none; }
 .tela-base .pedido { grid-area: pedido; }
+.tela-base .pedido small { display: block; line-height: 1.35; }
 .tela-base .pedido strong { display: block; font-size: 1.15em; }
 .tela-base .opcao-missao .premio { grid-area: premio; color: var(--ambar); font-weight: 600; line-height: 1.7; white-space: nowrap; }
 .tela-base .opcao-missao .premio.sem { color: var(--fraco); font-weight: 400; }
@@ -188,6 +189,15 @@
 .tela-base .arma:has(:focus-visible) { outline: 3px solid #ffe2b5; outline-offset: 3px; }
 .tela-base .arma input { flex: none; min-width: 0; width: 1.1em; height: 1.1em; margin: 0.2em 0 0; accent-color: var(--ambar); outline: none; }
 .tela-base .arma strong { display: block; font-size: 1.15em; }
+.tela-base .arma small { display: block; line-height: 1.35; }
+.tela-base .pecas { grid-area: pecas; }
+.tela-base .pecas h2, .tela-base .melhorias h2, .tela-base .extras h2 { margin-bottom: 0.4em; }
+.tela-base .pecas ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9em; }
+.tela-base .peca { display: grid; grid-template-rows: 1fr auto; gap: 0.5em; padding: 0.5em 0 0; border-top: 1px solid var(--linha); }
+.tela-base .peca small { display: block; line-height: 1.3; }
+.tela-base .peca button, .tela-base .melhoria button { display: flex; justify-content: center; align-items: baseline; gap: 0.7em; padding-block: 0.3em; }
+.tela-base .peca.tem { border-top-color: var(--ambar); }
+.tela-base .peca.tem button { border-color: transparent; color: var(--ambar); }
 .tela-base .melhorias { grid-area: melhorias; }
 .tela-base .extras { grid-area: extras; }
 .tela-base .grupo { grid-area: grupo; background: var(--painel); border-radius: 4px; padding: 1.1em 1.3em; }
@@ -195,19 +205,18 @@
 .tela-base .partir button { width: 100%; padding: 0.8em; font-size: 1.3em; }
 .tela-base .partir .nota { margin-top: 0.6em; }
 .tela-base .melhorias ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9em; }
-.tela-base .melhoria { display: grid; grid-template-rows: auto 1fr auto; gap: 0.6em; padding: 0.7em 0 0; border-top: 1px solid var(--linha); }
+.tela-base .melhoria { display: grid; grid-template-rows: auto 1fr auto; gap: 0.45em; padding: 0.5em 0 0; border-top: 1px solid var(--linha); }
 .tela-base .melhoria .nome { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 0.8em; }
-.tela-base .melhoria button { display: grid; text-align: center; }
-.tela-base .nivel { font-size: 0.85em; color: var(--fraco); display: grid; gap: 0.35em; }
-.tela-base .marcas { display: flex; gap: 4px; margin-top: 0.35em; }
-.tela-base .marcas i { width: 26px; height: 6px; border: 1px solid var(--fraco); }
+.tela-base .nivel { font-size: 0.85em; color: var(--fraco); display: flex; align-items: center; gap: 0.6em; }
+.tela-base .marcas { display: flex; gap: 4px; }
+.tela-base .marcas i { width: 1.2em; height: 6px; border: 1px solid var(--fraco); }
 .tela-base .marcas i.cheia { background: var(--ambar); border-color: var(--ambar); }
-.tela-base .efeito { display: grid; }
+.tela-base .efeito { display: grid; line-height: 1.35; align-content: start; }
 .tela-base .efeito span + span { color: var(--fraco); }
 .tela-base .extras ul { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6em; }
-.tela-base .extra { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0.7em 0; border-top: 1px solid var(--linha); }
+.tela-base .extra { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0.5em 0 0; border-top: 1px solid var(--linha); }
 .tela-base .contador { display: flex; align-items: center; gap: 0.5em; }
-.tela-base .contador button { width: 2.4em; padding: 0.4em 0; }
+.tela-base .contador button { width: 2.4em; padding: 0.3em 0; }
 .tela-base .contador output { min-width: 1.4em; text-align: center; font-size: 1.2em; }
 .tela-base .convite { display: flex; justify-content: space-between; align-items: end; gap: 1em; padding-bottom: 0.9em; margin-bottom: 0.9em; border-bottom: 1px solid var(--linha); }
 .tela-base .convite h2 { margin-bottom: 0; }

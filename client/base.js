@@ -1,7 +1,7 @@
 // Telas de entrada, base, resumo e mensagem. Mostra o perfil e avisa main.js; não fala com o servidor.
 import { CONFIG } from '../shared/config.js';
 import { lerCodigo, mostrarCodigo } from '../shared/convite.js';
-import { ARMA_PADRAO, validarArma, comprarMelhoria, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
+import { ARMA_PADRAO, validarArma, comprarMelhoria, comprarPeca, custoExtras, perfilNovo, validarPerfil } from '../shared/economia.js';
 import { PANOS, PARTES, lerAparencia, sortearAparencia } from './aparencia.js';
 import './base.css';
 
@@ -393,7 +393,7 @@ export function criarBase({
         el('span', { class: 'nivel' },
           el('span', { class: 'marcas', 'aria-hidden': 'true' },
             ...REGRAS.custoMelhoria.map((_, i) => el('i', { class: i < nivel ? 'cheia' : null }))),
-          `Nível ${nivel} de ${REGRAS.custoMelhoria.length}`)),
+          `Nível ${nivel}`)),
       el('p', { class: 'efeito' },
         el('span', {}, `Agora: ${efeito(nivel, CONFIG.armas[arma])}`),
         maximo ? null : el('span', {}, `Próximo: ${efeito(nivel + 1, CONFIG.armas[arma])}`)),
@@ -425,6 +425,26 @@ export function criarBase({
         },
       }),
       el('span', {}, el('strong', {}, CONFIG.armas[nome].nome), el('small', {}, resumo)));
+  }
+
+  /** Peça da arma escolhida: compra uma vez, e vale em toda descida com ela. */
+  function linhaDaPeca(perfil, [peca, { nome, custo, texto }]) {
+    const tem = perfil.pecas[arma].includes(peca);
+    const falta = Math.max(0, custo - perfil.pontos);
+    return el('li', { class: tem ? 'peca tem' : 'peca' },
+      el('div', {}, el('h3', {}, nome), el('small', {}, texto)),
+      el('button', {
+        id: `b-peca-${peca}`,
+        'aria-disabled': String(tem || falta > 0 || pronto),
+        'aria-label': tem ? `${nome}: já está na arma` : `Comprar ${nome} por ${pontos(custo)}`,
+        onclick() {
+          if (pronto) return;
+          const novo = comprarPeca(lerPerfil(), arma, peca);
+          if (!novo) return;
+          salvarPerfil(novo);
+          desenharBase();
+        },
+      }, el('span', {}, tem ? 'Na arma' : `Comprar: ${custo}`), !tem && falta > 0 ? el('small', {}, `faltam ${falta}`) : null));
   }
 
   function linhaDoExtra(perfil, { nome, titulo, um }) {
@@ -529,6 +549,9 @@ export function criarBase({
       el('fieldset', { class: 'armas' },
         el('legend', {}, 'Arma'),
         el('div', {}, ...ARMAS.map(linhaDaArma))),
+      el('section', { class: 'pecas', 'aria-labelledby': 'b-pecas' },
+        el('h2', { id: 'b-pecas' }, `Peças da ${CONFIG.armas[arma].nome}, para sempre`),
+        el('ul', {}, ...Object.entries(CONFIG.pecas).map((p) => linhaDaPeca(perfil, p)))),
       el('section', { class: 'melhorias', 'aria-labelledby': 'b-melhorias' },
         el('h2', { id: 'b-melhorias' }, 'Melhorias, para sempre'),
         el('ul', {}, ...MELHORIAS.map((m) => linhaDaMelhoria(perfil, m)))),

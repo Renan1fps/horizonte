@@ -5,11 +5,12 @@ import {
   ShaderMaterial, Vector3, Euler,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { validarArma } from '../../shared/economia.js';
+import { validarArma, validarPecas } from '../../shared/economia.js';
 import { PANOS, aparenciaPossivel } from '../aparencia.js';
 import {
   COURO as COUROS, PANO, anel, aproximar, caixa, cilindro, criarTinta, deitar, esfera, giroCurto, haste, juntar, peca,
 } from './pecas.js';
+import { bocaAvanca, pecasCompradas } from './acessorios.js';
 import { cederNaMao } from './estica.js';
 import { AR, NA_MAO } from '../shaders/atmosfera.js';
 import { pecasDaAgulha } from './sniper.js';
@@ -278,8 +279,8 @@ function pecasDoDedo(juntas, raio) {
   return p;
 }
 
-function geometriaNaMao(arma, veste) {
-  const p = PECAS_DA_ARMA[arma]();
+function geometriaNaMao(arma, veste, compradas) {
+  const p = [...PECAS_DA_ARMA[arma](), ...pecasCompradas(arma, compradas)];
   const couro = (g, em, resto) => p.push(peca(g, COURO, { em, tipo: COUROS, ...resto }));
 
   // Mão direita no cabo: as costas da mão atrás, os dedos dão a volta pela frente.
@@ -369,6 +370,8 @@ function criarContador() {
   };
 }
 
+const CLARAO_Z = -0.64; // logo à frente da boca
+
 function criarClarao() {
   const uniforms = { uForca: { value: 0 }, uGiro: { value: 0 } };
   const malha = new Mesh(new PlaneGeometry(0.5, 0.5), new ShaderMaterial({
@@ -386,7 +389,7 @@ function criarClarao() {
         #include <colorspace_fragment>
       }`,
   }));
-  malha.position.set(0, 0.062, -0.64);
+  malha.position.set(0, 0.062, CLARAO_Z);
   malha.renderOrder = 30;
   malha.visible = false;
   return { malha, uniforms };
@@ -402,9 +405,9 @@ const CLARAO_SEG = 0.07;
 export function criarArmaNaMao({ scene }) {
   const uClaraoDoTiro = { value: 0 };
   const geometrias = {}; // arma e manga -> geometria, feita quando a pessoa aparece com ela
-  const vestir = (arma, aparencia) => {
+  const vestir = (arma, aparencia, compradas = []) => {
     const veste = aparenciaPossivel(aparencia);
-    return (geometrias[`${arma} ${veste.corpo} ${veste.cor}`] ??= geometriaNaMao(arma, veste));
+    return (geometrias[`${arma} ${compradas} ${veste.corpo} ${veste.cor}`] ??= geometriaNaMao(arma, veste, compradas));
   };
   const tinta = criarTinta('arma', {
     metal: 0.6, ferrugem: 0.85, claro: 0.22, detalhe: 5, relevo: 0.00038, neblina: 'gl_FragColor.rgb', puxa: NA_MAO,
@@ -432,6 +435,7 @@ export function criarArmaNaMao({ scene }) {
   let velocidade = 0;
   let baixa = 1; // 0 em mira, 1 guardada
   let claraoSeg = 0;
+  let abafado = false; // com silenciador, o clarão quase some
   let mira = 0; // 0 na cintura, 1 na altura do olho
   let passada = 0;
   let rapidez = 0;
@@ -452,9 +456,10 @@ export function criarArmaNaMao({ scene }) {
 
   return {
     grupo,
-    /** @param {boolean} [leve] uma bala de rajada: empurra menos, e as cinco se somam */
-    atirar(leve = false) {
+    /** @param {boolean} [leve] uma bala de rajada: empurra menos, e as cinco se somam @param {boolean} [silenciado] */
+    atirar(leve = false, silenciado = false) {
       velocidade += leve ? 9 : 17;
+      abafado = silenciado;
       claraoSeg = CLARAO_SEG;
       clarao.uniforms.uGiro.value = Math.random() * 6;
     },
@@ -463,7 +468,10 @@ export function criarArmaNaMao({ scene }) {
     /** @param {import('../../shared/contratos.js').Visao} visao */
     atualizar(dt, { eu, camera, mirando = false, iscaNaMao = false }) {
       const passo = Math.min(dt, 0.05);
-      malha.geometry = vestir(validarArma(eu.arma), eu.aparencia);
+      const arma = validarArma(eu.arma);
+      const compradas = validarPecas(eu.pecas);
+      malha.geometry = vestir(arma, eu.aparencia, compradas);
+      LUGAR_DO_CLARAO.z = CLARAO_Z - bocaAvanca(arma, compradas);
       const caindo = AR.uEngole.value > 0; // aí as mãos aparecem sempre: é por elas que se vê o próprio corpo esticar
       const naMao = caindo || eu.estado === 'ativo' && !eu.nucleo && !eu.naNave && !eu.armaGuardada && !iscaNaMao;
       AR.uFirme.value = mira;
@@ -477,7 +485,7 @@ export function criarArmaNaMao({ scene }) {
       velocidade += (-coice * 260 - velocidade * 22) * passo;
       coice += velocidade * passo;
       claraoSeg = Math.max(0, claraoSeg - dt);
-      const luz = claraoSeg / CLARAO_SEG;
+      const luz = (claraoSeg / CLARAO_SEG) * (abafado ? 0.16 : 1);
       clarao.malha.visible = luz > 0;
       clarao.uniforms.uForca.value = luz;
       uClaraoDoTiro.value = luz;

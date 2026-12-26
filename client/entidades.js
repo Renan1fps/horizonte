@@ -14,6 +14,7 @@ import { criarMarcas } from './modelos/marcas.js';
 import { criarMunicoes } from './modelos/municao.js';
 import { criarObjetos } from './modelos/objetos.js';
 import { geometriaDoSifao, criarSifaoVisivel, presaDe } from './modelos/sifao.js';
+import { criarSurpresas } from './modelos/surpresas.js';
 
 /** @typedef {import('../shared/contratos.js').Visao} Visao */
 
@@ -49,6 +50,7 @@ export function criarEntidades({ scene }) {
   const municoes = criarMunicoes({ scene });
   const cabanas = criarCabanas({ scene });
   const marcas = criarMarcas({ scene });
+  const surpresas = criarSurpresas({ scene });
   const nave = criarNave({ scene });
   const guincho = criarGuincho({ scene });
   const nucleo = criarNucleo({ scene });
@@ -72,7 +74,7 @@ export function criarEntidades({ scene }) {
         return;
       }
       // O meu sai do cano que estou vendo e vai até onde o olhar aponta.
-      arma.atirar(leve(e));
+      arma.atirar(leve(e), e.dados?.silenciado === true);
       const boca = arma.boca();
       const { rotY, rotX } = e.dados;
       const longe = alcanceDo(e);
@@ -104,6 +106,11 @@ export function criarEntidades({ scene }) {
         const { onde } = batedores.get(e.dados.id) ?? corpos.get(e.dados.id)?.modelo ?? {};
         if (onde) efeitos.choque({ x: onde.x, y: onde.y, z: onde.z }, 50);
       } else efeitos.choque(noChao(e, 1.4), 70);
+    },
+    destrocoCaiu(e) {
+      surpresas.bater(e);
+      efeitos.acerto(noChao(e, 0.4));
+      for (let i = 0; i < 16; i++) efeitos.fumegar(noChao(e, 0.2 + (i % 4) * 0.5));
     },
     iscaLancada: (e) => arremesso.lancar(e),
     isca: (e) => efeitos.isca(noChao(e, 0)),
@@ -224,6 +231,7 @@ export function criarEntidades({ scene }) {
       objetos.atualizar(visao);
       municoes.atualizar(visao);
       marcas.atualizar(dt, visao);
+      surpresas.atualizar(dt, visao);
       guincho.atualizar(estado.guincho.pos, relogio);
       nucleo.atualizar(visao, relogio);
       for (const e of eventos) reagir[e.nome]?.(e, visao);
@@ -232,7 +240,7 @@ export function criarEntidades({ scene }) {
     },
     /** Extra: tira tudo da cena e libera a memória, para começar outra expedição. */
     destruir() {
-      for (const parte of [amigos, maquina, objetos, municoes, marcas, cabanas, nave, guincho, nucleo, efeitos, arma, arremesso,
+      for (const parte of [amigos, maquina, objetos, municoes, marcas, surpresas, cabanas, nave, guincho, nucleo, efeitos, arma, arremesso,
         ...sifoes.values(), ...batedores.values(), ...(deReserva ? [deReserva] : []), ...[...corpos.values()].map(({ modelo }) => modelo)]) parte.destruir();
       for (const g of [...Object.values(daMaquina), ...Object.values(doSifao), ...Object.values(doBatedor)]) g.dispose();
     },

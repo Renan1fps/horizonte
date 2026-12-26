@@ -3,6 +3,7 @@
 import { CircleGeometry, CylinderGeometry } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PANOS, aparenciaPossivel } from '../aparencia.js';
+import { pecasCompradas } from './acessorios.js';
 import { PECAS_DA_ARMA } from './arma.js';
 import { COURO as DE_COURO, PANO as DE_PANO, formas, haste, juntar, peca, reta } from './pecas.js';
 
@@ -243,8 +244,9 @@ const MIUDO = 0.045; // m: peça da arma menor que isto não aparece de longe
 /**
  * @param {number} cor  a vaga na sala, de 0 a 3 @param {string} arma @param {import('../aparencia.js').Aparencia} [aparencia]
  * @param {number} [parte]  de 0 a 1: quantos lados cada peça mantém
+ * @param {import('../../shared/contratos.js').Peca[]} [compradas]  as peças da arma
  */
-export function geometriaDoTraje(cor, arma, aparencia, parte = 1) {
+export function geometriaDoTraje(cor, arma, aparencia, parte = 1, compradas = []) {
   const { anel, caixa, cilindro, esfera } = formas(parte);
   const leve = parte < 1;
   const tubo = (alto, raio, raioNoFim, sorte) => fazerTubo(alto, raio, raioNoFim, sorte, leve);
@@ -312,7 +314,7 @@ export function geometriaDoTraje(cor, arma, aparencia, parte = 1) {
   CAPACETES[capacete](feito); // origem no pescoço
   DETALHES[detalhe](feito);
   // O osso da arma tem a frente em +Z; o cano nasce virado para -Z. Um pouco maior, para se ler de longe.
-  for (const g of PECAS_DA_ARMA[arma](ARMA)) {
+  for (const g of [...PECAS_DA_ARMA[arma](ARMA), ...pecasCompradas(arma, compradas, ARMA)]) {
     g.computeBoundingSphere();
     if (leve && g.boundingSphere.radius < MIUDO) g.dispose();
     else p.push(g.rotateY(Math.PI).scale(1.25, 1.25, 1.25));

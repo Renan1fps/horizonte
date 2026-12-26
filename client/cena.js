@@ -7,6 +7,7 @@ import {
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../shared/config.js';
 import { camadaEm } from '../shared/tempo.js';
+import { criarTempestade } from './tempestade.js';
 import { criarForma, naSuperficie } from '../shared/pedras.js';
 import { PEDRAS, PLANTIO, TRONCOS, altura, centroDaTrilha, gerador, livreDeTudo } from '../shared/terreno.js';
 import { criarAmbiente } from './ambiente.js';
@@ -637,6 +638,8 @@ export function criarCena({ renderer, imagens }) {
   let simplesA = Infinity;
   const uRaios = montarRaios(scene);
   const polen = montarPolen(scene);
+  const tempestade = criarTempestade({ scene });
+  let ciscos = 1;
   const puxao = criarPuxao({ scene, geometria: geometriaDaPedra(2), geometriaDoPedaco: geometriaDaPedra(1), texturas, uBuracos, alturaEm: alturaVisual });
   const ambiente = criarAmbiente({ renderer, scene, uniformes: ceu.uniformes });
   const pos = criarPos({ renderer, scene, camera, luz: ceu.luz });
@@ -677,23 +680,28 @@ export function criarCena({ renderer, imagens }) {
 
   let primeiro = true;
   const tamanho = new Vector2();
+  const poeira = new Color();
+  const brilhoDe = ({ r, g, b }) => 0.35 * r + 0.5 * g + 0.15 * b;
 
   function respirar(dt, fator) {
     const alvo = AR.uEngole.value > 0 ? SEM_AR : AMBIENTES[camadaEm(camera.position.z)];
     // Em 1 s chega a 98% do caminho. No primeiro quadro, vai direto.
     const t = primeiro ? 1 : 1 - Math.exp((-4 * dt) / TRANSICAO_SEG);
     primeiro = false;
-    agora.densidade += (densidadePara(alvo.vista) - agora.densidade) * t;
+    const venta = AR.uTempestade.value;
+    agora.densidade += (densidadePara(alvo.vista * (1 - 0.45 * venta)) - agora.densidade) * t;
     for (const chave of ['fechado', 'raios', 'polen', 'claro', 'serra']) agora[chave] += (alvo[chave] - agora[chave]) * t;
 
     // Com o céu vermelho e escuro, os olhos se acostumam: a sombra não vira um borrão preto.
-    scene.environmentIntensity = 1.7 + 0.9 * AR.uAtracao.value;
+    scene.environmentIntensity = (1.7 + 0.9 * AR.uAtracao.value) * (1 - 0.15 * venta);
+    ceu.luz.intensity *= 1 - 0.45 * venta;
     AR.uDensidade.value = agora.densidade;
-    AR.uFechado.value = agora.fechado;
+    AR.uFechado.value = agora.fechado + (0.85 - agora.fechado) * venta; // some o céu baixo, e fica o buraco negro
     AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro
-    AR.uVento.value += dt * (0.7 + 0.3 * fator);
-    uRaios.value = agora.raios;
-    AR.uMirante.value = agora.serra;
+    if (venta > 0) AR.uNeblina.value.lerp(poeira.setRGB(1.5, 0.95, 0.47).multiplyScalar(brilhoDe(AR.uNeblina.value) * 0.8), 0.9 * venta);
+    AR.uVento.value += dt * (0.7 + 0.3 * fator) * (1 + 1.5 * venta);
+    uRaios.value = agora.raios * (1 - 0.7 * venta);
+    AR.uMirante.value = agora.serra * (1 - 0.7 * venta);
     ceu.mostrarSerra(agora.serra);
     polen.uniforms.uAndou.value += dt * fator * agora.polen * 0.6;
     renderer.getDrawingBufferSize(tamanho);
@@ -772,6 +780,7 @@ export function criarCena({ renderer, imagens }) {
       pos.entortar(dt, quantoEntorta(desfez, tremeu.ligado) * (1 + engoliu) * (1 - 0.92 * suave(0.3, 0.55, engoliu))); // no fim, o anel é liso
       pos.escurecer(quantoEscureceu(engoliu));
       polen.uniforms.uFolga.value = Math.cos(raioDoBuraco(visao.estado.planetaMin) * 1.3);
+      tempestade.atualizar(dt, visao.estado.surpresa, ciscos);
       respirar(dt, visao.eu.fator);
       ceu.seguir(camera);
     },
@@ -788,6 +797,7 @@ export function criarCena({ renderer, imagens }) {
       if (quanto !== undefined) for (const { malha, todas } of capim) malha.count = Math.ceil(todas * quanto);
       if (particulas !== undefined) {
         puxao.qualidade(particulas);
+        ciscos = particulas;
         polen.pontos.geometry.setDrawRange(0, POLENS * particulas);
       }
       pos.cortar();

@@ -120,8 +120,23 @@ const CENAS = {
   'bote-bate': { ...naMata(bicho('cacar', 222, 0, 0.05, 0), 0.2), evento: ['caiu', 0.42] },
   amigos: { z: 220, rotX: -0.05, amigos: true },
   arma: { z: 220, rotX: 0.02, arma: true },
+  ...Object.fromEntries(['lancadora', 'matraca', 'agulha'].flatMap((arma) => {
+    const pecas = ['pente', 'silenciador', 'mira'];
+    const dele = { arma, municao: 6, pecas };
+    return [['pecas-' + arma + '', { z: 220, rotX: 0.02, arma: true, eu: dele }], ['pecas-' + arma + '-mao', { z: 220, rotX: 0.02, eu: dele }], ['pecas-' + arma + '-mira', { z: 220, rotX: 0.02, eu: dele, mirando: true }],
+      ['pecas-' + arma + '-amigos', { z: 220, rotX: -0.05, semArma: true, amigos: true, dosAmigos: dele }]];
+  })),
   guincho: { z: 282, x: 8.5, rotX: 0.02, olhar: { x: 12, z: 290 } },
   copas: { z: 226, rotX: 0.5 },
+  ...Object.fromEntries([['mata', 220, 0], ['crista', 50, 2], ['fundo', 450, -8]].flatMap(([onde, z, dx]) => [
+    ['tempestade-' + onde, { z, dx, rotX: 0.02, surpresa: { tipo: 'tempestade', fase: 'agora', restaSeg: 40 } }],
+    ['ninho-' + onde, { z, dx, rotX: -0.12, ninhoEm: [13, 1], itens: [['cristal', 12.4, 0.4], ['cristal', 13.6, 1.8], ['capsula', 13, 1]] }],
+    ['ninho-perto-' + onde, { z, dx, rotX: -0.3, semArma: true, ninhoEm: [6.5, 0] }],
+    ['destroco-perto-' + onde, { z, dx, rotX: -0.4, semArma: true, alvosEm: [[7, -2.6, 0.9]], bateram: [[4, 0.8, 0.8]] }],
+    ['ninho-longe-' + onde, { z, dx, rotX: -0.02, ninhoEm: [42, 2] }],
+    ['destrocos-' + onde, { z, dx, rotX: 0.04, alvosEm: [[9, 2.5, 2.6], [15, -3, 1.2], [22, 1, 0.35]], bateram: [[7, -2.5, 1], [12, 5.5, 0.12]] }],
+  ])),
+  'tempestade-perigo': { z: 220, rotX: 0.02, hud: true, amigos: true, m: bicho('cacar', 236, 0.5, 0.12, 6.5), surpresa: { tipo: 'tempestade', fase: 'agora', restaSeg: 40 } },
   ceu: { z: 50, dx: 2, rotX: 0.24 },
   'ceu-fundo': { z: 450, dx: -8, rotX: 0.32, olhar: nucleo },
   giro: { ...naMata(bicho('cacar', 230, -4, 1.45, 6.5)), gira: 0.012 },
@@ -202,6 +217,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     ? [{ ...amigo('b', 1, z + 3, -1.1), rotY: 2.2 }, { ...amigo('c', 2, z + 4, 0.9), rotY: 0.5 }, { ...amigo('d', 3, z + 9, -0.5), rotY: 1.4 }]
     : comAmigos ? [amigo('b', 1, z + 8, -2), amigo('c', 2, z + 12, 2), amigo('d', 3, z + 16, -1)] : [];
   if (s.naNave) for (const o of outros) o.naNave = true;
+  if (s.dosAmigos) for (const o of outros) Object.assign(o, s.dosAmigos);
   const m = s.m ?? { x: 0, z: 0, rotY: 0, estado: 'vagar', v: 0 };
   const longe = m.z === 0 ? CONFIG.vale.zMax : Math.hypot(m.x - x, m.z - z);
   const naFrente = (i, quantos, perto, passo) => ({
@@ -217,7 +233,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   const morrem = s.morto === undefined ? [] : voando;
   visao = {
     meuId: 'eu', eu, eventos: [], distMaquina: longe,
-    naveSubiu: s.subiu ?? 0,
+    naveSubiu: s.subiu ?? 0, mirando: Boolean(s.mirando),
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, rotY, rotX: s.rotX },
     mundo: {
       versao: ++versao, recargasDaNave: 2, corpos,
@@ -229,11 +245,14 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
       maquina: { x: m.x, z: m.z, rotY: m.rotY, estado: m.estado, solto: s.solto, ergue: (s.solto ?? 0) * 2.5 }, sifoes, batedores: voando,
       guincho: { pos: 0, operador: null, passageiros: [] },
       nucleo: { x: nucleo.x, z: nucleo.z, ativo: false, portador: null },
+      surpresa: s.surpresa ?? (s.ninhoEm ? { tipo: 'ninho', fase: 'agora', restaSeg: null, x: x - s.ninhoEm[1], z: z + s.ninhoEm[0], sifoes: [] } : null),
       marcas: (s.marcas ?? []).map(([quem, frente, lado, tipo, acima]) => ({ quem, tipo, alvo: tipo, x: x - lado, y: altura(z + frente) + acima, z: z + frente, restaSeg: 6 })),
     },
   };
   entidades?.destruir();
   entidades = criarEntidades({ scene });
+  AR.uTempestade.value = 0;
+  const alvos = (seg) => (s.alvosEm ?? []).map(([frente, lado, resta], i) => ({ id: 'd' + i, x: x - lado, z: z + frente, restaSeg: resta + seg }));
   // A luz chega aos poucos e a máquina precisa andar para pôr os pés: adianta 3 s.
   for (let i = 90; i >= 0; i--) {
     const volta = (m.v * i) / 60;
@@ -246,6 +265,10 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
     const alvo = oQue === 'tiro' || oQue === 'caiu' ? { x, z } : visao.estado.maquina;
     visao.eventos = oQue && i === Math.round(haSeg * 60)
       ? [{ nome: oQue, autor: 'eu', x: alvo.x, z: alvo.z, dados: { rotY, rotX: s.rotX, motivo: 'maquina' } }] : [];
+    if (s.alvosEm) {
+      visao.estado.surpresa = { tipo: 'destrocos', fase: 'agora', restaSeg: 9, alvos: alvos(i / 60).filter(({ restaSeg }) => restaSeg <= 3.5) };
+      for (const [frente, lado, seg] of s.bateram) if (i === Math.round(seg * 60)) visao.eventos.push({ nome: 'destrocoCaiu', x: x - lado, z: z + frente, dados: { id: 'b' + frente } });
+    }
     cena.atualizar(1 / 30, visao);
     entidades.atualizar(1 / 60, visao);
     if (morrem.length && i === Math.round(s.morto * 60)) {

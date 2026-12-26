@@ -6,7 +6,7 @@ import { CONFIG } from '../../shared/config.js';
 import { altura } from '../../shared/terreno.js';
 import { AR, CAMADA_LIVRE, VIVO } from '../shaders/atmosfera.js';
 import { quantoSolta } from '../voo.js';
-import { validarArma } from '../../shared/economia.js';
+import { validarArma, validarPecas } from '../../shared/economia.js';
 import { aparenciaPossivel } from '../aparencia.js';
 import { esticarCorpo } from './estica.js';
 import { BANCOS_DA_NAVE } from './lugares.js';
@@ -91,8 +91,9 @@ export function criarAmigos({ scene, comNomes = true }) {
   const traje = (j) => {
     const arma = validarArma(j.arma);
     const veste = aparenciaPossivel(j.aparencia);
-    const chave = [j.cor, arma, ...Object.values(veste)].join(' ');
-    if (!trajes.has(chave)) trajes.set(chave, { perto: geometriaDoTraje(j.cor, arma, veste), longe: geometriaDoTraje(j.cor, arma, veste, DE_LONGE) });
+    const compradas = validarPecas(j.pecas);
+    const chave = [j.cor, arma, compradas, ...Object.values(veste)].join(' ');
+    if (!trajes.has(chave)) trajes.set(chave, { perto: geometriaDoTraje(j.cor, arma, veste, 1, compradas), longe: geometriaDoTraje(j.cor, arma, veste, DE_LONGE, compradas) });
     return trajes.get(chave);
   };
 

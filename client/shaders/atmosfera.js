@@ -29,6 +29,7 @@ export const AR = {
   uCorpo: { value: new Vector4(0, 0, 0, 0) }, // cada corpo tem o seu: x, y dos pés, z, e quanto já perdeu o chão
   uFirme: { value: 0 }, // 1 com a arma na altura do olho: a mira não pode entortar
   uVento: { value: 0 },
+  uTempestade: { value: 0 }, // quanto a tempestade de poeira já chegou, de 0 a 1
   uNuvens: { value: 0 },
   uRuido: { value: null },
   uPasso: { value: 0 }, // o número do quadro: muda o grão que o antisserrilhado depois alisa
@@ -159,7 +160,7 @@ export const PUXAR = (tipo) => /* glsl */ `
 
 export const GLSL_AR = /* glsl */ `
 uniform vec3 uParaLuz, uLuzCor, uNeblina, uEspalha, uZenite, uFrio;
-uniform float uDensidade, uFechado, uVento, uNuvens, uClarao, uMirante;
+uniform float uDensidade, uFechado, uVento, uNuvens, uClarao, uMirante, uTempestade;
 uniform sampler2D uRuido;
 uniform float uPasso;
 uniform vec4 uLampadas[4];
@@ -205,7 +206,7 @@ vec3 comNeblina(vec3 cor, vec3 pos) {
   float d = length(v);
   float acima = pos.y - alturaDoVale(pos.z);
   float mancha = texture2D(uRuido, pos.xz * .011 + vec2(uVento * .004, uVento * .0025)).r - .5;
-  float densa = mix(1. + mancha * .7, .5, smoothstep(1., 24., acima));
+  float densa = mix(1. + mancha * (.7 + 1.5 * uTempestade), .5, smoothstep(1., 24., acima));
   densa *= 1. + .25 * smoothstep(16., 62., cameraPosition.y - pos.y); // do mirante, o vale some na neblina
   float x = d * uDensidade * densa;
   // Do mirante, o ar é limpo por perto e só fecha ao longe, no mesmo lugar de antes.
@@ -229,7 +230,8 @@ const VENTO = (forca, altura) => /* glsl */ `
   {
     ${POSICAO}
     float fase = uVento * 1.1 + noMundo.x * .35 + noMundo.z * .28;
-    float solta = ${altura};
+    float solta = (1. + 1.7 * uTempestade) * ${altura};
+    transformed.x += uTempestade * ${numero(forca)} * 1.6 * ${altura}; // deita para o lado do vento
     transformed.x += ${numero(forca)} * solta * (sin(fase) + .45 * sin(fase * 2.7 + noMundo.y));
     transformed.z += ${numero(forca)} * .7 * solta * cos(fase * 1.3 + noMundo.y * .5);
   }
@@ -372,7 +374,7 @@ export function criarMaterial(parametros, partes) {
     let f = shader.fragmentShader;
     v = trocar(v, '#include <common>', `#include <common>
       varying vec3 vMundo; varying vec3 vNormalMundo; varying vec3 vLocal; varying float vVivo; varying float vFio;
-      uniform float uVento, uAtracao, uDesfaz;
+      uniform float uVento, uAtracao, uDesfaz, uTempestade;
       uniform vec3 uParaLuz;
       ${GLSL_PUXAR}
       ${partes.atributos ?? ''}`);
@@ -462,7 +464,7 @@ export function criarSombra({ map = null, vento = null, alphaTest = 0, solta = f
     const { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito, uFirme, uVoo, uCorpo } = AR;
     Object.assign(shader.uniforms, { uVento, uDesfaz, uParaLuz, uBuraco, uEngole, uAgito, uFirme, uVoo, uCorpo });
     shader.vertexShader = trocar(shader.vertexShader, '#include <common>',
-      `#include <common>\nuniform float uVento, uDesfaz;\nuniform vec3 uParaLuz;\n${GLSL_PUXAR}`);
+      `#include <common>\nuniform float uVento, uDesfaz, uTempestade;\nuniform vec3 uParaLuz;\n${GLSL_PUXAR}`);
     shader.vertexShader = trocar(shader.vertexShader, '#include <begin_vertex>',
       `#include <begin_vertex>\n${vento ? VENTO(vento.forca, vento.altura) : ''}\n${solta ? SOLTA : ''}`);
   };
