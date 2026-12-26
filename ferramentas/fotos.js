@@ -136,6 +136,7 @@ const CENAS = {
     ['ninho-longe-' + onde, { z, dx, rotX: -0.02, ninhoEm: [42, 2] }],
     ['destrocos-' + onde, { z, dx, rotX: 0.04, alvosEm: [[9, 2.5, 2.6], [15, -3, 1.2], [22, 1, 0.35]], bateram: [[7, -2.5, 1], [12, 5.5, 0.12]] }],
   ])),
+  'tempestade-todos': { z: 50, dx: 2, rotX: -0.13, m: bicho('cacar', 70, 4, 0.1, 6.5), bichos: true, amigos: true, dosAmigos: { pecas: ['pente', 'silenciador', 'mira'] }, eu: { arma: 'matraca', municao: 50, pecas: ['pente', 'silenciador', 'mira'] }, surpresa: { tipo: 'tempestade', fase: 'agora', restaSeg: 40 } },
   'tempestade-perigo': { z: 220, rotX: 0.02, hud: true, amigos: true, m: bicho('cacar', 236, 0.5, 0.12, 6.5), surpresa: { tipo: 'tempestade', fase: 'agora', restaSeg: 40 } },
   ceu: { z: 50, dx: 2, rotX: 0.24 },
   'ceu-fundo': { z: 450, dx: -8, rotX: 0.32, olhar: nucleo },
