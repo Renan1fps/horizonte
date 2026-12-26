@@ -696,9 +696,14 @@ export function criarCena({ renderer, imagens }) {
     scene.environmentIntensity = (1.7 + 0.9 * AR.uAtracao.value) * (1 - 0.15 * venta);
     ceu.luz.intensity *= 1 - 0.45 * venta;
     AR.uDensidade.value = agora.densidade;
-    AR.uFechado.value = agora.fechado + (0.85 - agora.fechado) * venta; // some o céu baixo, e fica o buraco negro
+    AR.uFechado.value = agora.fechado + (Math.max(agora.fechado, 0.6) - agora.fechado) * venta; // some o céu baixo, e fica o buraco negro
     AR.uNeblina.value.multiplyScalar(agora.claro); // no Fundo o ar é escuro
-    if (venta > 0) AR.uNeblina.value.lerp(poeira.setRGB(1.5, 0.95, 0.47).multiplyScalar(brilhoDe(AR.uNeblina.value) * 0.8), 0.9 * venta);
+    if (venta > 0) {
+      poeira.setRGB(1.5, 0.95, 0.47).multiplyScalar(brilhoDe(AR.uNeblina.value) * 0.5);
+      AR.uNeblina.value.lerp(poeira, 0.9 * venta);
+      AR.uFrio.value.lerp(poeira.multiplyScalar(0.7), 0.85 * venta);
+      AR.uEspalha.value.multiplyScalar(1 - 0.55 * venta);
+    }
     AR.uVento.value += dt * (0.7 + 0.3 * fator) * (1 + 1.5 * venta);
     uRaios.value = agora.raios * (1 - 0.7 * venta);
     AR.uMirante.value = agora.serra * (1 - 0.7 * venta);

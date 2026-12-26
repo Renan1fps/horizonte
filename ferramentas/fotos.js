@@ -253,6 +253,7 @@ window.montar = (nome, min, comAmigos, caindoSeg = 0) => {
   entidades = criarEntidades({ scene });
   AR.uTempestade.value = 0;
   const alvos = (seg) => (s.alvosEm ?? []).map(([frente, lado, resta], i) => ({ id: 'd' + i, x: x - lado, z: z + frente, restaSeg: resta + seg }));
+  if (s.ninhoEm) entidades.atualizar(7, visao); // já crescido
   // A luz chega aos poucos e a máquina precisa andar para pôr os pés: adianta 3 s.
   for (let i = 90; i >= 0; i--) {
     const volta = (m.v * i) / 60;

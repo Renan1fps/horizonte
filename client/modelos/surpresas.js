@@ -233,9 +233,9 @@ export function criarSurpresas({ scene }) {
     const s = 1 - (1 - vida) ** 2;
     ninho.scale.set(0.4 + 0.6 * s, s, 0.4 + 0.6 * s);
     const pulso = 0.8 + 0.2 * Math.sin(relogio * 1.9);
-    uAceso.value.copy(AR_ROUBADO).multiplyScalar(0.05 + 1.5 * aceso * pulso);
+    uAceso.value.copy(AR_ROUBADO).multiplyScalar(0.05 + 0.75 * aceso * pulso);
     const { x, y, z } = ninho.position;
-    sinal(AR_ROUBADO, 0.6 * aceso * s * pulso, 1, 0, x, y, z, 2.6, 13, deitado.identity());
+    sinal(AR_ROUBADO, 0.4 * aceso * s * pulso, 1, 0, x, y, z, 2.6, 13, deitado.identity());
   }
 
   return {
