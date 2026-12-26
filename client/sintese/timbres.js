@@ -230,6 +230,14 @@ export const alerta = () => ({
   },
 });
 
+/** Alguém apontou: duas notas curtas e limpas, que não parecem bicho nem alarme. */
+export const marca = () => ({
+  dura: 0.5,
+  montar(voz, t) {
+    for (const [em, hz] of [[0, 880], [0.09, 1318]]) batida(voz, t + em, { de: hz * 1.01, para: hz, pico: 0.3, queda: 0.22, tipo: 'triangle' });
+  },
+});
+
 /** Um punhado de balas que vai para o bolso. */
 export const balas = () => ({
   dura: 0.6,

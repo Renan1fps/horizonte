@@ -271,6 +271,11 @@ export function criarJogador({ camera, elemento, enviar }) {
     } else capturar();
   }
 
+  /** Aponta para os amigos o que está na mira. Vale caído, na nave e com o Núcleo nos braços. */
+  function marcar() {
+    if (eu.estado === 'ativo' || eu.estado === 'caido') enviar('marcar', { rotY, rotX });
+  }
+
   function capturar() {
     // Logo depois de um Esc, o navegador pode recusar a captura.
     Promise.resolve(elemento.requestPointerLock()).catch(() => {});
@@ -287,6 +292,7 @@ export function criarJogador({ camera, elemento, enviar }) {
     KeyG: () => enviar('largar'),
     KeyT: pegarIsca,
     KeyQ: () => enviar('acenar'),
+    KeyX: marcar,
     KeyB: () => mudarBalanco(!balancoLigado),
     Minus: () => mudarSensibilidade(sensibilidade - 0.1),
     Equal: () => mudarSensibilidade(sensibilidade + 0.1),
@@ -306,6 +312,7 @@ export function criarJogador({ camera, elemento, enviar }) {
   }
 
   function aoClicar(e) {
+    if (e.button === 1) e.preventDefault(); // senão o navegador liga a rolagem
     if (!capturado()) {
       inventario = false;
       capturar();
@@ -315,6 +322,10 @@ export function criarJogador({ camera, elemento, enviar }) {
     if (eu.estado === 'morto') {
       if (e.button === 0) trocarAmigo(1);
       if (e.button === 2) trocarAmigo(-1);
+      return;
+    }
+    if (e.button === 1) {
+      marcar();
       return;
     }
     if (!maosLivres()) return;

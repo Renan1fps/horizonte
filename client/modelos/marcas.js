@@ -10,8 +10,9 @@ import { altura } from '../../shared/terreno.js';
 import { AR } from '../shaders/atmosfera.js';
 import { CORES } from './traje.js';
 
-const RAIO = { maquina: 1.7, nucleo: 1.5, cabana: 1.5, sifao: 1.1, batedor: 1.1 }; // m; o resto é pequeno
+const RAIO = { maquina: 1.7, nucleo: 1.5, cabana: 3.5, sifao: 1.1, batedor: 1.1 }; // m; o resto é pequeno
 const RAIO_COMUM = 0.75;
+const NO_CHAO = 0.9; // m: mais alta que isso, a marca 'chao' está num tronco ou numa pedra
 const LARGURA = 0.05; // m, do fio
 const ACIMA = 0.04;
 const SOME_SEG = 0.8;
@@ -88,6 +89,7 @@ export function criarMarcas({ scene }) {
       let n = 0;
       for (const m of marcas) {
         if (n === CONFIG.maxJogadores) break;
+        if (m.tipo === 'chao' && m.y - altura(m.z) > NO_CHAO) continue; // lá em cima fica só o rótulo do hud
         const dono = estado.jogadores.find(({ id }) => id === m.quem);
         const antes = desde.get(m.quem);
         const nova = !antes || antes.tipo !== m.tipo || antes.alvo !== m.alvo || m.restaSeg > antes.resta + 0.5;

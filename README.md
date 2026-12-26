@@ -33,6 +33,7 @@ O link público pode estar numa versão mais antiga que a desta pasta.
 | Botão direito | segurar para mirar: o tiro vai reto e a pessoa anda devagar |
 | T | pôr a isca na mão, com o arco à vista; o botão esquerdo lança e T guarda |
 | `Q` | acenar |
+| Botão do meio ou `X` | marcar para os amigos o que está na mira, por 8 s |
 | `B` | ligar ou desligar o tremor e o balanço da câmera; desligado, a imagem também entorta bem menos perto da Maré |
 | `-` e `=` | sensibilidade do mouse |
 | `Esc` | soltar o mouse |
@@ -130,3 +131,7 @@ O caminho da imagem está em `client/pos.js`, a luz do céu em `client/ambiente.
 No último quarto do tempo até a Maré, o cenário se desfaz: a curva está em `client/desfazer.js`, as árvores que se soltam em `client/shaders/atmosfera.js` (`SOLTA`), os pedaços das paredes em `client/puxao.js` e a distorção da imagem em `client/shaders/pos.js` (`entortar`). É só aparência: o chão e as colisões não mudam. `--filme` grava 15 s até a Maré e `--sem-balanco` mostra a tecla B desligada.
 
 As texturas de casca, chão e folhas são fotos CC0, com origem e licença em `CREDITOS.md`. Quem as lê ao abrir é `client/imagens.js`; para refazer os arquivos, `node ferramentas/texturas.js <pasta com os originais>`. Somam 1,1 MB e ficam guardadas no navegador depois da primeira visita.
+
+## Missões
+
+Na base, o grupo pode escolher uma de três missões sorteadas, ou descer sem. O progresso é do grupo, e o prêmio vai para cada um que decolar. As oito, com metas por tamanho de grupo e prêmios, estão em `shared/missoes.js`.

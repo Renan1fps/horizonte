@@ -80,6 +80,9 @@
 /* Maré */
 .hud .mare { top: var(--margem); right: var(--margem); text-align: right; }
 .hud .mare .linha { justify-content: flex-end; }
+.hud .missao { margin-top: 0.45em; font-weight: 600; }
+.hud .missao[data-situacao='pronta'] { color: var(--ambar); }
+.hud .missao[data-situacao='falhou'] { color: var(--fraco); text-decoration: line-through; }
 .hud .mare .vezes { padding: 0.12em 0.35em; border: 2px solid currentcolor; border-radius: 3px; font-size: 1.25em; }
 .hud .mare[data-situacao='perto'] { color: var(--ambar); }
 .hud .mare[data-situacao='urgente'] { color: var(--perigo); }
@@ -180,6 +183,13 @@
 }
 .hud .acao > span { padding: 0.15em 0.6em; background: rgb(14 10 7 / 0.72); border-radius: 3px; }
 .hud kbd { font: inherit; font-weight: 600; font-size: 1.15em; }
+
+/* Marcas dos amigos: o símbolo fica no ponto, e o texto acima dele. */
+.hud .marcas { position: absolute; inset: 0; }
+.hud .etiqueta { position: absolute; left: var(--x, 50%); top: var(--y, 50%); translate: -50% -100%; display: grid; justify-items: center; gap: 0.2em; font-weight: 600; white-space: nowrap; transition: opacity 0.4s; }
+.hud .etiqueta .simbolo { grid-row: auto; width: 0.95em; height: 0.95em; }
+.hud .etiqueta[data-fora='sim'] { opacity: 0.65; }
+.hud .etiqueta[data-acaba='sim'] { opacity: 0; }
 
 /* Topo: motor e avisos */
 .hud .topo { position: absolute; top: calc(var(--margem) + 0.2em); left: 50%; transform: translateX(-50%); width: min(38em, 46vw); display: grid; justify-items: center; gap: 0.6em; text-align: center; }

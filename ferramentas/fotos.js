@@ -74,7 +74,7 @@ const CENAS = {
   'casco-frente': { z: 404, x: 4, rotX: -0.02, olhar: { x: -3, z: 406 } },
   'casco-dentro': { z: 406, x: -4, rotX: -0.02, olhar: { x: 4, z: 404 } },
   // [de quem, à frente, para a direita, tipo, acima do chão]
-  marcas: { z: 220, rotX: -0.08, m: bicho('vagar', 246, 3, 0.7), amigos: true, marcas: [['eu', 6, 1.6, 'chao', 1.2], ['b', 11, -3, 'chao', 1.2], ['c', 26, -3, 'maquina', 3.4], ['d', 34, 5, 'batedor', 13]] },
+  marcas: { z: 220, rotX: -0.08, m: bicho('vagar', 246, 3, 0.7), amigos: true, marcas: [['eu', 6, 1.6, 'chao', 0.3], ['b', 11, -3, 'chao', 0.3], ['c', 26, -3, 'maquina', 3.4], ['d', 34, 5, 'batedor', 13]] },
   F2: { z: 125, rotX: -0.03 },
   // Os três modelos do sifão, do inteiro à silhueta, em volta da distância em que cada um entra.
   'sifoes-longe': { z: 220, rotX: -0.05, fila: [6, 12, 17, 24, 27, 32, 40] },
