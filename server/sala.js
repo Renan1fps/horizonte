@@ -1,6 +1,7 @@
 // Uma sala: entrada, prontos, reconexão por token e repasse para a partida. Não conhece ws.
 import { randomInt, randomUUID } from 'node:crypto';
 import { CONFIG } from '../shared/config.js';
+import { embaralharMissoes, oferecerMissoes } from '../shared/missoes.js';
 import { validarAparencia, validarEquipamento } from '../shared/economia.js';
 
 const LIMITE_DO_NOME = 16;
@@ -16,15 +17,17 @@ function limparNome(nome) {
 
 /**
  * @param {{criarPartida: Function, aoTerminar: (resultado:object, resumo:object) => void,
- *   codigo: string}} opcoes  `codigo` vai no `bemvindo`; quem o confere é server/salas.js
+ *   codigo: string, aleatorio?: () => number}} opcoes  `codigo` vai no `bemvindo`; quem o confere é server/salas.js
  */
-export function criarSala({ criarPartida, aoTerminar, codigo }) {
+export function criarSala({ criarPartida, aoTerminar, codigo, aleatorio = () => randomInt(2 ** 31) / 2 ** 31 }) {
   // Cada pessoa: { id, token, nome, cor, aparencia, pronto, equipamento, conexao, foraSeg, fimPendente }.
   // conexao é null enquanto ela está desconectada.
   const pessoas = new Map();
   let partida = null;
   let inicio = null; // { partidaId, semente }
   let versaoDoMundo = null;
+  let ordemDasMissoes = embaralharMissoes(aleatorio);
+  let missao = null; // { id, quem }, a escolhida para a próxima descida
 
   const comToken = (token) =>
     typeof token === 'string' && [...pessoas.values()].find((p) => p.token === token);
@@ -34,6 +37,13 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
     for (const p of conectadas()) p.conexao.enviar(msg);
   }
 
+  /** A oferta segue o tamanho do grupo; se a escolhida deixou de servir, ninguém escolheu nenhuma. */
+  function missoes() {
+    const oferta = oferecerMissoes(ordemDasMissoes, Math.max(1, conectadas().length));
+    if (missao && !oferta.some(({ id }) => id === missao.id)) missao = null;
+    return { oferta, escolhida: missao?.id ?? null, quem: missao?.quem ?? null };
+  }
+
   function avisarSala() {
     transmitir({
       tipo: 'sala',
@@ -41,6 +51,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
         id, nome, cor, aparencia, pronto, conectado: conexao !== null,
       })),
       fase: partida ? 'expedicao' : 'base',
+      ...(!partida && { missoes: missoes() }),
     });
   }
 
@@ -64,6 +75,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
     inicio = { partidaId: randomUUID(), semente: randomInt(2 ** 31) };
     partida = criarPartida({
       ...inicio,
+      missao: missoes().escolhida,
       jogadores: grupo.map(({ id, nome, cor, aparencia, equipamento }) => ({ id, nome, cor, aparencia, equipamento })),
     });
     versaoDoMundo = partida.mundo().versao;
@@ -75,6 +87,8 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
     const resumo = partida.resumo();
     partida = null;
     inicio = null;
+    ordemDasMissoes = embaralharMissoes(aleatorio);
+    missao = null;
     for (const p of pessoas.values()) {
       p.pronto = false;
       if (p.conexao) p.conexao.enviar({ tipo: 'fim', ...resultado });
@@ -160,6 +174,7 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
         if (typeof msg.segurando === 'boolean') partida.interagir(id, msg.segurando);
         return;
       case 'atirar':
+      case 'marcar':
       case 'lancarIsca': {
         const { rotY, rotX } = msg;
         if (finitos(rotY, rotX)) partida[msg.tipo](id, { rotY, rotX });
@@ -213,6 +228,10 @@ export function criarSala({ criarPartida, aoTerminar, codigo }) {
             conexao.pessoa.pronto = true;
             avisarSala();
             comecarSeProntos();
+          } else if (msg.tipo === 'missao') {
+            if (msg.id !== null && !missoes().oferta.some(({ id }) => id === msg.id)) return;
+            missao = msg.id === null ? null : { id: msg.id, quem: conexao.pessoa.id };
+            avisarSala();
           } else if (msg.tipo === 'aparencia') {
             conexao.pessoa.aparencia = validarAparencia(msg.aparencia);
             avisarSala();

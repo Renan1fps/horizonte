@@ -64,7 +64,24 @@
  *  @property {{pos:number, operador:string|null, passageiros:string[], destino:0|1|null}} guincho  pos 0 em
  *    cima, 1 embaixo; destino é nulo com a cabine parada
  *  @property {{x:number,z:number,ativo:boolean,portador:string|null}} nucleo
- *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas */
+ *  @property {{id:string,x:number,z:number,restaSeg:number}[]} iscas
+ *  @property {MissaoEstado|null} missao   nulo se desceram sem missão
+ *  @property {Marca[]} marcas              no máximo uma por pessoa */
+
+/** Na sala, antes de descer. A mensagem `sala` traz `missoes: { oferta: MissaoOferecida[], escolhida: string|null,
+ *  quem: string|null }`; quem: o id de quem escolheu por último. Só vale na fase 'base'.
+ *  Escolher: `{ tipo: 'missao', id }`, com o id de uma da oferta, ou null para descer sem. Qualquer um troca.
+ *  dificuldade: 1 a 3. premio: pontos para cada um que sair na nave. meta: quanto falta fazer, já para o tamanho do grupo.
+ *  @typedef {{id:string,titulo:string,texto:string,dificuldade:1|2|3,premio:number,meta:number}} MissaoOferecida */
+
+/** pronta: já fizeram o que pede; o prêmio só vem para quem sair. falhou: não dá mais para cumprir.
+ *  @typedef {{id:string,feito:number,meta:number,pronta:boolean,falhou:boolean}} MissaoEstado */
+
+/** O que alguém apontou, por CONFIG.marca.duraSeg. Pedido: `{ tipo: 'marcar', rotY, rotX }`; o servidor acha o alvo.
+ *  quem: id da pessoa, e a marca tem a cor dela. alvo: id do bicho ou da coisa; não vem em 'chao' nem 'nucleo'. y: altura no mundo
+ *  onde a marca fica, já acima do alvo. Em bicho, x, y e z o acompanham; some se ele morre ou se alguém pega a coisa.
+ *  @typedef {{quem:string,tipo:'maquina'|'sifao'|'batedor'|'sucata'|'cristal'|'capsula'|'municao'|'nucleo'|'cabana'|'chao',
+ *    alvo?:string,x:number,y:number,z:number,restaSeg:number}} Marca */
 
 /** O bicho voador. y: altura no mundo, no meio do corpo. quem: o id de quem ele está vendo, só em 'avisar'.
  *  Morto, sai desta lista e vira um corpo no chão, no mesmo passo.
@@ -84,8 +101,9 @@
  *  @property {'decolagem'|'mare'|'todos-perdidos'} motivo
  *  @property {number} duracaoSeg @property {number} planetaMin
  *  @property {boolean} nucleoExtraido
- *  @property {{id:string,nome:string,extraido:boolean,ganho:number,
- *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores */
+ *  @property {(MissaoOferecida & {feito:number,cumprida:boolean})|null} missao
+ *  @property {{id:string,nome:string,extraido:boolean,ganho:number,premio:number,
+ *    extrasDevolvidos:number,segPorCamada:Record<Camada,number>,arGasto:number}[]} jogadores  premio: o da missão, já somado em ganho */
 
 /** Nomes de evento: 'passo' (dados: postura; pulo, se é a batida de quem cai) 'coleta' 'largouItem' 'capsula' 'recarga' 'tiro' (dados: rotY, rotX, arma; um por bala) 'acerto' (dados: tipo, id)
  *  'iscaLancada' (dados: rotY, rotX, y) 'isca' (caiu) 'monstroMorreu' (dados: tipo, id) 'maquinaChegou'
@@ -94,6 +112,7 @@
  *  'atordoada' 'caiu' 'socorrido' 'morreu' 'arDividido' 'nucleoSolto' 'nucleoLargado'
  *  'mudouCamada' 'guinchoAndou' 'guinchoParou' 'motorLigou' 'mareProxima'
  *  'mareChegou' (o vale se perdeu; o resumo vem CONFIG.colapsoSeg depois)
+ *  'missaoPronta' 'missaoFalhou' (dados: id) 'marcou' (autor; dados: tipo, alvo)
  *  'maquinaEstado' 'maquinaOuviu' (dados: som, e autor de quem o fez) 'aceno' 'decolou'
  *  @typedef {{nome:string, x?:number, z?:number, autor?:string, dados?:object}} Evento */
 
