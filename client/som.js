@@ -397,6 +397,8 @@ export function criarSom({
       else tocarEm(e, ALCANCE_DO_CUIDADO, timbres.lancamento(), camera);
     },
     acerto: (e, { camera }) => tocarEm(e, ALCANCE_DO_COMBATE, timbres.acerto(), camera, { prioridade: 3 }),
+    marcou: () => tocarAqui(timbres.marca(), { prioridade: 6, volume: 0.45 }),
+    missaoPronta: () => tocarAqui(timbres.marca(), { prioridade: 6, volume: 0.7 }),
     largouItem: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     coleta: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.coleta(), camera, { prioridade: 2 }),
     municao: (e, { camera }) => tocarEm(e, RUIDO.coletar, timbres.balas(), camera, { prioridade: 2, volume: 2.5 }),

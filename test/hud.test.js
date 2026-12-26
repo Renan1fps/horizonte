@@ -198,3 +198,13 @@ test('mochila aberta: quantos de cada, quanto valem e as teclas que servem agora
     ['largarItem', { item: 'sucata' }], ['largarItem', { item: 'cristal' }], ['usarCapsula'], ['largarItem', { item: 'capsula' }],
   ]);
 });
+
+test('missão em uma linha e rótulo da marca', async () => {
+  const { lerMarca, lerMissao } = await import('../client/hud.js');
+  const m = { id: 'cristais', feito: 1, meta: 3, pronta: false, falhou: false };
+  assert.equal(lerMissao(m, 2).texto, 'Brilho do Fundo: 1 de 3');
+  assert.equal(lerMissao({ ...m, feito: 3, pronta: true }, 2).situacao, 'pronta');
+  assert.equal(lerMissao(null, 2), null);
+  assert.equal(lerMarca({ tipo: 'sifao', x: 3, z: 4 }, { x: 0, z: 0 }), 'Sifão 5 m');
+  assert.equal(lerMarca({ tipo: 'chao', x: 3, z: 4 }, { x: 0, z: 0 }), '5 m');
+});

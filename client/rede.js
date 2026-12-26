@@ -79,6 +79,11 @@ function misturarEstados(a, b, t) {
       const anterior = iscasAntes.get(i.id);
       return anterior ? { ...i, ...misturarPosicao(anterior, i, t) } : i;
     }),
+    marcas: (b.marcas ?? []).map((m) => {
+      const anterior = (a.marcas ?? []).find((o) => o.quem === m.quem && o.tipo === m.tipo && o.alvo === m.alvo);
+      // Sem alvo, outra marca no chão não desliza da anterior.
+      return anterior && m.alvo ? { ...m, ...misturarPosicao(anterior, m, t), y: misturar(anterior.y, m.y, t) } : m;
+    }),
   };
 }
 

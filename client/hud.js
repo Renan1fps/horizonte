@@ -1,6 +1,7 @@
 // Interface da expedição: ar, Maré, amigos, mochila, ação, avisos e conexão. Só lê a Visao.
 import { CONFIG } from '../shared/config.js';
 import { validarArma } from '../shared/economia.js';
+import { descreverMissao } from '../shared/missoes.js';
 import { AVISOS_DA_MARE_MIN } from '../shared/tempo.js';
 import { altura } from '../shared/terreno.js';
 import './hud.css';
@@ -141,7 +142,7 @@ const FAIXA = { x: 0.62, cima: 0.55, baixo: -0.6 }; // longe dos cantos, onde fi
  * O topo do item na tela, de -1 a 1 em cada eixo, com y para cima. Fora da faixa, encosta na borda dela.
  * @param {Visao['camera']} camera @param {{x:number,y:number,z:number}} ponto @param {number} aspecto
  */
-export function ondeNaTela(camera, ponto, aspecto) {
+export function ondeNaTela(camera, ponto, aspecto, faixa = FAIXA) {
   const [dx, dy, dz] = [ponto.x - camera.x, ponto.y - camera.y, ponto.z - camera.z];
   const [s, c] = [Math.sin(camera.rotY), Math.cos(camera.rotY)];
   const lado = dx * c - dz * s;
@@ -150,13 +151,33 @@ export function ondeNaTela(camera, ponto, aspecto) {
   const fundo = frente * cx + dy * sx;
   const sobe = dy * cx - frente * sx;
   const meia = Math.tan(((camera.fov ?? ABERTURA) * Math.PI) / 360);
-  if (fundo < 0.05) return { x: Math.sign(lado) * FAIXA.x, y: FAIXA.baixo, fora: true };
+  if (fundo < 0.05) return { x: Math.sign(lado) * faixa.x, y: faixa.baixo, fora: true };
   const x = lado / fundo / meia / aspecto;
   const y = sobe / fundo / meia;
   return {
-    x: Math.min(FAIXA.x, Math.max(-FAIXA.x, x)), y: Math.min(FAIXA.cima, Math.max(FAIXA.baixo, y)),
+    x: Math.min(faixa.x, Math.max(-faixa.x, x)), y: Math.min(faixa.cima, Math.max(faixa.baixo, y)),
     fora: Math.abs(x) > 1 || y < -0.95,
   };
+}
+
+const NOMES_DA_MARCA = {
+  maquina: 'Máquina', sifao: 'Sifão', batedor: 'Batedor', sucata: 'Sucata', cristal: 'Cristal', capsula: 'Cápsula de ar',
+  municao: 'Munição', nucleo: 'Núcleo', cabana: 'Abrigo', chao: '',
+};
+const FAIXA_DAS_MARCAS = { x: 0.86, cima: 0.66, baixo: -0.62 };
+
+/** O rótulo de uma marca: o que é e a quantos metros de mim. */
+export const lerMarca = ({ tipo, x, z }, eu) =>
+  `${NOMES_DA_MARCA[tipo] ?? ''} ${Math.round(Math.hypot(x - eu.x, z - eu.z))} m`.trim();
+
+/** A missão em uma linha, ou null sem missão. @returns {{texto:string, situacao:string}|null} */
+export function lerMissao(missao, quantos) {
+  const descrita = missao && descreverMissao(missao.id, quantos);
+  if (!descrita) return null;
+  const { titulo } = descrita;
+  if (missao.falhou) return { texto: `${titulo}: perdida`, situacao: 'falhou' };
+  if (missao.pronta) return { texto: `${titulo}: feita, falta decolar`, situacao: 'pronta' };
+  return { texto: `${titulo}: ${missao.feito} de ${missao.meta}`, situacao: 'andando' };
 }
 
 /** O que dizer enquanto o motor aquece. @returns {{situacao:string, nota:string}} */
@@ -216,8 +237,12 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
 
   const mareRelogio = el('strong', 'grande');
   const mareNota = el('p', 'nota');
+  const missao = el('p', 'missao');
   const mare = el('section', 'mare',
-    el('div', 'linha', el('span', 'unidade', 'Maré em'), mareRelogio), mareNota);
+    el('div', 'linha', el('span', 'unidade', 'Maré em'), mareRelogio), mareNota, missao);
+
+  const marcas = el('div', 'marcas');
+  const etiquetas = new Map(); // id de quem marcou -> { item, texto }
 
   const amigos = el('ul', 'amigos');
   const linhas = new Map();
@@ -286,7 +311,7 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
   const debug = el('pre', 'debug');
   const comDebug = new URLSearchParams(globalThis.location?.search ?? '').get('debug') === '1';
 
-  const hud = el('div', 'hud', luneta, bordas, golpe, ar, mare, amigos, mochila, centro, tela, topo, debug);
+  const hud = el('div', 'hud', luneta, bordas, marcas, golpe, ar, mare, amigos, mochila, centro, tela, topo, debug);
   raiz.append(hud);
 
   // Avisos: um por vez
@@ -345,6 +370,8 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
         const quem = estado.jogadores.find((j) => j.id === autor)?.nome;
         aviso(`${autor === meuId || !quem ? 'Você tirou' : `${quem} tirou`} o Núcleo. O tempo acelerou: a Maré chega mais cedo.`, 6);
       }
+      if (nome === 'missaoPronta') avisarUmaVez('missaoPronta', 'Missão feita. O prêmio é de quem decolar.');
+      if (nome === 'missaoFalhou') avisarUmaVez('missaoFalhou', 'A missão se perdeu. O resto ainda vale.');
       if (nome === 'batedorViu' && autor === meuId) aviso('Um batedor viu você e chama os outros. Vá para baixo de um teto ou derrube-o.', 3);
       if (nome === 'batedorPerdeu' && autor === meuId) aviso('O batedor perdeu você de vista.', 2);
       if (nome === 'sifaoSuga' && autor === meuId) avisarUmaVez('sifao', 'Um sifão suga o seu ar. Atire nele ou corra.');
@@ -389,6 +416,33 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       if (vistos.has(id)) continue;
       item.remove();
       linhas.delete(id);
+    }
+  }
+
+  function mostrarMarcas({ estado, eu, camera }) {
+    const vistas = new Set();
+    for (const m of estado.marcas ?? []) {
+      const dono = estado.jogadores.find(({ id }) => id === m.quem);
+      if (!dono) continue;
+      vistas.add(m.quem);
+      if (!etiquetas.has(m.quem)) {
+        const texto = el('span');
+        const item = el('div', `etiqueta cor-${dono.cor}`, texto, el('i', `simbolo ${SIMBOLOS[dono.cor]}`));
+        etiquetas.set(m.quem, { item, texto });
+        marcas.append(item);
+      }
+      const { item, texto } = etiquetas.get(m.quem);
+      const { x, y, fora } = ondeNaTela(camera, m, (globalThis.innerWidth || 16) / (globalThis.innerHeight || 9), FAIXA_DAS_MARCAS);
+      por(texto, 'texto', lerMarca(m, eu));
+      por(item, 'fora', fora ? 'sim' : 'nao');
+      por(item, 'acaba', m.restaSeg < 1 ? 'sim' : 'nao');
+      por(item, '--x', `${(50 + x * 50).toFixed(2)}vw`);
+      por(item, '--y', `${(50 - y * 50).toFixed(2)}vh`);
+    }
+    for (const [id, { item }] of etiquetas) {
+      if (vistas.has(id)) continue;
+      item.remove();
+      etiquetas.delete(id);
     }
   }
 
@@ -511,7 +565,15 @@ export function criarHud({ raiz, aoAgir = () => {} }) {
       por(camada, 'texto', `Você está: ${eu.camada}`);
       por(mareNota, 'texto', lidaMare.ritmo);
 
+      const lidaMissao = lerMissao(estado.missao, estado.jogadores.length);
+      por(missao, 'visivel', lidaMissao !== null);
+      if (lidaMissao) {
+        por(missao, 'texto', lidaMissao.texto);
+        por(missao, 'situacao', lidaMissao.situacao);
+      }
+
       mostrarAmigos(visao);
+      mostrarMarcas(visao);
       mostrarMochila(eu, visao.iscaNaMao);
       marcaSeg = Math.max(0, marcaSeg - dt);
       por(marca, 'visivel', marcaSeg > 0);

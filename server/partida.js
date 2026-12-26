@@ -12,15 +12,17 @@ import {
 import { arremessar } from '../shared/arremesso.js';
 import { velocidadeDaPuxada } from '../shared/puxada.js';
 import { validarAparencia, validarArma } from '../shared/economia.js';
+import { descreverMissao, medirMissao } from '../shared/missoes.js';
 import { criarMaquina as criarMaquinaPadrao } from './maquina.js';
 import { criarBatedor } from './batedor.js';
+import { apontar } from './marcas.js';
 import { criarSifao } from './sifao.js';
 
 /** @typedef {import('../shared/contratos.js').Estado} Estado */
 /** @typedef {import('../shared/contratos.js').Resultado} Resultado */
 
 const {
-  ar: AR, arma: ARMA, batedor: BATEDOR, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
+  ar: AR, arma: ARMA, marca: MARCA, batedor: BATEDOR, caido: CAIDO, guincho: GUINCHO, isca: ISCA, itens: ITENS, municoes: MUNICOES, respiro: RESPIRO, nave: NAVE,
   nucleo: NUCLEO, perfil: PERFIL, ruido: RUIDO, sifao: SIFAO, soltos: SOLTOS, velocidade: VELOCIDADE,
 } = CONFIG;
 
@@ -48,6 +50,9 @@ const distancia = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const dentroDaNave = (p) => distancia(p, NAVE) <= NAVE.raio;
 const FOLGA_DA_RAMPA = 2.5; // a rampa sai do raio da nave: dá para entrar já no pé dela
 const arredondar = (n) => Math.round(n * 1000) / 1000;
+/** Metros da marca acima do meio de cada coisa. */
+const ACIMA = { maquina: 2, sifao: 1.1, batedor: 1.6, cristal: 1, cabana: 0.8, chao: 0.3 };
+const ACIMA_DO_RESTO = 0.6;
 const direcao = (rotY) => ({ x: -Math.sin(rotY), z: -Math.cos(rotY) });
 const estacao = (pos) => ({ x: GUINCHO.x, z: pos === 0 ? GUINCHO.zCima : GUINCHO.zBaixo });
 
@@ -99,12 +104,12 @@ function sortearMundo(semente, quantos, agulhas) {
 }
 
 /**
- * @param {{partidaId:string, semente:number,
+ * @param {{partidaId:string, semente:number, missao?:string|null,
  *   jogadores:{id:string,nome:string,cor:number,aparencia?:import('../shared/contratos.js').Aparencia,equipamento:import('../shared/contratos.js').Equipamento}[]}} opcoes
  * @param {{criarMaquina?: typeof criarMaquinaPadrao, sifoes?: number, batedores?: number}} [trocas] só em teste
  */
 export function criarPartida(
-  { partidaId, semente, jogadores: inscritos },
+  { partidaId, semente, jogadores: inscritos, missao: missaoId = null },
   { criarMaquina = criarMaquinaPadrao, sifoes: quantosSifoes, batedores: quantosBatedores } = {},
 ) {
   const sorteado = sortearMundo(semente, inscritos.length, inscritos.filter(({ equipamento }) => equipamento.arma === 'agulha').length);
@@ -127,6 +132,10 @@ export function criarPartida(
   /** @type {Resultado|null} */
   let resultado = null;
   let eventos = [];
+  const missao = descreverMissao(missaoId, inscritos.length);
+  let missaoEstado = null;
+  const missaoAvisou = new Set();
+  let marcas = []; // { quem, tipo, alvo, x, y, z, restaSeg }, uma por pessoa
   let sons = [];
   let iscas = [];
 
@@ -200,6 +209,7 @@ export function criarPartida(
     passoSeg: 0,
     passadaM: 0,
     atirouEm: -Infinity,
+    marcouEm: -Infinity,
     gatilho: false, // a arma automática continua atirando
     fezBarulhoEm: -Infinity, // o do tiro
     segPorCamada: { Crista: 0, Mata: 0, Fundo: 0 },
@@ -1122,19 +1132,26 @@ export function criarPartida(
     const extrasQueSobraram = (j) =>
       Math.min(Math.floor((j.municao + j.reserva) / armaDe(j.arma).porExtra), j.extras.municao) + Math.min(j.iscas, j.extras.iscas);
 
+    const extraidos = jogadores.filter((j) => j.estado === 'extraido');
+    const medida = missao && medirMissao(missao.id, contasDaMissao(extraidos, nucleoExtraido, inscritos.length - extraidos.length));
+    const cumprida = extraidos.length > 0 && medida?.pronta === true;
+    const premio = cumprida ? missao.premio : 0;
+
     resultado = {
       partidaId,
       motivo,
       duracaoSeg: arredondar(tSeg),
       planetaMin: arredondar(planetaMin),
       nucleoExtraido,
+      missao: missao && { ...missao, feito: medida.feito, cumprida },
       jogadores: jogadores.map((j) => {
         const extraido = j.estado === 'extraido';
         return {
           id: j.id,
           nome: j.nome,
           extraido,
-          ganho: extraido ? valorDaMochila(j) + (nucleoExtraido ? NUCLEO.valor : 0) : 0,
+          ganho: extraido ? valorDaMochila(j) + (nucleoExtraido ? NUCLEO.valor : 0) + premio : 0,
+          premio: extraido ? premio : 0,
           extrasDevolvidos: extraido ? extrasQueSobraram(j) * PERFIL.compraExtra : 0,
           segPorCamada: Object.fromEntries(
             Object.entries(j.segPorCamada).map(([camada, seg]) => [camada, arredondar(seg)]),
@@ -1143,6 +1160,72 @@ export function criarPartida(
         };
       }),
     };
+  }
+
+  // Missão e marcas
+
+  /** @param {object[]} quem  de quem vale o que está na mochila */
+  function contasDaMissao(quem, comNucleo, mortes = contagem.mortes) {
+    const tipos = quem.flatMap((j) => j.mochila.map(({ tipo }) => tipo));
+    const deTipo = (tipo) => tipos.filter((t) => t === tipo).length;
+    return {
+      carga: { sucata: deTipo('sucata'), cristal: deTipo('cristal') },
+      valor: tipos.reduce((soma, tipo) => soma + ITENS[tipo].valor, 0),
+      nucleo: comNucleo,
+      mortos: { maquina: contagem.maquinasMortas, sifao: contagem.sifoesMortos, batedor: contagem.batedoresMortos },
+      quantos: inscritos.length,
+      noFundo: jogadores.filter((j) => j.segPorCamada.Fundo > 0).length,
+      quedas: contagem.quedasPorMaquina + contagem.quedasPorAr,
+      mortes,
+    };
+  }
+
+  function passoDaMissao() {
+    if (!missao || resultado || colapsoRestaSeg !== null) return;
+    missaoEstado = medirMissao(missao.id, contasDaMissao(jogadores.filter((j) => conta(j) || j.estado === 'ausente'), nucleo.ativo));
+    for (const [nome, sim] of [['missaoPronta', missaoEstado.pronta], ['missaoFalhou', missaoEstado.falhou]]) {
+      if (!sim || missaoAvisou.has(nome)) continue;
+      missaoAvisou.add(nome);
+      avisar(nome, undefined, undefined, { id: missao.id });
+    }
+  }
+
+  /** Tudo o que se pode apontar, com o meio de cada coisa na altura do mundo. */
+  function coisasDoVale() {
+    const deitado = (tipo, raio, meio) => ({ id, x, z }) => ({ tipo, alvo: id, x, y: altura(z) + meio, z, raio });
+    const coisas = [
+      ...itens.map((i) => (i.tipo === 'cristal' ? deitado('cristal', 0.5, 0.6) : deitado('sucata', 0.35, 0.2))(i)),
+      ...capsulas.map(deitado('capsula', 0.3, 0.35)),
+      ...municoes.map(deitado('municao', 0.35, 0.2)),
+      ...sifoes.map(({ id, bicho }) => {
+        const { x, z } = bicho.estado();
+        return { tipo: 'sifao', alvo: id, x, y: altura(z) + SIFAO.centro + alturaSolta(id, SOLTOS.sifaoErgue), z, raio: SIFAO.raioCorpo };
+      }),
+      ...batedores.map(({ id, bicho }) => {
+        const { x, y, z } = bicho.estado();
+        return { tipo: 'batedor', alvo: id, x, y, z, raio: BATEDOR.raioCorpo };
+      }),
+    ];
+    if (nucleo.portador === null) coisas.push({ tipo: 'nucleo', x: nucleo.x, y: altura(nucleo.z) + 0.8, z: nucleo.z, raio: 0.8 });
+    if (maquinaVoltaEm === null) {
+      const { x, z } = maquina.estado();
+      coisas.push({ tipo: 'maquina', alvo: 'maquina', x, y: altura(z) + CENTRO_DA_MAQUINA + alturaSolta('m0', SOLTOS.maquinaErgue), z, raio: CONFIG.maquina.raioCorpo });
+    }
+    return coisas;
+  }
+
+  const ondeMarcar = ({ x, y, z, tipo }) => ({ x, y: y + (ACIMA[tipo] ?? ACIMA_DO_RESTO), z });
+
+  function passoDasMarcas(dt) {
+    if (marcas.length === 0) return;
+    const coisas = marcas.some(({ tipo }) => tipo !== 'chao' && tipo !== 'cabana') ? coisasDoVale() : [];
+    marcas = marcas.flatMap((m) => {
+      const restaSeg = m.restaSeg - dt;
+      if (restaSeg <= 1e-9) return [];
+      if (m.tipo === 'chao' || m.tipo === 'cabana') return [{ ...m, restaSeg }];
+      const agora = coisas.find((c) => c.tipo === m.tipo && c.alvo === m.alvo);
+      return agora ? [{ ...m, ...ondeMarcar(agora), restaSeg }] : []; // morreu, ou alguém pegou
+    });
   }
 
   /** Quem não decolou está perdido, mas ainda vê o fim. As mãos soltam tudo, e a caçada para. */
@@ -1280,6 +1363,19 @@ export function criarPartida(
       avisar('iscaLancada', j, id, { rotY, rotX, y: arredondar(mao.y) });
     },
 
+    /** Aponta o que está na mira para os amigos. Caído também pode. Os bichos não percebem. */
+    marcar(id, olhar) {
+      const j = porId.get(id);
+      if (resultado || colapsoRestaSeg !== null || !j || !conta(j) || tSeg - j.marcouEm < MARCA.cadaSeg - 1e-9) return;
+      const olho = { x: j.x, y: altura(j.z) + j.salto.y + (j.estado === 'caido' ? OLHOS.agachado : OLHOS[j.postura]), z: j.z };
+      const alvo = apontar(olho, olhar, coisasDoVale());
+      if (!alvo) return;
+      j.marcouEm = tSeg;
+      const marca = { quem: id, tipo: alvo.tipo, alvo: alvo.alvo, ...ondeMarcar(alvo), restaSeg: MARCA.duraSeg };
+      marcas = [...marcas.filter(({ quem }) => quem !== id), marca];
+      avisar('marcou', marca, id, { tipo: marca.tipo, alvo: marca.alvo });
+    },
+
     acenar(id) {
       const j = jogando(id);
       if (j) avisar('aceno', j, id);
@@ -1318,6 +1414,8 @@ export function criarPartida(
       passoDosSifoes(dt);
       const derrubados = passoDaMaquina(dt);
       passoDasQuedas(dt, derrubados);
+      passoDaMissao();
+      passoDasMarcas(dt);
       passoDoFim(dt);
     },
 
@@ -1381,6 +1479,10 @@ export function criarPartida(
         },
         iscas: iscas.filter(({ voaSeg }) => voaSeg <= 1e-9).map(({ id, x, z, restaSeg }) => ({
           id, x: arredondar(x), z: arredondar(z), restaSeg: arredondar(restaSeg),
+        })),
+        missao: missaoEstado,
+        marcas: marcas.map(({ quem, tipo, alvo, x, y, z, restaSeg }) => ({
+          quem, tipo, ...(alvo && { alvo }), x: arredondar(x), y: arredondar(y), z: arredondar(z), restaSeg: arredondar(restaSeg),
         })),
       };
     },
