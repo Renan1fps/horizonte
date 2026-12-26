@@ -31,6 +31,7 @@ const TECLAS = [
   ['Botão esquerdo', 'atirar; com a Matraca, segurar atira sem parar'],
   ['Botão direito', 'segurar para mirar: mais certeiro, mais lento'],
   ['T', 'pôr a isca na mão; o botão esquerdo lança, T guarda'],
+  ['X ou botão do meio', 'marcar para o grupo o que está na mira'],
   ['B', 'ligar ou desligar o tremor e o balanço da câmera'],
   ['Esc', 'soltar o mouse'],
 ];
