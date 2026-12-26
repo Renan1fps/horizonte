@@ -459,7 +459,7 @@ export function criarBase({
         onchange: () => aoMissao(id),
       }),
       el('span', { class: 'pedido' }, el('strong', {}, titulo), el('small', {}, texto)),
-      el('span', { class: 'premio' }, premio ? `+${pontos(premio)}` : 'Sem prêmio'),
+      el('span', { class: premio ? 'premio' : 'premio sem' }, premio ? `+${pontos(premio)}` : 'Sem prêmio'),
       el('span', { class: 'votos' },
         ...votos.map(({ nome, cor }) => el('span', { class: `numero cor-${cor}`, role: 'img', 'aria-label': `Voto de ${nome}`, title: nome }, String(cor + 1))),
         vale ? el('small', {}, 'Vale esta') : null));

@@ -147,11 +147,12 @@
 }
 @media (prefers-reduced-motion: reduce) { .tela-entrada nav button { transition: none; } }
 
-/* Base */
+/* Base: a letra acompanha também a altura, para o botão Pronto caber na tela */
+.tela.tela-base { font-size: clamp(12.5px, min(0.55vw + 8px, 1.72vh), 20px); padding-block: clamp(16px, 3vh, 64px); }
 .tela-base .miolo {
   display: grid;
   grid-template: 'topo topo' auto 'missoes missoes' auto 'armas grupo' auto 'melhorias grupo' auto 'melhorias missao' 1fr 'extras partir' auto / 1.7fr 1fr;
-  gap: clamp(20px, 3.2vh, 40px) clamp(32px, 4vw, 80px);
+  gap: clamp(14px, 2.4vh, 40px) clamp(32px, 4vw, 80px);
 }
 .tela-base header { grid-area: topo; display: flex; align-items: baseline; gap: 1.2em; }
 .tela-base .missao { grid-area: missao; align-self: start; line-height: 1.5; padding-left: 1em; border-left: 3px solid var(--ambar); color: var(--fraco); }
@@ -172,6 +173,7 @@
 .tela-base .pedido { grid-area: pedido; }
 .tela-base .pedido strong { display: block; font-size: 1.15em; }
 .tela-base .opcao-missao .premio { grid-area: premio; color: var(--ambar); font-weight: 600; line-height: 1.7; white-space: nowrap; }
+.tela-base .opcao-missao .premio.sem { color: var(--fraco); font-weight: 400; }
 .tela-base .votos { grid-area: votos; display: flex; justify-content: flex-end; align-items: center; gap: 0.3em; min-height: 1.7em; }
 .tela-base .votos small { order: -1; margin-right: 0.3em; color: var(--texto); }
 .tela-base .saldo { font-size: 1.3em; }
@@ -191,14 +193,9 @@
 .tela-base .partir { grid-area: partir; align-self: end; }
 .tela-base .partir button { width: 100%; padding: 0.8em; font-size: 1.3em; }
 .tela-base .partir .nota { margin-top: 0.6em; }
-.tela-base .melhoria {
-  display: grid;
-  grid-template-columns: 9.5em 1fr 9.5em;
-  gap: 1.2em;
-  align-items: center;
-  padding: 0.7em 0;
-  border-top: 1px solid var(--linha);
-}
+.tela-base .melhorias ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9em; }
+.tela-base .melhoria { display: grid; grid-template-rows: auto 1fr auto; gap: 0.6em; padding: 0.7em 0 0; border-top: 1px solid var(--linha); }
+.tela-base .melhoria .nome { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 0.8em; }
 .tela-base .melhoria button { display: grid; text-align: center; }
 .tela-base .nivel { font-size: 0.85em; color: var(--fraco); display: grid; gap: 0.35em; }
 .tela-base .marcas { display: flex; gap: 4px; margin-top: 0.35em; }
